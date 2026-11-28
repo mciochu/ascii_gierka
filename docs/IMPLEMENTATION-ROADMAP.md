@@ -404,7 +404,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 2:** nadal częściowy. Dwanaście rozliczeń miesięcznych jest dostępnych, lecz pełny ranking wielu Lordów, dyplomacja, alerty Skryby i komplet skrótów/menu kontekstowych pozostają nieukończone.
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
-- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, pięć typów fortyfikacji, kopanie planów fosy przez piechotę, zasypywanie przez fale przeciwnika i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, bonusów wysokości, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
+- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy i drewniane mosty nad wykopem i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, bonusów wysokości, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
 - **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw oraz BotLord wysyłający co 120 sekund gry coraz liczniejsze fale rozbójników na Lorda gracza. Bot nie ma jeszcze własnej ekonomii, populacji, budowy zamku, zakupów ani rekrutacji z własnych zapasów; nie ma też systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
 
 ### Testy tej iteracji
@@ -412,3 +412,10 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - TypeScript tsc --noEmit: PASS.
 - Produkcyjny build Vite: PASS.
 - Nie wykonano testu wizualnego w przeglądarce ani pomiaru FPS. Brak libatk-1.0.so.0 nadal blokuje używany serwerowy headless Chromium; testy logiki i build nie są przedstawiane jako dowód jakości obrazu ani 60 FPS.
+
+
+### Most nad wykopaną fosą — uzupełnienie
+
+- Dodano drewniany most na pojedynczym polu wykopanej fosy. Most przywraca przejście dla tras siatkowych, zachowuje pod spodem wodę i może być usunięty osobno.
+- Pole mostu można wybrać i zburzyć mimo nakładającego się obiektu fosy. Gdy most stoi, zasypywanie tego odcinka jest wyłączone.
+- Weryfikacja: nie wykonano testów ani buildu dla tego uzupełnienia.

@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-labelledby="title desc">
+  <title id="title">DOMINIUM — ASCII RTS</title>
+  <desc id="desc">Ilustrowana scena średniowiecznego pogranicza: zamek krzyżacki, las, rzeka i szykujące się do bitwy oddziały.</desc>
+  <defs>
+    <linearGradient id="night" x2="0" y2="1">
+      <stop stop-color="#15170f"/>
+      <stop offset=".58" stop-color="#0b0e0a"/>
+      <stop offset="1" stop-color="#080a08"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="1" y2="1">
+      <stop stop-color="#f1d99d"/>
+      <stop offset=".52" stop-color="#c3a266"/>
+      <stop offset="1" stop-color="#836640"/>
+    </linearGradient>
+    <linearGradient id="stone" x2="0" y2="1">
+      <stop stop-color="#d3c7a7"/>
+      <stop offset="1" stop-color="#847b66"/>
+    </linearGradient>
+    <linearGradient id="banner" x2="0" y2="1">
+      <stop stop-color="#eee4cb"/>
+      <stop offset="1" stop-color="#b8a989"/>
+    </linearGradient>
+    <pattern id="engrave" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path d="M0 18L18 0" stroke="#d4bd84" stroke-opacity=".035"/>
+      <circle cx="4" cy="5" r=".8" fill="#dfc98f" fill-opacity=".08"/>
+    </pattern>
+    <filter id="soft-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <rect width="1440" height="760" fill="url(#night)"/>
+  <rect width="1440" height="760" fill="url(#engrave)"/>
+  <ellipse cx="785" cy="390" rx="440" ry="180" fill="#a77c3a" opacity=".09" filter="url(#soft-glow)"/>
+  <path d="M28 28H1412V732H28Z" fill="none" stroke="#765d39" stroke-opacity=".66"/>
+  <path d="M38 38H1402V722H38Z" fill="none" stroke="#d2b779" stroke-opacity=".12"/>
+  <path d="M28 112H1412" stroke="#a88a54" stroke-opacity=".44"/>
+  <path d="M54 54h28M54 54v28M1386 54h-28M1386 54v28M54 706h28M54 706v-28M1386 706h-28M1386 706v-28" fill="none" stroke="#d6bb7d" stroke-width="2"/>
+
+  <g transform="translate(88 56)">
+    <path d="M38 2L73 13V49C73 73 57 94 38 104 19 94 3 73 3 49V13Z" fill="#17170f" stroke="url(#gold)" stroke-width="2.4"/>
+    <path d="M38 9L66 18V48C66 67 54 83 38 92 22 83 10 67 10 48V18Z" fill="#e9e0cb"/>
+    <path d="M34 17h8v19h17v8H42v29h-8V44H17v-8h17Z" fill="#201d17"/>
+    <path d="M15 51l16 31M61 51L45 82" stroke="#8c3d33" stroke-width="2" opacity=".9"/>
+  </g>
+
+  <text x="190" y="72" fill="#cdb477" font-family="Georgia,serif" font-size="13" letter-spacing="4">CHRONICA ORDINIS · MCCCXX</text>
+  <text x="185" y="177" fill="url(#gold)" font-family="Georgia,'Times New Roman',serif" font-weight="700" font-size="88" letter-spacing="11">DOMINIUM</text>
+  <path d="M192 198H690" stroke="#a58a55" stroke-width="1"/>
+  <path d="M192 198h58" stroke="#a9483d" stroke-width="3"/>
+  <text x="192" y="230" fill="#d3c7a7" font-family="Georgia,serif" font-size="17" letter-spacing="5">PAŃSTWO ZAKONNE</text>
+  <text x="192" y="259" fill="#93866a" font-family="monospace" font-size="11" letter-spacing="2.4">STRATEGIA CZASU RZECZYWISTEGO · ASCII RTS</text>
+
+  <g transform="translate(1092 64)">
+    <path d="M0 0H280V48H0Z" fill="#11130e" stroke="#695539"/>
+    <circle cx="18" cy="24" r="4" fill="#a9483d"/>
+    <text x="33" y="21" fill="#cfbd96" font-family="monospace" font-size="10" letter-spacing="2">POGRANICZE PRUSKIE</text>
+    <text x="33" y="36" fill="#84775d" font-family="monospace" font-size="8" letter-spacing="1.6">DOLINA STAREJ RZEKI</text>
+  </g>
+  <text x="1372" y="101" text-anchor="end" fill="#887753" font-family="monospace" font-size="9" letter-spacing="2">52° 16′ N · 20° 59′ E</text>
+
+  <path d="M52 296C210 264 329 291 460 273S711 288 847 268 1118 275 1388 248" fill="none" stroke="#5e6a48" stroke-opacity=".2"/>
+  <path d="M52 319C207 288 328 315 464 297S711 309 854 289 1120 300 1388 271" fill="none" stroke="#84916a" stroke-opacity=".14"/>
+  <path d="M52 345C212 321 344 336 477 323S732 332 862 313 1114 319 1388 295" fill="none" stroke="#89906c" stroke-opacity=".1"/>
+
+  <path d="M50 459C174 425 252 435 349 464S534 507 645 473 846 431 971 462 1193 491 1388 437V670H50Z" fill="#11170f"/>
+  <path d="M50 460C169 429 258 439 350 468S537 504 647 476 845 435 973 466 1198 488 1388 441" fill="none" stroke="#506044" stroke-width="2" stroke-opacity=".62"/>
+  <path d="M50 484C182 452 263 459 352 488S537 527 647 497 847 458 978 489 1190 516 1388 465" fill="none" stroke="#354932" stroke-width="1.4" stroke-opacity=".72"/>
+  <path d="M50 517C174 485 270 493 359 518S539 559 653 528 848 490 978 520 1195 547 1388 498" fill="none" stroke="#2d3f2d" stroke-width="1.2" stroke-opacity=".8"/>
+
+  <path d="M52 603C215 562 341 589 471 618S697 649 835 610 1058 557 1207 589 1323 614 1388 600V683H52Z" fill="#142323" opacity=".76"/>
+  <path d="M52 604C219 566 349 591 477 620S699 650 837 611 1059 560 1208 592 1324 616 1388 601" fill="none" stroke="#729394" stroke-width="2" stroke-opacity=".5"/>
+  <path d="M52 622C212 583 351 610 479 637S698 667 842 630 1067 580 1215 610 1327 633 1388 619" fill="none" stroke="#537576" stroke-width="1.5" stroke-opacity=".42"/>
+  <path d="M52 643C218 604 359 631 488 657S704 687 846 650 1068 602 1221 632 1329 654 1388 640" fill="none" stroke="#3d6263" stroke-width="1.1" stroke-opacity=".42"/>
+
+  <g fill="#718157" font-family="monospace" font-size="22" opacity=".74">
+    <text x="86" y="393">♣</text><text x="123" y="427" font-size="15">♣</text><text x="175" y="387" font-size="27">♣</text>
+    <text x="232" y="417">♣</text><text x="278" y="381" font-size="17">♣</text><text x="350" y="420" font-size="26">♣</text>
+    <text x="411" y="393">♣</text><text x="474" y="429" font-size="16">♣</text>
+    <text x="987" y="402" font-size="26">♣</text><text x="1037" y="373">♣</text><text x="1098" y="417" font-size="16">♣</text>
+    <text x="1161" y="383" font-size="27">♣</text><text x="1232" y="426">♣</text><text x="1290" y="378" font-size="18">♣</text>
+    <text x="1350" y="412" font-size="23">♣</text>
+  </g>
+  <g fill="#b59a65" font-family="monospace" font-size="15" opacity=".52">
+    <text x="96" y="570">·  ·  ◈  ·  ·  ·  ·</text><text x="1005" y="562">·  ·  ·  ◈  ·  ·</text>
+    <text x="117" y="538">▲  ▲  ·  ·  ▲</text><text x="1196" y="535">▲  ·  ▲  ▲</text>
+  </g>
+
+  <g transform="translate(500 302)">
+    <ellipse cx="207" cy="286" rx="227" ry="29" fill="#030504" opacity=".68"/>
+    <path d="M29 120H386V283H29Z" fill="#191a14" stroke="#74684e" stroke-width="2"/>
+    <path d="M39 132H376V270H39Z" fill="url(#stone)" stroke="#d4c7a6" stroke-opacity=".34"/>
+    <path d="M31 121h355v17H31z" fill="#a69a7c"/>
+    <path d="M38 115h24v17H38zM75 115h24v17H75zM112 115h24v17H112zM149 115h24v17h-24zM186 115h24v17h-24zM223 115h24v17h-24zM260 115h24v17h-24zM297 115h24v17h-24zM334 115h24v17h-24zM371 115h15v17h-15z" fill="#b6aa8b"/>
+    <path d="M44 167H371M44 211H371M44 254H371" stroke="#605c4d" stroke-opacity=".42"/>
+    <path d="M115 138v132M192 138v132M271 138v132M345 138v132" stroke="#77715e" stroke-opacity=".55"/>
+    <g fill="#29302a" stroke="#d4c7a6" stroke-opacity=".44">
+      <path d="M67 157h22v34H67zM144 157h22v34H144zM221 157h22v34H221zM297 157h22v34H297z"/>
+      <path d="M67 202h22v33H67zM144 202h22v33H144zM221 202h22v33H221zM297 202h22v33H297z"/>
+    </g>
+    <g fill="#a9483d" stroke="#d0b77d" stroke-width="1.2">
+      <path d="M55 36L105 51V114H55Z"/><path d="M305 36L355 51V114H305Z"/>
+      <path d="M181 3L232 19V113H181Z"/>
+    </g>
+    <g fill="#1e1b16">
+      <path d="M55 36L80 16 105 36Z"/><path d="M305 36L330 16 355 36Z"/>
+      <path d="M181 3L206 -18 232 3Z"/>
+    </g>
+    <g fill="url(#stone)" stroke="#756b56" stroke-width="1.3">
+      <path d="M60 53h40v61H60zM310 53h40v61h-40zM186 22h41v91h-41z"/>
+      <path d="M67 46h26v9H67zM317 46h26v9h-26zM194 14h25v9h-25z"/>
+    </g>
+    <g fill="#252720">
+      <path d="M72 68h8v14h-8zM84 68h8v14h-8zM322 68h8v14h-8zM334 68h8v14h-8z"/>
+      <path d="M198 43h8v17h-8zM210 43h8v17h-8z"/>
+    </g>
+    <path d="M155 283V226C155 198 166 181 207 181s52 17 52 45v57Z" fill="#8f7754" stroke="#c9b991" stroke-opacity=".56" stroke-width="2"/>
+    <path d="M177 282V230C177 211 188 199 207 199s30 12 30 31v52Z" fill="#171912" stroke="#d4c398" stroke-opacity=".44"/>
+    <g fill="#d6c9aa" opacity=".9">
+      <path d="M200 213h14v51h-14z"/><path d="M182 231h50v14h-50z"/>
+    </g>
+    <path d="M55 39V3" stroke="#ad9663" stroke-width="2"/><path d="M305 39V3" stroke="#ad9663" stroke-width="2"/><path d="M206 0v-28" stroke="#d2b574" stroke-width="2"/>
+    <path d="M57 6H91L83 20H57Z" fill="url(#banner)" stroke="#967f52"/>
+    <path d="M307 6H341L333 20H307Z" fill="url(#banner)" stroke="#967f52"/>
+    <path d="M208 -26H249L240 -10H208Z" fill="url(#banner)" stroke="#967f52"/>
+    <path d="M222 -24h5v10h9v5h-9v10h-5v-10h-9v-5h9Z" fill="#181711"/>
+    <text x="55" y="111" fill="#d5c7a7" font-family="monospace" font-size="11" letter-spacing="3">✠</text>
+  </g>
+
+  <g transform="translate(967 460)" font-family="monospace" text-anchor="middle">
+    <path d="M-17 40h324" stroke="#a68a57" stroke-opacity=".55"/>
+    <g fill="#d8cfb7">
+      <text x="0" y="31" font-size="27">♟</text><text x="43" y="20" font-size="31">♞</text><text x="92" y="34" font-size="26">♟</text>
+      <text x="147" y="16" font-size="33">♞</text><text x="201" y="31" font-size="28">♟</text><text x="258" y="20" font-size="32">♞</text>
+    </g>
+    <g stroke="#cdb477" stroke-width="2">
+      <path d="M1 -3v-34M91 0v-31M201 -4v-35"/>
+    </g>
+    <path d="M2 -36h36l-7 13H2ZM92 -33h37l-8 13H92ZM202 -38h36l-8 13h-28Z" fill="url(#banner)" stroke="#8e7549"/>
+    <path d="M15 -33h4v8h7v4h-7v8h-4v-8H8v-4h7Z" fill="#201d17"/>
+    <g fill="#ad5146" font-size="25">
+      <text x="47" y="33">♟</text><text x="121" y="23">♟</text><text x="229" y="38">♟</text><text x="300" y="28">♟</text>
+    </g>
+    <g stroke="#b78354" stroke-width="1.5" opacity=".8">
+      <path d="M-21 4l21 -18M27 12l19 -18M76 3l20 -20M131 8l19 -18M184 4l20 -20M239 10l18 -18M283 2l20 -18"/>
+    </g>
+  </g>
+
+  <g fill="#92a077" font-family="monospace" font-size="19" opacity=".78">
+    <text x="60" y="664">· · · · · · · · · · · · · · · · · · · · · · · · · · ·</text>
+    <text x="1070" y="681">≈  ≈  ≈  ≈  ≈  ≈  ≈</text>
+  </g>
+  <g transform="translate(75 692)">
+    <path d="M0 0H1290" stroke="#92794e" stroke-opacity=".5"/>
+    <text x="0" y="25" fill="#b9a578" font-family="monospace" font-size="9" letter-spacing="2">ZAKON · HONOR · OBLĘŻENIE</text>
+    <text x="645" y="25" text-anchor="middle" fill="#7e745e" font-family="monospace" font-size="8" letter-spacing="1.7">PISANE ZNAKIEM. WYGRYWANE TAKTYKĄ.</text>
+    <text x="1290" y="25" text-anchor="end" fill="#b9a578" font-family="monospace" font-size="9" letter-spacing="2">MCCCXX</text>
+  </g>
+</svg>

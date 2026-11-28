@@ -15,7 +15,6 @@ export type TeutonicAssetKind =
 export interface TeutonicAssetOptions {
   scale?: number;
   faction?: "order" | "polish" | "neutral" | "enemy";
-  lod?: "close" | "standard" | "strategic";
   entityId?: string | number;
   label?: string;
   heraldry?: boolean;
@@ -1165,7 +1164,7 @@ export function drawTeutonicAsset(
           weight: "bold",
           material: pattern.category === "unit" ? "unit" : "building",
           height: 0.08,
-          ...(options.lod ? { lod: options.lod } : {})
+
         });
         glyphCount += 1;
       }
@@ -1205,14 +1204,14 @@ export function drawTeutonicAsset(
         normal: isMasonry ? (frontEdge ? [-0.18, 0.14, 0.97] : [0.2, 0.12, 0.96]) : [0, 0.08, 1],
         ...(isFire ? { emissive: 0.8, emissiveColor: C.fire, animated: true } : {}),
         ...(options.entityId !== undefined ? { entityId: options.entityId } : {}),
-        ...(options.lod ? { lod: options.lod } : {})
+
       });
       glyphCount += 1;
     }
   }
 
   if (heraldry) {
-    drawPennant(parent, x + width * stepX * 0.36, y - height * stepY * 0.42, scale, faction, options);
+    drawPennant(parent, x + width * stepX * 0.36, y - height * stepY * 0.42, scale, faction);
     glyphCount += faction === "enemy" ? 2 : 3;
   }
 
@@ -1223,19 +1222,19 @@ export function drawTeutonicAsset(
       char: "▣", x: shieldX, y: shieldY, size: 8.3 * scale,
       color: faction === "enemy" ? ENEMY.trim : faction === "polish" ? POLISH.trim : C.white,
       weight: "bold", material: "unit", height: 0.38, alpha: 0.98,
-      ...(options.lod ? { lod: options.lod } : {})
+
     });
     if (faction === "order") {
       addGlyph(parent, {
         char: "✠", x: shieldX, y: shieldY, size: 5.2 * scale,
         color: C.black, weight: "bold", material: "unit", height: 0.4,
-        ...(options.lod ? { lod: options.lod } : {})
+
       });
     } else if (faction === "polish") {
       addGlyph(parent, {
         char: "♞", x: shieldX, y: shieldY, size: 4.8 * scale,
         color: C.white, weight: "bold", material: "unit", height: 0.4,
-        ...(options.lod ? { lod: options.lod } : {})
+
       });
     }
     glyphCount += faction === "enemy" ? 1 : 2;
@@ -1255,7 +1254,7 @@ export function drawTeutonicAsset(
         material: "vfx",
         animated: true,
         height: 0.06,
-        ...(options.lod ? { lod: options.lod } : {})
+
       });
       glyphCount += 1;
     }
@@ -1282,31 +1281,30 @@ function drawPennant(
   x: number,
   y: number,
   scale: number,
-  faction: NonNullable<TeutonicAssetOptions["faction"]>,
-  options: TeutonicAssetOptions
+  faction: NonNullable<TeutonicAssetOptions["faction"]>
 ): void {
   addGlyph(parent, {
     char: "|", x, y: y + 10 * scale, size: 22 * scale,
     color: C.timberLight, weight: "bold", material: "building",
-    ...(options.lod ? { lod: options.lod } : {})
+
   });
   const flagColor = faction === "enemy" ? ENEMY.trim : faction === "polish" ? POLISH.trim : C.white;
   addGlyph(parent, {
     char: "⚑", x: x + 5.8 * scale, y, size: 17 * scale,
     color: flagColor, weight: "bold", material: "building",
-    ...(options.lod ? { lod: options.lod } : {})
+
   });
   if (faction === "order") {
     addGlyph(parent, {
       char: "✠", x: x + 5.8 * scale, y, size: 8 * scale,
       color: C.black, weight: "bold", material: "building",
-      ...(options.lod ? { lod: options.lod } : {})
+
     });
   } else if (faction === "polish") {
     addGlyph(parent, {
       char: "♞", x: x + 5.8 * scale, y, size: 7 * scale,
       color: C.white, weight: "bold", material: "building",
-      ...(options.lod ? { lod: options.lod } : {})
+
     });
   }
 }

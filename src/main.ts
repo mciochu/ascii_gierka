@@ -185,18 +185,7 @@ const worldRoot = new Container();
 worldRoot.sortableChildren = true;
 app.stage.addChild(worldRoot);
 const world = createWorld(worldRoot);
-const effulgence = createEffulgenceRenderGraph(app, worldRoot, world.layers);
-effulgence.setLights([{
-  id: "keep-campfire",
-  x: CAMPFIRE.x,
-  y: CAMPFIRE.y,
-  color: "#c77943",
-  intensity: 1.35,
-  radius: 6.5,
-  flickerHz: 7,
-  flickerAmplitude: 0.08,
-  priority: 100
-}]);
+const effulgence = createEffulgenceRenderGraph(worldRoot, world.layers);
 let effulgenceSettings: EffulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
 try {
   const savedVisualSettings = localStorage.getItem(EFFULGENCE_SETTINGS_KEY);
@@ -585,8 +574,6 @@ function updateVillagerVisuals(realDeltaSeconds: number): void {
         color: villager.status === "leaving" ? "#96372f" : villager.cargo?.length ? "#d1b16e" : villager.role === "priest" ? "#eee4c9" : "#9aa36d",
         alpha: 0.96, stroke: "#10140f", strokeWidth: 1,
         material: "unit", height: 0.24, entityId: villager.id,
-        strategicGlyph: villager.role === "priest" ? "†" : "*",
-        minScreenCells: [1, 2]
       });
       villagerViews.set(villager.id, glyph);
     }
@@ -1924,6 +1911,7 @@ canvas.addEventListener("pointermove", (event: PointerEvent) => {
   pointerSession.lastY = event.clientY;
 });
 canvas.addEventListener("pointerleave", () => {
+  edgePointer = null;
   if (!pointerSession) buildPreviewLayer.visible = false;
 });
 
@@ -2024,14 +2012,7 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
   });
   zoom = clamped;
   worldRoot.scale.set(zoom);
-  if (zoom <= 0.68) {
-    // Strategic zoom is a true map overview, not merely a smaller crop of the
-    // previous camera target. Snap the world pivot to the viewport center.
-    worldRoot.position.set(rect.width / 2, rect.height / 2);
-    lastViewportCenter = { x: rect.width / 2, y: rect.height / 2 };
-  } else {
-    worldRoot.position.set(px - offset.x, py - offset.y);
-  }
+  worldRoot.position.set(px - offset.x, py - offset.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
 }
 
@@ -2267,10 +2248,10 @@ function openOptions(): void {
     '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Ekstremalne · 4×6</option>' +
     '<option value="medium"' + (effulgenceSettings.density === "medium" ? " selected" : "") + '>Ultra-gęste · 5×7 (zalecane)</option>' +
     '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Zbalansowane · 6×8</option></select></label>' +
-    '<label class="dialog-stat"><small>BLOOM · <output data-effulgence-value="bloom">' + effulgenceSettings.bloomIntensity + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
+    '<label class="dialog-stat"><small>POŚWIATA OGNIA · <output data-effulgence-value="bloom">' + effulgenceSettings.bloomIntensity + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
     '<label class="dialog-stat"><small>JASNOŚĆ TERENU · <output data-effulgence-value="ambient">' + effulgenceSettings.terrainAmbient + '%</output></small><input type="range" min="50" max="150" step="5" value="' + effulgenceSettings.terrainAmbient + '" data-effulgence-ambient></label>' +
-    '<label class="dialog-stat effulgence-toggle"><small>MIGOTANIE GLIFÓW · 8 HZ</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
-    '</div><p class="dialog-note">Rozmiar komórki pozostaje stały względem powiększenia mapy. Rampa 16 poziomów, dithering Bayera, krawędzie Sobela i tonowanie działają w filtrach GPU. Migotanie jest ograniczane do wykrytych kolorystycznie powierzchni wody, zieleni i ognia.</p>' +
+    '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
+    '</div><p class="dialog-note">Każdy znak mapy jest rysowany bezpośrednio jako osobny element GPU. Oddalanie skaluje cały obiekt razem z jego znakami, bez redukcji ich liczby i bez zamiany symboli. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
     '<h3>Gospodarka</h3><div class="dialog-grid">' +
     '<label class="dialog-stat"><small>RACJE ŻYWNOŚCIOWE</small><select data-option-ration>' + rationOptions + '</select></label>' +
     '<label class="dialog-stat"><small>PODATKI I ŁAPÓWKI</small><select data-option-tax>' + taxOptions + '</select></label>' +
@@ -3081,7 +3062,13 @@ window.addEventListener("pointermove", (event) => {
   edgePointer = { x: event.clientX, y: event.clientY };
 });
 window.addEventListener("pointerup", (event) => {
-  if (event.button === 0) edgePointer = { x: event.clientX, y: event.clientY };
+  const rect = viewport.getBoundingClientRect();
+  const insideMap = viewport.contains(event.target as Node) &&
+    event.clientX >= rect.left && event.clientX <= rect.right &&
+    event.clientY >= rect.top && event.clientY <= rect.bottom;
+  edgePointer = insideMap && event.button === 0
+    ? { x: event.clientX, y: event.clientY }
+    : null;
 });
 
 canvas.addEventListener("wheel", (event) => {
@@ -3359,7 +3346,7 @@ app.ticker.add((ticker) => {
   }
   if (paused) {
     updateVillagerVisuals(0);
-    effulgence.update(performance.now() / 1000, zoom);
+    effulgence.update(performance.now() / 1000);
     effulgence.render();
     return;
   }
@@ -3387,7 +3374,7 @@ app.ticker.add((ticker) => {
   for (const entity of entities) {
     if (entity.kind === "unit") moveUnit(entity, deltaSeconds);
   }
-  effulgence.update(performance.now() / 1000, zoom);
+  effulgence.update(performance.now() / 1000);
   effulgence.render();
 });
 

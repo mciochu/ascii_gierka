@@ -42,9 +42,9 @@ export function buildTacticalOverlay(
       y: point.y,
       glyph: kind === "wall-high" ? "#" : kind === "wall-low" ? "=" :
         kind === "gate-small" ? "║" : kind === "gate-large" ? "╬" :
-          kind === "moat-plan" ? "░" : "~",
+          kind === "moat-plan" ? "░" : kind === "bridge" ? "╪" : "~",
       color: kind === "moat" ? "#42c8df" : kind === "moat-plan" ? "#168ea2" :
-        kind?.startsWith("gate-") ? "#ffe08a" : "#7be2b3",
+        kind === "bridge" ? "#d2ae72" : kind?.startsWith("gate-") ? "#ffe08a" : "#7be2b3",
       size: kind === "wall-high" || kind === "gate-large" ? 20 : 17,
       alpha: 0.98
     });

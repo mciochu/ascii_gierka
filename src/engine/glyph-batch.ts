@@ -26,8 +26,8 @@ import {
 
 const ATLAS_COLUMNS = 32;
 const ATLAS_ROWS = 32;
-const ATLAS_CELL_WIDTH = 10;
-const ATLAS_CELL_HEIGHT = 14;
+const ATLAS_CELL_WIDTH = MICRO_GLYPH_CELL.width;
+const ATLAS_CELL_HEIGHT = MICRO_GLYPH_CELL.height;
 const BASE_GLYPH_BANKS = 3;
 const BASE_GLYPH_SLOTS = GLYPH_ATLAS_CHARS.length * BASE_GLYPH_BANKS;
 const DENSITY_BANKS: readonly GlyphDensity[] = ["small", "medium", "large"];

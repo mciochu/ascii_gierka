@@ -9,8 +9,8 @@ test("GPU atlas stores three fixed glyph masks for all density settings", async 
   const source = await readSource("../src/engine/glyph-batch.ts");
   assert.match(source, /ATLAS_COLUMNS\s*=\s*32/);
   assert.match(source, /ATLAS_ROWS\s*=\s*32/);
-  assert.match(source, /ATLAS_CELL_WIDTH\s*=\s*10/);
-  assert.match(source, /ATLAS_CELL_HEIGHT\s*=\s*14/);
+  assert.match(source, /ATLAS_CELL_WIDTH\s*=\s*MICRO_GLYPH_CELL\.width/);
+  assert.match(source, /ATLAS_CELL_HEIGHT\s*=\s*MICRO_GLYPH_CELL\.height/);
   assert.match(source, /BASE_GLYPH_BANKS\s*=\s*3/);
   assert.match(source, /DENSITY_BANKS[\s\S]*"small"[\s\S]*"medium"[\s\S]*"large"/);
   assert.match(source, /scaleMode:\s*"nearest"/);

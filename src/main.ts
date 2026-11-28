@@ -14,7 +14,7 @@ import { advanceBotLord, createBotLordState, type BotLordAction, type BotLordSta
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {
-  createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatSquad, createFortification, createWorld, WORLD_SIZE,
+  createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatSquad, createFortification, completeMoatPlan, createWorld, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
 } from "./engine/world";
 import {
@@ -71,6 +71,7 @@ import {
   isWorldPointInViewport,
   viewportToWorld,
   worldPositionForCell,
+  tileAt,
   worldToCell,
   worldToViewport
 } from "./engine/grid";
@@ -252,6 +253,7 @@ const undoStack: string[] = [];
 let townBuildingCounter = 0;
 let stage4BuildingCounter = 0;
 let minimapRefresh = 0;
+let moatUiRefresh = 0;
 const villagerViews = new Map<string, GlyphDisplay>();
 let campfireRingGreen: GlyphDisplay;
 let campfireRingRed: GlyphDisplay;
@@ -290,6 +292,7 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
     const kind = FORTIFICATION_KIND_BY_ITEM[itemId]!;
     const tile = worldToCell(world.grid, point);
     if (!tile || !canPlaceFortification(world.grid, tile.col, tile.row) ||
+        (kind === "moat-plan" && tile.terrain !== "sand") ||
         entities.some((entity) => entity.fortificationKind
           ? entity.gridCol === tile.col && entity.gridRow === tile.row
           : Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 48 : 38))) return false;
@@ -997,6 +1000,11 @@ function renderSelectionPanel(): void {
         }).join("") +
         '<p class="dialog-note">Najemnicy pojawiają się od razu. Nie zużywają bezrobotnych mieszkańców ani wyposażenia.</p></div>'
       : '';
+    const moatWorkMarkup = entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat"
+      ? '<div class="selection-meta">' + (entity.fortificationKind === "moat-plan" ? 'KOPANIE FOSY' : 'ZASYPUWANIE FOSY') +
+        ' <b>' + Math.floor(entity.workProgress ?? 0) + '% · ' +
+        entities.filter((unit) => unit.moatWorkTargetId === entity.id).length + ' PRACUJĄCYCH</b></div>'
+      : '';
     const gateMarkup = entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large"
       ? '<div class="worksite-controls"><div class="selection-meta">BRAMA · KONTROLA PRZEJŚCIA</div><button type="button" data-gate-toggle="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
         (entity.gateOpen ? 'ZAMKNIJ BRAMĘ' : 'OTWÓRZ BRAMĘ') + '</button><p class="dialog-note">' +
@@ -1011,7 +1019,7 @@ function renderSelectionPanel(): void {
       '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
       '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + Math.ceil(health) + '%</b></div>' +
       (entity.kind === "unit" ? '<div class="selection-meta">LICZEBNOŚĆ <b>' + (entity.count ?? 1) + '</b></div>' : '') +
-      storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + gateMarkup +
+      storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + moatWorkMarkup + gateMarkup +
       (entity.kind === "unit" && entity.team === "player" ?
         '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
         '</small><div><button type="button" data-stance="stand-ground">▣ UTRZYMAĆ POZYCJĘ</button>' +
@@ -1333,6 +1341,8 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
 function setMoveOrder(unit: GameEntity, x: number, y: number, queued: boolean): boolean {
   unit.attackTargetId = undefined;
   unit.attackMoveTarget = undefined;
+  unit.moatWorkTargetId = undefined;
+  unit.moatWorkMode = undefined;
   unit.stanceReturnTarget = undefined;
   unit.holdPosition = false;
   const destination = {
@@ -1395,6 +1405,8 @@ function issueAttackOrder(target: GameEntity): void {
     return;
   }
   for (const unit of units) {
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
     unit.attackTargetId = target.id;
     unit.attackMoveTarget = undefined;
     if (unit.stance === "defensive" || unit.stance === "aggressive") {
@@ -1419,6 +1431,8 @@ function issueAttackMove(x: number, y: number): void {
   const rows = Math.ceil(units.length / columns);
   let routed = 0;
   units.forEach((unit, index) => {
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
     const offsetX = (index % columns - (columns - 1) / 2) * 54;
     const offsetY = (Math.floor(index / columns) - (rows - 1) / 2) * 54;
     const destination = { x: x + offsetX, y: y + offsetY };
@@ -1441,6 +1455,8 @@ function issueAttackMove(x: number, y: number): void {
 function stopUnits(): void {
   if (paused) { setStatus("Gra jest wstrzymana — rozkazy są niedostępne."); return; }
   for (const unit of selectedUnits()) {
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
     unit.moveTarget = undefined;
     unit.attackMoveTarget = undefined;
     unit.attackTargetId = undefined;
@@ -1458,6 +1474,8 @@ function setUnitStance(stance: "stand-ground" | "defensive" | "aggressive"): voi
   const units = selectedUnits();
   if (units.length === 0) { setStatus("Najpierw zaznacz własne oddziały."); return; }
   for (const unit of units) {
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
     unit.attackTargetId = undefined;
     unit.attackMoveTarget = undefined;
     unit.moveTarget = undefined;
@@ -1492,7 +1510,7 @@ const STAGE4_BUILDING_IDS = ["stockpile", "granary", "armory", "market", "ox-tet
 const FORTIFICATION_BUILDING_IDS = ["wall-high", "wall-low", "gate-small", "gate-large", "moat-plan"];
 const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
   "wall-high": "wall-high", "wall-low": "wall-low",
-  "gate-small": "gate-small", "gate-large": "gate-large", "moat-plan": "moat"
+  "gate-small": "gate-small", "gate-large": "gate-large", "moat-plan": "moat-plan"
 };
 
 function findProductionSource(type: ProductionType, point: { x: number; y: number }): { x: number; y: number } | null {
@@ -1616,8 +1634,11 @@ function placeFortification(itemId: string, x: number, y: number): void {
   if (!kind) return;
   const tile = worldToCell(world.grid, { x, y });
   const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  if (!tile || !point || !canPlaceFortification(world.grid, tile.col, tile.row)) {
-    setStatus("Fortyfikacja wymaga wolnego, przechodniego pola możliwego do zabudowy.");
+  if (!tile || !point || !canPlaceFortification(world.grid, tile.col, tile.row) ||
+      (kind === "moat-plan" && tile.terrain !== "sand")) {
+    setStatus(kind === "moat-plan"
+      ? "Plan fosy wymaga wolnego pola piasku."
+      : "Fortyfikacja wymaga wolnego, przechodniego pola możliwego do zabudowy.");
     return;
   }
   if (entities.some((entity) => entity.fortificationKind
@@ -1639,7 +1660,7 @@ function placeFortification(itemId: string, x: number, y: number): void {
   }
   simulation.gold -= cost.gold;
   fortificationCounter += 1;
-  const id = (kind === "moat" ? "moat-" : kind + "-") + fortificationCounter;
+  const id = kind === "moat" ? "moat-" + fortificationCounter : kind + "-" + fortificationCounter;
   const fortified = createFortification(world.layers.structures, world.grid, id, kind, tile.col, tile.row);
   if (!fortified) {
     if (cost.wood) depositStoredResource(simulation, "stockpile", "wood", cost.wood);
@@ -1658,7 +1679,9 @@ function placeFortification(itemId: string, x: number, y: number): void {
   replaceSelection([fortified]);
   setMode("select");
   renderMinimap();
-  setStatus(fortified.name + " wzniesiono. Odcinek blokuje ruch na zajętym polu siatki.");
+  setStatus(kind === "moat-plan"
+    ? "Wyznaczono pole fosy. Zaznacz włóczników, pałkarzy, pikinierów lub niewolników i kliknij plan, aby rozpocząć kopanie."
+    : fortified.name + " wzniesiono. Odcinek blokuje ruch na zajętym polu siatki.");
 }
 
 function placeWatchtower(x: number, y: number): void {
@@ -1911,6 +1934,10 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const units = selectedUnits();
   if (units.length > 0) {
     if (paused) { setStatus("Gra jest wstrzymana — rozkazy są niedostępne."); return; }
+    if (entity?.fortificationKind === "moat-plan") {
+      issueMoatWork(units, entity, "dig");
+      return;
+    }
     if (entity?.team === "enemy") {
       issueAttackOrder(entity);
       return;
@@ -2398,7 +2425,7 @@ function renderMinimap(): void {
   const size = 25;
   const symbols: Record<string, string> = {
     sand: "·", oasis: "❧", forest: "♣", water: "≈", hill: "﹏",
-    cliff: "▲", stone: "◈", iron: "◆", tar: "◉", moat: "⌁"
+    cliff: "▲", stone: "◈", iron: "◆", tar: "◉", moat: "⌁", "moat-plan": "░"
   };
   const cells: { terrain: string; glyph: string; owner?: string }[] = [];
   for (let miniRow = 0; miniRow < size; miniRow += 1) {
@@ -2764,7 +2791,7 @@ function loadGame(): void {
     (allowedBaseIds.has(entry.id) || /^bot-raiders-\d+$/.test(entry.id) ||
        /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+$/.test(entry.id) ||
       /^mercenary-(arab-archers|slaves|assassins|horse-archers)-\d+$/.test(entry.id) ||
-      /^(wall-high|wall-low|gate-small|gate-large|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
+      /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
       /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
       /^(stockpile|granary|armory)-\d+$/.test(entry.id) || /^(stockpile|granary|armory)-module-\d+$/.test(entry.id) ||
       /^(woodcutter|quarry|iron-mine|pitch-worker|apple-orchard|hunter|dairy-farm|wheat-farm|mill|bakery|hop-farm|brewery|bowyer|poleturner|blacksmith|tanner|armourer|ox-tether|market)-\d+$/.test(entry.id)) &&
@@ -2889,14 +2916,18 @@ function loadGame(): void {
       applyRecruitmentStats(entity, loadedClass);
       recruitedUnitCounter = Math.max(recruitedUnitCounter, Number(recruitedMatch[2]));
     }
-    const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat)-(\d+)$/);
+    const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-(\d+)$/);
     if (!entity && fortificationMatch) {
       const col = typeof record.gridCol === "number" ? Math.trunc(record.gridCol) : worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.col;
       const row = typeof record.gridRow === "number" ? Math.trunc(record.gridRow) : worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.row;
       if (col !== undefined && row !== undefined) {
+        const restoredFortificationKind: FortificationKind =
+          fortificationMatch[1] === "moat-plan" && record.fortificationKind === "moat"
+            ? "moat"
+            : fortificationMatch[1] as FortificationKind;
         entity = createFortification(
           freshWorld.layers.structures, freshWorld.grid, id,
-          fortificationMatch[1] as FortificationKind, col, row
+          restoredFortificationKind, col, row
         ) ?? undefined;
         if (entity && typeof record.gateOpen === "boolean" && (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large")) {
           setFortificationGate(freshWorld.grid, entity, record.gateOpen);
@@ -2935,6 +2966,9 @@ function loadGame(): void {
     entity.x = Number(record.x);
     entity.y = Number(record.y);
     if (typeof record.maxHealth === "number" && Number.isFinite(record.maxHealth)) entity.maxHealth = Math.max(1, record.maxHealth);
+    if (typeof record.workProgress === "number" && Number.isFinite(record.workProgress)) entity.workProgress = Math.max(0, Math.min(100, record.workProgress));
+    if (typeof record.moatWorkTargetId === "string") entity.moatWorkTargetId = record.moatWorkTargetId;
+    if (record.moatWorkMode === "dig" || record.moatWorkMode === "fill") entity.moatWorkMode = record.moatWorkMode;
     entity.health = Math.max(0, Math.min(entity.maxHealth, Number(record.health)));
     entity.group.position.set(entity.x, entity.y);
     if (typeof record.attackDamage === "number" && Number.isFinite(record.attackDamage)) entity.attackDamage = Math.max(0, record.attackDamage);
@@ -3258,6 +3292,126 @@ function setGridRoute(unit: GameEntity, destination: { x: number; y: number }): 
   return true;
 }
 
+function moatApproach(unit: GameEntity, target: GameEntity): { route: { x: number; y: number }[]; point: { x: number; y: number } } | null {
+  if (target.gridCol === undefined || target.gridRow === undefined) return null;
+  const candidates: { route: { x: number; y: number }[]; point: { x: number; y: number } }[] = [];
+  for (const [dc, dr] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const tile = tileAt(world.grid, target.gridCol + dc!, target.gridRow + dr!);
+    if (!tile?.walkable) continue;
+    const point = worldPositionForCell(world.grid, tile.col, tile.row);
+    if (!point) continue;
+    const route = findGridPath(world.grid, unit, point);
+    if (route) candidates.push({ route, point });
+  }
+  candidates.sort((a, b) => a.route.length - b.route.length);
+  return candidates[0] ?? null;
+}
+
+function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fill"): boolean {
+  if (unit.kind !== "unit" || !target.fortificationKind) return false;
+  if (mode === "dig") {
+    if (target.fortificationKind !== "moat-plan" ||
+        !["pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") || unit.team !== "player") return false;
+  } else if (target.fortificationKind !== "moat" || unit.team !== "enemy" ||
+      !["raiders", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "")) {
+    return false;
+  }
+  const approach = moatApproach(unit, target);
+  if (!approach) return false;
+  unit.moatWorkTargetId = target.id;
+  unit.moatWorkMode = mode;
+  unit.attackTargetId = undefined;
+  unit.attackMoveTarget = undefined;
+  unit.stanceReturnTarget = undefined;
+  unit.holdPosition = false;
+  unit.moveTarget = approach.route[0];
+  unit.movementQueue = approach.route.slice(1);
+  return true;
+}
+
+function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
+  if (paused || gameOutcome !== "playing") {
+    setStatus("Pracą przy fosie można sterować tylko podczas aktywnej rozgrywki.");
+    return;
+  }
+  let assigned = 0;
+  for (const unit of units) if (assignMoatWork(unit, target, mode)) assigned += 1;
+  if (assigned) {
+    target.workProgress ??= 0;
+    setStatus(mode === "dig"
+      ? "Oddziały kopią wyznaczoną fosę. Postęp: " + Math.floor(target.workProgress) + "%."
+      : "Oddziały zasypują fosę.");
+  } else {
+    setStatus(mode === "dig"
+      ? "Do kopania fosy potrzebni są zaznaczeni pikinierzy, pałkarze lub niewolnicy oraz wolne sąsiednie pole."
+      : "Brak wolnego pola roboczego obok fosy.");
+  }
+}
+
+function finishMoatWork(targetId: string): void {
+  for (const unit of entities) {
+    if (unit.moatWorkTargetId !== targetId) continue;
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
+    unit.moveTarget = undefined;
+    unit.movementQueue = [];
+  }
+}
+
+function updateMoatWork(deltaSeconds: number): void {
+  const working = new Map<string, { target: GameEntity; diggers: number; fillers: number }>();
+  for (const unit of entities) {
+    if (unit.kind !== "unit" || !unit.moatWorkTargetId || !unit.moatWorkMode) continue;
+    const target = entities.find((entity) => entity.id === unit.moatWorkTargetId);
+    const expectedKind = unit.moatWorkMode === "dig" ? "moat-plan" : "moat";
+    if (!target || target.fortificationKind !== expectedKind || target.gridCol === undefined || target.gridRow === undefined) {
+      unit.moatWorkTargetId = undefined;
+      unit.moatWorkMode = undefined;
+      continue;
+    }
+    const center = worldPositionForCell(world.grid, target.gridCol, target.gridRow);
+    if (!center || Math.hypot(unit.x - center.x, unit.y - center.y) > 40) continue;
+    unit.moveTarget = undefined;
+    unit.movementQueue = [];
+    const entry = working.get(target.id) ?? { target, diggers: 0, fillers: 0 };
+    if (unit.moatWorkMode === "dig") entry.diggers += 1;
+    else entry.fillers += 1;
+    working.set(target.id, entry);
+  }
+
+  for (const { target, diggers, fillers } of working.values()) {
+    const amount = (diggers - fillers) * 22 * deltaSeconds;
+    target.workProgress = Math.max(0, Math.min(100, (target.workProgress ?? 0) + amount));
+    if (target.fortificationKind === "moat-plan" && target.workProgress >= 100) {
+      if (completeMoatPlan(world.grid, target)) {
+        finishMoatWork(target.id);
+        setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");
+        updateSelection();
+        renderMinimap();
+      }
+    } else if (target.fortificationKind === "moat" && target.workProgress >= 100) {
+      removeFortificationFromTile(world.grid, target);
+      const filledTile = tileAt(world.grid, target.gridCol ?? -1, target.gridRow ?? -1);
+      if (filledTile) {
+        filledTile.terrain = "sand";
+        filledTile.walkable = true;
+        filledTile.buildable = true;
+      }
+      const index = entities.indexOf(target);
+      if (index >= 0) entities.splice(index, 1);
+      selectedIds.delete(target.id);
+      target.group.destroy({ children: true });
+      placedStructures.delete(target.id);
+      const undoIndex = undoStack.lastIndexOf(target.id);
+      if (undoIndex >= 0) undoStack.splice(undoIndex, 1);
+      finishMoatWork(target.id);
+      setStatus("Zasypano fosę. Przejście przez teren jest ponownie otwarte.");
+      updateSelection();
+      renderMinimap();
+    }
+  }
+}
+
 
 function clearCombatProjectiles(): void {
   for (const projectile of combatProjectiles) projectile.glyph.destroy({ children: true });
@@ -3334,6 +3488,13 @@ function updateCombat(deltaSeconds: number): void {
 
   for (const unit of entities) {
     if (unit.kind !== "unit") continue;
+    if (unit.team === "enemy" && unit.attackMoveTarget && !unit.moatWorkTargetId &&
+        !findGridPath(world.grid, unit, unit.attackMoveTarget)) {
+      const nearestMoat = entities
+        .filter((candidate) => candidate.fortificationKind === "moat")
+        .sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0];
+      if (nearestMoat) assignMoatWork(unit, nearestMoat, "fill");
+    }
     const standGround = unit.stance === "stand-ground" || unit.holdPosition === true;
 
     if (!unit.attackTargetId && !unit.attackMoveTarget && unit.stance) {
@@ -3510,6 +3671,14 @@ app.ticker.add((ticker) => {
   updateCombat(deltaSeconds);
   for (const entity of entities) {
     if (entity.kind === "unit") moveUnit(entity, deltaSeconds);
+  }
+  updateMoatWork(deltaSeconds);
+  moatUiRefresh += deltaSeconds;
+  if (moatUiRefresh >= 0.4) {
+    moatUiRefresh = 0;
+    if (allSelected().some((entity) => entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat")) {
+      renderSelectionPanel();
+    }
   }
   effulgence.update(performance.now() / 1000);
   effulgence.render();

@@ -2245,9 +2245,9 @@ function openOptions(): void {
     '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">Spłaszczenie</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div></div></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
     '<label class="dialog-stat"><small>GĘSTOŚĆ GLIFÓW</small><select data-effulgence-density>' +
-    '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Czytelne · 5×9</option>' +
-    '<option value="medium"' + (effulgenceSettings.density === "medium" ? " selected" : "") + '>Szczegółowe · 7×11 (zalecane)</option>' +
-    '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Maksimum · 9×13</option></select></label>' +
+    '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Czytelne · 10×16</option>' +
+    '<option value="medium"' + (effulgenceSettings.density === "medium" ? " selected" : "") + '>Szczegółowe · 14×22 (zalecane)</option>' +
+    '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Maksimum · 18×26</option></select></label>' +
     '<label class="dialog-stat"><small>POŚWIATA OGNIA · <output data-effulgence-value="bloom">' + effulgenceSettings.bloomIntensity + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
     '<label class="dialog-stat"><small>JASNOŚĆ TERENU · <output data-effulgence-value="ambient">' + effulgenceSettings.terrainAmbient + '%</output></small><input type="range" min="50" max="150" step="5" value="' + effulgenceSettings.terrainAmbient + '" data-effulgence-ambient></label>' +
     '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +

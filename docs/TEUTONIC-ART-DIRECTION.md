@@ -16,7 +16,8 @@ A northern-European frontier town and fortress c. 1320, with visibly different l
 - The direct GPU glyph renderer scales each authored glyph with its object. Camera zoom does not resample the screen, replace silhouettes or swap a building for a strategic icon.
 - Each symbol keeps its native ASCII or Unicode character shape. Keyboard letters and digits are preloaded, while medieval marks render as their own glyphs instead of unrelated letter substitutions.
 - The supersampled atlas supports antialiased masks at 5×9, 7×11 and 9×13 active coverage. Full RGB color, authored brightness, material, surface height, face normal and emission stay independent for every character.
-- Directional shading, material highlights and offset glyph shadows shape the silhouettes and separate stone, cloth, steel, wood, water and foliage without introducing sprite artwork.
+- Directional shading, material highlights and restrained, offset glyph shadows shape the silhouettes and separate stone, cloth, steel, wood, water and foliage without introducing sprite artwork.
+- Architecture uses roomier character spacing and tightly aligned rows; a small, low-opacity shadow sits behind each mark so neighbouring letters keep their own outlines.
 
 ## Asset library
 

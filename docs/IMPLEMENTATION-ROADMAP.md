@@ -404,7 +404,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 2:** nadal częściowy. Dwanaście rozliczeń miesięcznych jest dostępnych, lecz pełny ranking wielu Lordów, dyplomacja, alerty Skryby i komplet skrótów/menu kontekstowych pozostają nieukończone.
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
-- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy, drewniany most nad wykopem, ostrzał wież i podstawowy ogień z ataków niewolników z obrażeniami sojuszniczymi. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i większości zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, bonusów wysokości, dołów ze smołą, gaszenia, oleju, zarazy, machin oblężniczych, pocisków artyleryjskich i patroli.
+- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy, drewniany most nad wykopem, ostrzał wież i podstawowy ogień z ataków niewolników z obrażeniami sojuszniczymi. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i większości zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, pełnej obsługi warstwy murów dla premii wysokości, dołów ze smołą, gaszenia, oleju, zarazy, machin oblężniczych, pocisków artyleryjskich i patroli.
 - **Etap 6:** **nadal nieukończony**. Mapa ma już wrogą siedzibę, skład i koszary, a BotLord co 120 sekund gry wysyła rosnące fale; co trzecia fala zawiera niewolników zdolnych podpalać drewniane cele. Bot nie zarządza jeszcze własną ekonomią, nie rozbudowuje dynamicznie zamku i nie wydaje surowców na rekrutację; brakuje też systemu dyplomacji i sojuszników oraz pełnych alertów.
 
 ### Testy tej iteracji
@@ -426,3 +426,11 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Niewolnicy podpalają trafiony, łatwopalny budynek. Ogień jest widoczny jako animowany glif `*`, zadaje obrażenia wszystkim jednostkom i budowlom na polu oraz może przenieść się ortogonalnie na sąsiednie budynki drewniane i teren smołowy.
 - Kamienne mury, bramy, fosy, donżony i wieże nie zajmują się ogniem. Pożar wygasa sam; studnie, zbiorniki wodne, doły ze smołą i pełny system gaszenia pozostają do wykonania.
 - Weryfikacja: nie wykonano testów ani buildu dla ognia i wrogiej bazy.
+
+
+### Wysokość i pancerz w walce — uzupełnienie
+
+- Strzelec atakujący z wyżej położonego kafelka dostaje dodatkowe dwa kafelki zasięgu za poziom przewagi. Strzał pod górę zadaje połowę obrażeń.
+- Zwykłe strzały zadają zbrojnym 25% obrażeń, a kusze zadają im 70% obrażeń.
+- Modyfikatory dotyczą wysokości terenu i klasy zbrojnych. Osobna warstwa murów i wież nadal nie istnieje, więc nie ma jeszcze jej przewagi wysokości.
+- Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.

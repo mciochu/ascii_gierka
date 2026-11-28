@@ -32,9 +32,9 @@ test("glyph density selects a fixed authored mask size, never a camera zoom leve
   assert.deepEqual(cellSizeForDensity("small"), [6, 10]);
   assert.deepEqual(cellSizeForDensity("medium"), [8, 12]);
   assert.deepEqual(cellSizeForDensity("large"), [10, 14]);
-  assert.deepEqual(microGlyphActiveSize("small"), [5, 9]);
-  assert.deepEqual(microGlyphActiveSize("medium"), [7, 11]);
-  assert.deepEqual(microGlyphActiveSize("large"), [9, 13]);
+  assert.deepEqual(microGlyphActiveSize("small"), [10, 16]);
+  assert.deepEqual(microGlyphActiveSize("medium"), [14, 22]);
+  assert.deepEqual(microGlyphActiveSize("large"), [18, 26]);
 });
 
 test("visual settings normalize valid values and clamp out-of-range controls", () => {
@@ -49,25 +49,25 @@ test("visual settings normalize valid values and clamp out-of-range controls", (
 
 test("the monochrome atlas mask preserves its black right and bottom gutters", () => {
   assert.deepEqual(MICRO_GLYPH_CELL, {
-    width: 10, height: 14, activeWidth: 9, activeHeight: 13, gutterRight: 1, gutterBottom: 1
+    width: 20, height: 28, activeWidth: 18, activeHeight: 26, gutterRight: 1, gutterBottom: 1
   });
-  const source = new Uint8Array(80 * 112);
+  const source = new Uint8Array(160 * 224);
   for (let y = 0; y < 8; y += 1) {
-    for (let x = 0; x < 8; x += 1) source[y * 80 + x] = 255;
-    for (let x = 24; x < 32; x += 1) source[y * 80 + x] = 255;
+    for (let x = 0; x < 8; x += 1) source[y * 160 + x] = 255;
+    for (let x = 24; x < 32; x += 1) source[y * 160 + x] = 255;
   }
   for (let y = 40; y < 48; y += 1) {
-    for (let x = 24; x < 32; x += 1) source[y * 80 + x] = 255;
+    for (let x = 24; x < 32; x += 1) source[y * 160 + x] = 255;
   }
-  const mask = rasterizeMicroGlyph(source, 80, 112, 160, "medium");
-  assert.equal(mask.length, 140);
+  const mask = rasterizeMicroGlyph(source, 160, 224, 160, "medium");
+  assert.equal(mask.length, 560);
   assert.ok([...mask].every((pixel) => pixel >= 0 && pixel <= 255));
   assert.equal(mask[0], 255);
-  assert.equal(mask[5 * 10 + 3], 255);
-  for (let y = 0; y < 14; y += 1) {
-    for (let x = 7; x < 10; x += 1) assert.equal(mask[y * 10 + x], 0);
+  assert.equal(mask[5 * 20 + 3], 255);
+  for (let y = 0; y < 28; y += 1) {
+    for (let x = 14; x < 20; x += 1) assert.equal(mask[y * 20 + x], 0);
   }
-  for (let x = 0; x < 10; x += 1) assert.equal(mask[11 * 10 + x], 0);
+  for (let x = 0; x < 20; x += 1) assert.equal(mask[22 * 20 + x], 0);
 });
 
 test("a unit remains selectable at the same apparent screen radius across zoom levels", () => {

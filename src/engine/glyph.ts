@@ -17,6 +17,8 @@ export interface GlyphSpec {
   height?: number;
   emissive?: number;
   emissiveColor?: string;
+  /** Per-character light multiplier, independent of alpha and material color. */
+  brightness?: number;
   animated?: boolean;
   normal?: readonly [number, number, number];
   entityId?: string | number;
@@ -34,6 +36,7 @@ export interface GlyphInstanceRecord {
   height: number;
   emissive: number;
   emissiveColor: string;
+  brightness: number;
   animated: boolean;
   material: GlyphMaterialKind | null;
   entityId: string | number | null;
@@ -58,6 +61,7 @@ export class GlyphDisplay extends Container {
   private readonly glyphHeight: number;
   private readonly emissive: number;
   private readonly emissiveColor: string;
+  private readonly brightness: number;
   private readonly animated: boolean;
   private readonly normal: readonly [number, number, number];
   private readonly explicitEntityId: string | number | null;
@@ -75,6 +79,7 @@ export class GlyphDisplay extends Container {
     this.glyphHeight = spec.height === undefined ? -1 : clamp01(spec.height);
     this.emissive = Math.max(0, Number.isFinite(spec.emissive) ? spec.emissive! : 0);
     this.emissiveColor = spec.emissiveColor ?? this.fillColor;
+    this.brightness = Math.max(0.38, Math.min(1.42, Number.isFinite(spec.brightness) ? spec.brightness! : 1));
     this.animated = spec.animated ?? false;
     this.normal = spec.normal ?? [0, 0, 1];
     this.explicitEntityId = spec.entityId ?? null;
@@ -146,6 +151,7 @@ export class GlyphDisplay extends Container {
       height: this.glyphHeight,
       emissive: this.emissive,
       emissiveColor: this.emissiveColor,
+      brightness: this.brightness,
       animated: this.animated,
       material: this.material,
       entityId: this.explicitEntityId,

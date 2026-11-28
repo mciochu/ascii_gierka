@@ -25,18 +25,23 @@ const CELL_SIZES: Record<GlyphDensity, readonly [number, number]> = {
   large: [10, 14]
 };
 
+const ACTIVE_MASK_SIZES: Record<GlyphDensity, readonly [number, number]> = {
+  small: [10, 16],
+  medium: [14, 22],
+  large: [18, 26]
+};
+
 export const MICRO_GLYPH_CELL = Object.freeze({
-  width: 10,
-  height: 14,
-  activeWidth: 9,
-  activeHeight: 13,
+  width: 20,
+  height: 28,
+  activeWidth: 18,
+  activeHeight: 26,
   gutterRight: 1,
   gutterBottom: 1
 });
 
 export function microGlyphActiveSize(density: GlyphDensity): readonly [number, number] {
-  const [cellWidth, cellHeight] = CELL_SIZES[density];
-  return [cellWidth - 1, cellHeight - 1];
+  return ACTIVE_MASK_SIZES[density];
 }
 
 export const LUMINANCE_RAMP = [
@@ -90,7 +95,7 @@ export function rasterizeMicroGlyph(
   if (!Number.isInteger(sourceWidth) || !Number.isInteger(sourceHeight) ||
       sourceWidth <= 0 || sourceHeight <= 0 || sourceAlpha.length < sourceWidth * sourceHeight ||
       sourceWidth % cellWidth !== 0 || sourceHeight % cellHeight !== 0) {
-    throw new RangeError("Glyph source must match the 10×14 Effulgence atlas cells.");
+    throw new RangeError("Glyph source must match the 20×28 Effulgence atlas cells.");
   }
   const output = new Uint8Array(cellWidth * cellHeight);
   const cellScaleX = sourceWidth / cellWidth;

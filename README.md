@@ -6,7 +6,7 @@ A browser-based medieval real-time strategy game built entirely from individuall
 
 ## Visual direction
 
-The world uses a top-down camera and a freeform typographic renderer. It is not a terminal grid and it is not a screenshot made from text rows: every visible terrain mark, tree, wall, building detail, soldier and effect is a text glyph with its own world position, size, colour, opacity, rotation and animation state.
+The world uses a top-down camera and a freeform typographic renderer. It is not a terminal grid or a screenshot made from text rows: every visible terrain mark, tree, wall, building detail, soldier and effect is a text glyph with its own world position, size, full colour, brightness, opacity, rotation, material, surface height and animation state. Directional shading and offset glyph shadows give those characters readable silhouettes and a stronger sense of depth.
 
 The visual direction is a northern-European medieval world inspired by the Teutonic Order and the Polish–Teutonic frontier: brick-and-limestone castles, timber villages, white mantles with black crosses, red heraldic details, guild workshops, abbeys, banners and medieval field armies. The game keeps its Stronghold-style economy and siege-strategy systems, but the art identity is now distinctly Teutonic rather than generic Crusader desert fantasy.
 

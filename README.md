@@ -1,5 +1,7 @@
 # DOMINIUM — ASCII RTS
 
+![DOMINIUM — ASCII RTS, średniowieczna twierdza na pograniczu](assets/dominium-cover.svg)
+
 A browser-based medieval real-time strategy game built entirely from individually positioned Unicode glyphs.
 
 ## Visual direction

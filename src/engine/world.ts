@@ -1,9 +1,9 @@
 import { Container } from "pixi.js";
-import { addGlyph, addWord, GlyphDisplay, type GlyphLodSet } from "./glyph";
+import { addGlyph, addWord, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
-import { createWorldGrid, createTerrainOverview, GRID_PIVOT, worldPositionForCell, type WorldGrid, type TerrainKind } from "./grid";
+import { createWorldGrid, GRID_PIVOT, worldPositionForCell, type WorldGrid, type TerrainKind } from "./grid";
 
 export type EntityKind = "building" | "unit";
 export type Faction = "player" | "enemy" | "neutral";
@@ -77,7 +77,7 @@ function insideWorldDiamond(x: number, y: number): boolean {
 function addTree(parent: Container, x: number, y: number, scale: number, seed: number): void {
   const rand = random(seed);
   const canopy = ["♣", "♧", "♠", "❧"];
-  const greens = ["#293e2d", "#3c5637", "#526b43", "#405d3c", "#718052", "#87915d"];
+  const greens = ["#426342", "#54784a", "#6d8952", "#587c4d", "#84985e", "#9ba66b"];
   const count = 6 + Math.floor(rand() * 4);
   for (let i = 0; i < count; i += 1) {
     const angle = rand() * Math.PI * 2;
@@ -93,7 +93,6 @@ function addTree(parent: Container, x: number, y: number, scale: number, seed: n
       color: greens[Math.floor(rand() * greens.length)] ?? "#547c50",
       alpha: 0.78 + rand() * 0.2,
       rotation: (rand() - 0.5) * 0.35,
-      lod: ["standard", "close"]
     });
   }
   if (insideWorldDiamond(x, y + 15 * scale)) addGlyph(parent, {
@@ -103,7 +102,6 @@ function addTree(parent: Container, x: number, y: number, scale: number, seed: n
     size: 12 * scale,
     color: "#63462f",
     alpha: 0.8,
-    lod: ["standard", "close"]
   });
   if (rand() > 0.48) {
     const dotX = x + (rand() - 0.5) * 35 * scale;
@@ -115,7 +113,6 @@ function addTree(parent: Container, x: number, y: number, scale: number, seed: n
       size: 10 * scale,
       color: "#91a05d",
       alpha: 0.85,
-      lod: ["standard", "close"]
     });
   }
 }
@@ -141,7 +138,6 @@ function addForest(parent: Container, centerX: number, centerY: number, radiusX:
       size: 8 + rand() * 9,
       color: "#536a43",
       alpha: 0.6,
-      lod: ["standard", "close"]
     });
   }
 }
@@ -162,9 +158,8 @@ function addQuadraticPath(parent: Container, start: { x: number; y: number }, co
       x: pointX,
       y: pointY,
       size: 10 + rand() * 8,
-      color: rand() > 0.5 ? "#3b3428" : "#514532",
-      alpha: 0.42 + rand() * 0.25,
-      lod: ["standard", "close"]
+      color: rand() > 0.5 ? "#76684d" : "#97815b",
+      alpha: 0.55 + rand() * 0.2,
     });
   }
 }
@@ -204,11 +199,10 @@ function addRiver(parent: Container): void {
       x,
       y,
       size: 16 + rand() * 16,
-      color: rand() > 0.55 ? "#355d70" : "#477c91",
-      alpha: 0.42 + rand() * 0.2,
+      color: rand() > 0.55 ? "#4e8eaa" : "#6ba7ba",
+      alpha: 0.58 + rand() * 0.2,
       rotation: -0.22,
       material: "terrain", height: 0.02, animated: true, entityId: "terrain:water",
-      lod: ["standard", "close"]
     });
   }
   for (let i = 0; i < 58; i += 1) {
@@ -221,38 +215,17 @@ function addRiver(parent: Container): void {
       x,
       y,
       size: 7 + rand() * 9,
-      color: "#7094a0",
-      alpha: 0.55,
+      color: "#9bc7ce",
+      alpha: 0.72,
       material: "terrain", height: 0.02, animated: true, entityId: "terrain:water",
-      lod: ["standard", "close"]
     });
   }
 }
 
 function addTerrain(layers: WorldLayers): void {
   const rand = random(1204);
-  const grass = ["·", "˙", "‚", "⁙", "⸱", "∙", "'", "٫"];
-  const sands = ["#172017", "#1b2419", "#222a1d", "#171f18", "#282a1e", "#24261d"];
-  let placed = 0;
-  let attempts = 0;
-  while (placed < 680 && attempts < 5000) {
-    attempts += 1;
-    const x = rand() * WORLD_WIDTH;
-    const y = rand() * WORLD_HEIGHT;
-    if (!insideWorldDiamond(x, y)) continue;
-    placed += 1;
-    const size = 7 + rand() * 11;
-    addGlyph(layers.terrain, {
-      char: grass[Math.floor(rand() * grass.length)] ?? "·",
-      x,
-      y,
-      size,
-      color: sands[Math.floor(rand() * sands.length)] ?? "#b99a70",
-      alpha: 0.25 + rand() * 0.43,
-      rotation: (rand() - 0.5) * 1.2,
-      lod: ["standard", "close"]
-    });
-  }
+  // The full tile field is drawn in addGridTerrain; this layer now contains
+  // only authored landmarks, paths, forests, cliffs and field furrows.
 
   addRiver(layers.details);
   addQuadraticPath(layers.details, { x: 100, y: 1015 }, { x: 630, y: 1080 }, { x: 1190, y: 930 }, 115, 91);
@@ -273,10 +246,9 @@ function addTerrain(layers: WorldLayers): void {
       x,
       y,
       size: 10 + rand() * 20,
-      color: rand() > 0.5 ? "#625d4f" : "#8a8b7d",
-      alpha: 0.35 + rand() * 0.35,
+      color: rand() > 0.5 ? "#817a65" : "#b0ab98",
+      alpha: 0.52 + rand() * 0.3,
       rotation: rand() * 0.6,
-      lod: ["standard", "close"]
     });
   }
 
@@ -291,9 +263,8 @@ function addTerrain(layers: WorldLayers): void {
         x,
         y,
         size: 14 + rand() * 5,
-        color: "#4a3b28",
-        alpha: 0.42,
-        lod: ["standard", "close"]
+        color: "#92784d",
+        alpha: 0.62,
       });
     }
   }
@@ -301,87 +272,60 @@ function addTerrain(layers: WorldLayers): void {
 
 function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDisplay; rise: number }[] {
   const elevationMarks: { glyph: GlyphDisplay; rise: number }[] = [];
-  const symbols: Record<string, { char: string; color: string; alpha: number }> = {
-    sand: { char: "·", color: "#63553e", alpha: 0.32 },
-    oasis: { char: "❧", color: "#60784b", alpha: 0.62 },
-    forest: { char: "♣", color: "#3f5b39", alpha: 0.72 },
-    water: { char: "≈", color: "#477c91", alpha: 0.72 },
-    hill: { char: "﹏", color: "#625239", alpha: 0.52 },
-    cliff: { char: "▲", color: "#817d6b", alpha: 0.76 },
-    stone: { char: "◈", color: "#a7a89c", alpha: 0.74 },
-    iron: { char: "◆", color: "#a45a3d", alpha: 0.78 },
-    tar: { char: "◉", color: "#302b29", alpha: 0.78 },
-    moat: { char: "⌁", color: "#477c91", alpha: 0.8 }
+  const featureMarks: Record<Exclude<TerrainKind, "sand">, { chars: readonly string[]; colors: readonly string[]; size: number; alpha: number }> = {
+    oasis: { chars: ["♧", "❧", "·"], colors: ["#9ab875", "#829f64", "#b3bf7b"], size: 10, alpha: 0.84 },
+    forest: { chars: ["♣", "♧", "Y"], colors: ["#708f59", "#8ba568", "#5f7e4c"], size: 10, alpha: 0.82 },
+    water: { chars: ["≈", "∿", "~"], colors: ["#75b2c8", "#559bb7", "#a0c9d0"], size: 12, alpha: 0.92 },
+    hill: { chars: ["⌃", "﹏", "∧"], colors: ["#b39a69", "#8f815c", "#c0a677"], size: 9, alpha: 0.78 },
+    cliff: { chars: ["▲", "▴", "△"], colors: ["#c2baa7", "#9d9a8d", "#d0c8b3"], size: 12, alpha: 0.9 },
+    stone: { chars: ["◈", "◇", "▪"], colors: ["#d0d0c1", "#aeb8b3", "#e0d9c6"], size: 11, alpha: 0.92 },
+    iron: { chars: ["◆", "♦", "▪"], colors: ["#d18a61", "#e3a06b", "#a96348"], size: 11, alpha: 0.95 },
+    tar: { chars: ["◉", "●", "o"], colors: ["#88737c", "#a18a91", "#71636d"], size: 11, alpha: 0.9 },
+    moat: { chars: ["≈", "∿", "~"], colors: ["#75b2c8", "#559bb7", "#a0c9d0"], size: 12, alpha: 0.92 }
   };
+  const sandChars = ["·", "˙", "‚", "'", "∙"] as const;
+  const sandColors = ["#5d684f", "#727254", "#80775a", "#66704e", "#8b8061", "#6a7455"] as const;
 
   for (const tile of grid.tiles) {
-    if (tile.terrain === "sand" && (tile.col + tile.row * 3) % 5 !== 0) continue;
     const point = worldPositionForCell(grid, tile.col, tile.row);
     if (!point || point.x < 0 || point.x > WORLD_WIDTH || point.y < 0 || point.y > WORLD_HEIGHT) continue;
-    const mark = symbols[tile.terrain] ?? symbols.sand!;
+    const seed = (tile.col * 73856093 ^ tile.row * 19349663) >>> 0;
     const rise = tile.elevation * grid.heightStep;
+    const isSand = tile.terrain === "sand";
+    const mark = isSand ? undefined : featureMarks[tile.terrain as Exclude<TerrainKind, "sand">];
+    const variation = seed % 7;
     const glyph = addGlyph(layers.terrain, {
-      char: mark.char,
-      x: point.x,
-      y: point.y,
-      size: tile.terrain === "sand" ? 7 : 10,
-      color: mark.color,
-      alpha: mark.alpha,
+      char: isSand ? sandChars[variation % sandChars.length]! : mark!.chars[variation % mark!.chars.length]!,
+      x: point.x + (((seed >>> 4) % 5) - 2) * 1.25,
+      y: point.y + (((seed >>> 8) % 5) - 2) * 0.9,
+      size: isSand ? 6.5 + (variation % 3) * 0.8 : mark!.size + (variation % 3) * 0.75,
+      color: isSand ? sandColors[variation % sandColors.length]! : mark!.colors[variation % mark!.colors.length]!,
+      alpha: isSand ? 0.52 + (variation % 4) * 0.07 : mark!.alpha,
       material: "terrain",
       height: Math.max(0, Math.min(1, tile.elevation / 4)),
       normal: tile.terrain === "cliff" ? [0.0, 0.82, 0.57] : tile.terrain === "hill" ? [0.18, 0.34, 0.92] : [0.0, 0.0, 1.0],
       entityId: "terrain:" + tile.terrain,
-      animated: tile.terrain === "water" || tile.terrain === "oasis" || tile.terrain === "tar",
-      lod: ["standard", "close"]
+      animated: tile.terrain === "water" || tile.terrain === "oasis" || tile.terrain === "tar"
     });
     elevationMarks.push({ glyph, rise });
-    if (tile.terrain === "cliff") {
+
+    if (tile.terrain === "cliff" && variation % 2 === 0) {
       const lowerGlyph = addGlyph(layers.terrain, {
-        char: "▰",
-        x: point.x,
+        char: "▓",
+        x: point.x + 2,
         y: point.y + 8,
-        size: 12,
-        color: "#5c625b",
-        alpha: 0.55,
+        size: 11,
+        color: "#858475",
+        alpha: 0.72,
         material: "terrain",
         height: Math.max(0, Math.min(1, tile.elevation / 4)) * 0.75,
         normal: [0.0, 0.78, 0.62],
-        entityId: "terrain:cliff",
-        lod: ["standard", "close"]
+        entityId: "terrain:cliff"
       });
       elevationMarks.push({ glyph: lowerGlyph, rise });
     }
   }
 
-  const overviewSymbols: Record<TerrainKind, { char: string; color: string; alpha: number }> = {
-    sand: { char: "░", color: "#c7b78f", alpha: 0.82 },
-    oasis: { char: "❧", color: "#91a36c", alpha: 0.82 },
-    forest: { char: "♣", color: "#91a36c", alpha: 0.88 },
-    water: { char: "≈", color: "#75a9c1", alpha: 0.92 },
-    hill: { char: "﹏", color: "#a18c65", alpha: 0.78 },
-    cliff: { char: "▲", color: "#b0b0a5", alpha: 0.9 },
-    stone: { char: "◈", color: "#c2c2b5", alpha: 0.9 },
-    iron: { char: "◆", color: "#d28a65", alpha: 0.92 },
-    tar: { char: "◉", color: "#9b8a80", alpha: 0.9 },
-    moat: { char: "≈", color: "#75a9c1", alpha: 0.92 }
-  };
-  for (const cell of createTerrainOverview(grid, 6)) {
-    const mark = overviewSymbols[cell.terrain];
-    addGlyph(layers.terrain, {
-      char: mark.char,
-      x: cell.x,
-      y: cell.y,
-      size: 38,
-      color: mark.color,
-      alpha: mark.alpha * (cell.terrain === "sand" ? 1 : Math.min(1, 0.68 + cell.coverage)),
-      material: "overview",
-      height: Math.max(0, Math.min(1, cell.elevation / 4)) * 0.5,
-      emissive: 0.44,
-      minScreenCells: [1.8, 1.8],
-      lod: "strategic",
-      entityId: "terrain-overview:" + cell.terrain
-    });
-  }
   return elevationMarks;
 }
 
@@ -435,81 +379,18 @@ function makeUnit(
       : [[-18, 0], [0, -10], [18, 3], [5, 18]]
   ).slice(0, Math.max(1, Math.min(4, count)));
   const role = unitClass ?? (variant === 1 ? "archers" : variant === 2 ? "cavalry" : variant === 3 ? "raiders" : "pikemen");
-  const tacticalGlyph = variant === 1 ? ")" : variant === 2 ? "m" : variant === 3 ? "*" : "█";
-  const classGlyph: Record<string, string> = {
-    archers: "⌁", crossbowmen: "╳", pikemen: "⚔", swordsmen: "⚔",
-    cavalry: "♞", raiders: "✦", lord: "♛"
-  };
-  const palette = team === "enemy" || variant === 3
-    ? "#a63832"
-    : role === "archers" || role === "crossbowmen" ? "#d1b16e"
-      : role === "lord" ? "#eee4c9" : "#c5cbc5";
   const unitArt: Record<string, TeutonicAssetKind> = {
     archers: "archer", crossbowmen: "crossbowman", pikemen: "spearman",
     swordsmen: "knight", cavalry: "cavalry", raiders: "sergeant", lord: "lord"
   };
+  const faction = team === "enemy" || variant === 3 ? "enemy" : "order";
   offsets.forEach(([ox, oy]) => {
-    const faction = team === "enemy" || variant === 3 ? "enemy" : "order";
     drawTeutonicAsset(group, unitArt[role] ?? "sergeant", ox, oy, {
-      scale: 0.44, faction, lod: "close"
+      scale: 0.44, faction
     });
-    drawTeutonicAsset(group, unitArt[role] ?? "sergeant", ox, oy, {
-      scale: 0.35, faction, lod: "standard"
-    });
-  });
-  addGlyph(group, {
-    char: classGlyph[role] ?? tacticalGlyph, x: 0, y: 0, size: 34, color: palette, weight: "bold",
-    alpha: 1, material: "unit", height: 0.24, lod: "strategic", minScreenCells: [2, 2]
-  });
-  addGlyph(group, {
-    char: "×", x: 46, y: -16, size: 18, color: palette, weight: "bold",
-    alpha: 1, material: "unit", height: 0.24, lod: "strategic", minScreenCells: [1, 1]
-  });
-  Array.from(String(count)).forEach((digit, index) => addGlyph(group, {
-    char: digit, x: 74 + index * 28, y: -16, size: 18, color: palette, weight: "bold",
-    alpha: 1, material: "unit", height: 0.24, lod: "strategic", minScreenCells: [1, 1]
-  }));
-  addGlyph(group, {
-    char: "|", x: 23, y: -34, size: 23, color: "#a8794d",
-    material: "unit", lod: "standard"
-  });
-  addGlyph(group, {
-    char: "⚑", x: 29, y: -43, size: 18,
-    color: team === "enemy" || variant === 3 ? "#96372f" : "#eee9d9",
-    material: "unit", lod: "standard"
-  });
-  if (team !== "enemy" && variant !== 3) addGlyph(group, {
-    char: "✠", x: 29, y: -43, size: 8, color: "#191c19",
-    material: "unit", lod: "standard"
   });
   group.position.set(x, y);
   return group;
-}
-
-function setGlyphTreeLod(node: Container, lod: GlyphLodSet): void {
-  for (const child of node.children) {
-    if (child instanceof GlyphDisplay) child.setLod(lod);
-    else if (child instanceof Container) setGlyphTreeLod(child, lod);
-  }
-}
-
-function strategicBuildingGlyph(id: string): { char: string; color: string } {
-  if (id === "keep") return { char: "♜", color: "#e1bd79" };
-  if (id === "barracks") return { char: "⚔", color: "#d6d8d1" };
-  if (id === "mill") return { char: "✣", color: "#dfc58e" };
-  if (id === "storehouse" || id.startsWith("granary")) return { char: "▤", color: "#d7c49b" };
-  if (id.startsWith("stockpile")) return { char: "▥", color: "#c5c9bd" };
-  if (id.startsWith("armory")) return { char: "⚒", color: "#c6cbd0" };
-  if (id.startsWith("watchtower")) return { char: "†", color: "#d1d0c3" };
-  if (id.startsWith("market")) return { char: "⚖", color: "#e0bd79" };
-  if (id.startsWith("quarry")) return { char: "◈", color: "#c6c8c0" };
-  if (id.startsWith("woodcutter") || id.startsWith("hunter")) return { char: "♧", color: "#9eae7b" };
-  if (id.startsWith("iron-mine")) return { char: "◆", color: "#d68b5c" };
-  if (id.startsWith("pitch")) return { char: "◉", color: "#b6a2c9" };
-  if (id.startsWith("hovel")) return { char: "⌂", color: "#d3a77a" };
-  if (id.startsWith("chapel") || id.startsWith("church") || id.startsWith("cathedral")) return { char: "✝", color: "#e3d6b1" };
-  if (id.startsWith("wheat") || id.startsWith("hop") || id.startsWith("dairy")) return { char: "✿", color: "#d7c96d" };
-  return { char: "◇", color: "#c5c6c1" };
 }
 
 function entity(
@@ -527,18 +408,7 @@ function entity(
   unitClass?: string
 ): GameEntity {
   group.label = id;
-  if (kind === "building") {
-    // Detailed architecture is replaced by a screen-stable heraldic/category mark
-    // at strategic zoom, rather than a tiny alphabetic building abbreviation.
-    setGlyphTreeLod(group, ["standard", "close"]);
-    const marker = strategicBuildingGlyph(id);
-    addGlyph(group, {
-      char: marker.char, x: 0, y: -38, size: 44,
-      color: marker.color, weight: "bold", alpha: 1,
-      material: "building", height: 0.72, lod: "strategic",
-      minScreenCells: [2, 2], entityId: "strategic-building:" + id
-    });
-  }
+
   return {
     group, id, name, kind, description, role, x, y, health, maxHealth: 100, count, team, unitClass,
     moveSpeed: unitClass === "cavalry" ? 142 : unitClass === "archers" ? 82 : unitClass === "crossbowmen" ? 72 : 94,

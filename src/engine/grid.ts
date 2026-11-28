@@ -8,7 +8,8 @@ export type TerrainKind =
   | "stone"
   | "iron"
   | "tar"
-  | "moat";
+  | "moat"
+  | "moat-plan";
 
 export interface GridTile {
   col: number;

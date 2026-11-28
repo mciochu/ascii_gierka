@@ -43,7 +43,8 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "wolf-pit", name: "Wilcze doły", glyph: "⌄", note: unavailable },
       { id: "braizer", name: "Koksownik", glyph: "♨", note: unavailable },
       { id: "oil-cauldron", name: "Kocioł z olejem", glyph: "♨", note: unavailable },
-      { id: "moat-plan", name: "Wyznaczenie fosy", glyph: "░", cost: "0 surowców", implemented: true, note: "Wyznacz pole piasku, a potem skieruj włóczników, pałkarzy, pikinierów lub niewolników do kopania; wroga piechota może zasypywać wykop." }
+      { id: "moat-plan", name: "Wyznaczenie fosy", glyph: "░", cost: "0 surowców", implemented: true, note: "Wyznacz pole piasku, a potem skieruj włóczników, pałkarzy lub niewolników do kopania; wroga piechota może zasypywać wykop." },
+      { id: "bridge", name: "Most drewniany", glyph: "╪", cost: "25 drewna", implemented: true, note: "Połóż na wykopanej fosie, aby przywrócić przejście. Usunięcie mostu ponownie zamyka pole." }
     ]
   },
   {

@@ -3640,7 +3640,10 @@ function updateCombat(deltaSeconds: number): void {
     }
 
     const distance = Math.hypot(target.x - unit.x, target.y - unit.y);
-    const range = unit.attackRange ?? 52;
+    const unitTile = worldToCell(world.grid, unit);
+    const targetTile = worldToCell(world.grid, target);
+    const elevationDifference = (unitTile?.elevation ?? 0) - (targetTile?.elevation ?? 0);
+    const range = (unit.attackRange ?? 52) + Math.max(0, elevationDifference) * world.grid.tileWidth * 2;
     if (distance > range) {
       if (!standGround && !unit.moveTarget && (unit.movementQueue?.length ?? 0) === 0) {
         setGridRoute(unit, { x: target.x, y: target.y });
@@ -3651,9 +3654,14 @@ function updateCombat(deltaSeconds: number): void {
       unit.attackCooldown = Math.max(0, (unit.attackCooldown ?? 0) - deltaSeconds);
       if (unit.attackCooldown === 0) {
         const fearDamage = unit.team === "player" ? getFearDamageMultiplier(simulation.fear) : 1;
-        const damage = (unit.attackDamage ?? 9) * fearDamage;
-        if (unit.unitClass === "archers" || unit.unitClass === "crossbowmen" ||
-            unit.unitClass === "arab-archers" || unit.unitClass === "horse-archers") {
+        const isRanged = unit.unitClass === "archers" || unit.unitClass === "crossbowmen" ||
+          unit.unitClass === "arab-archers" || unit.unitClass === "horse-archers";
+        const uphillPenalty = isRanged && elevationDifference < 0 ? 0.5 : 1;
+        const armorMultiplier = isRanged && target.unitClass === "swordsmen"
+          ? unit.unitClass === "crossbowmen" ? 0.7 : 0.25
+          : 1;
+        const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier;
+        if (isRanged) {
           launchRangedProjectile(unit, target, damage);
           unit.attackCooldown = unit.unitClass === "crossbowmen" ? 1.15 : 0.92;
         } else {

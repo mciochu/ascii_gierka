@@ -10,6 +10,7 @@ import {
 } from "./engine/effulgence";
 import { addGlyph, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
+import { advanceBotLord, createBotLordState, type BotLordAction, type BotLordState } from "./engine/bot-lord";
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {
@@ -223,6 +224,8 @@ interface CombatProjectile {
 }
 const combatProjectiles: CombatProjectile[] = [];
 const simulation = createSimulation();
+let botLordState: BotLordState = createBotLordState(simulation.elapsedSeconds);
+let botRaidCounter = 0;
 let gold = simulation.gold;
 let food = simulation.food;
 let wood = simulation.wood;
@@ -819,6 +822,27 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   replaceSelection([squad]);
   const equipment = requirements.map((resource) => RESOURCE_DEFINITIONS[resource].name).join(" + ");
   setStatus("Zwerbowano " + recipe.label + ". Koszt: " + recipe.goldCost + " złota, 1 bezrobotny i " + equipment + ".");
+}
+
+function launchBotRaid(raid: BotLordAction): void {
+  const playerLord = entities.find((entity) => entity.lordSide === "player" && entity.health > 0);
+  const spawn = recruitmentSpawnPoint("enemy-lord");
+  if (!playerLord || !spawn) return;
+  botRaidCounter += 1;
+  const squad = createCombatSquad(
+    world.layers.actors,
+    "bot-raiders-" + botRaidCounter,
+    "raiders",
+    raid.unitCount,
+    spawn.x,
+    spawn.y,
+    "enemy"
+  );
+  squad.stance = "aggressive";
+  squad.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
+  entities.push(squad);
+  renderMinimap();
+  setStatus("Zwiadowca donosi: wroga fala " + raid.wave + " rusza na Siedzibę.");
 }
 
 function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): void {
@@ -2737,7 +2761,8 @@ function loadGame(): void {
   const allowedBaseIds = new Set(["keep", "barracks", "mill", "storehouse", "stockpile", "guard", "archers", "riders", "raiders", "lord", "enemy-lord"]);
   const savedRecords = parsed.entities.filter((entry): entry is Record<string, unknown> =>
     isRecord(entry) && typeof entry.id === "string" &&
-    (allowedBaseIds.has(entry.id) || /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+$/.test(entry.id) ||
+    (allowedBaseIds.has(entry.id) || /^bot-raiders-\d+$/.test(entry.id) ||
+       /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+$/.test(entry.id) ||
       /^mercenary-(arab-archers|slaves|assassins|horse-archers)-\d+$/.test(entry.id) ||
       /^(wall-high|wall-low|gate-small|gate-large|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
       /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
@@ -2825,6 +2850,8 @@ function loadGame(): void {
   townBuildingCounter = 0;
   stage4BuildingCounter = 0;
   recruitedUnitCounter = 0;
+  botRaidCounter = 0;
+  botLordState = createBotLordState(0);
   fortificationCounter = 0;
 
   const baseById = new Map(freshWorld.entities.map((entity) => [entity.id, entity]));
@@ -2832,6 +2859,20 @@ function loadGame(): void {
   for (const record of savedRecords) {
     const id = String(record.id);
     let entity = baseById.get(id);
+    const botRaiderMatch = id.match(/^bot-raiders-(\d+)$/);
+    if (!entity && botRaiderMatch) {
+      entity = createCombatSquad(
+        freshWorld.layers.actors,
+        id,
+        "raiders",
+        typeof record.count === "number" && Number.isFinite(record.count) ? Math.max(1, Math.min(200, Math.trunc(record.count))) : 1,
+        Number(record.x),
+        Number(record.y),
+        "enemy"
+      );
+      entity.stance = "aggressive";
+      botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[1]));
+    }
     const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-(\d+)$/) ??
       id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers)-(\d+)$/);
     if (!entity && recruitedMatch) {
@@ -2925,6 +2966,7 @@ function loadGame(): void {
   entities.splice(0, entities.length, ...restoredEntities);
 
   Object.assign(simulation, savedSimulation);
+  botLordState = createBotLordState(simulation.elapsedSeconds);
   simulation.logistics = restoredLogistics;
   if (legacyCivilianSave) {
     const defaults = createSimulation();
@@ -3445,6 +3487,8 @@ app.ticker.add((ticker) => {
   }
   const populationBeforeTick = simulation.population;
   const reports = advanceSimulation(simulation, deltaSeconds);
+  const botRaid = advanceBotLord(botLordState, simulation.elapsedSeconds);
+  if (botRaid) launchBotRaid(botRaid);
   updateVillagerVisuals(deltaSeconds);
   if (simulation.population !== populationBeforeTick && reports.length === 0) {
     const change = simulation.population > populationBeforeTick ? "Nowy mieszkaniec dotarł do ogniska." : "Mieszkaniec opuścił zamek.";

@@ -38,6 +38,9 @@ export interface GameEntity {
   gridCol?: number;
   gridRow?: number;
   gateOpen?: boolean;
+  workProgress?: number;
+  moatWorkTargetId?: string;
+  moatWorkMode?: "dig" | "fill";
   underlyingTerrain?: TerrainKind;
   underlyingWalkable?: boolean;
   underlyingBuildable?: boolean;
@@ -78,7 +81,8 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
     stone: { glyph: "^", colors: ["#6e7b84", "#8e9eab", "#c8d6e5"], size: 14, alpha: 0.96 },
     iron: { glyph: "%", colors: ["#873c25", "#d95d2b", "#f28b50"], size: 14, alpha: 0.96 },
     tar: { glyph: "o", colors: ["#351b43", "#6a2c91", "#ad68cf"], size: 13, alpha: 0.94 },
-    moat: { glyph: "~", colors: ["#006f91", "#0096c7", "#54c3de"], size: 13, alpha: 0.94 }
+    moat: { glyph: "~", colors: ["#006f91", "#0096c7", "#54c3de"], size: 13, alpha: 0.94 },
+    "moat-plan": { glyph: ".", colors: ["#00404e", "#005f73", "#178ca0"], size: 13, alpha: 0.9 }
   };
   const brightnessLevels = [0.78, 1, 1.2] as const;
 
@@ -219,6 +223,7 @@ export function createFortification(
     "wall-low": { name: "Mur niski", glyph: "▥", color: "#9daeb7", size: 29, health: 240 },
     "gate-small": { name: "Brama mała", glyph: "╫", color: "#c5a36d", size: 36, health: 320 },
     "gate-large": { name: "Brama duża", glyph: "╬", color: "#d2ae72", size: 44, health: 420 },
+    "moat-plan": { name: "Plan fosy", glyph: "░", color: "#08758b", size: 30, health: 100 },
     moat: { name: "Fosa", glyph: "≈", color: "#577f89", size: 37, health: 200 }
   };
   const visual = visuals[kind];
@@ -226,6 +231,9 @@ export function createFortification(
     addGlyph(group, { char: "≈", x: -9, y: 1, size: 26, color: "#416f7b", alpha: 0.9, material: "terrain" });
     addGlyph(group, { char: "≈", x: 9, y: -3, size: 26, color: "#628b93", alpha: 0.86, material: "terrain" });
     addGlyph(group, { char: "·", x: 0, y: 8, size: 12, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
+  } else if (kind === "moat-plan") {
+    addGlyph(group, { char: "░", x: 0, y: 0, size: 30, color: "#08758b", alpha: 0.92, material: "terrain" });
+    addGlyph(group, { char: "·", x: 0, y: 9, size: 10, color: "#75cddd", alpha: 0.65, material: "terrain" });
   } else {
     const isGate = kind === "gate-small" || kind === "gate-large";
     drawTeutonicAsset(group, isGate ? "gate" : "wall", 0, 0, {
@@ -244,13 +252,16 @@ export function createFortification(
   const created = entity(
     group, id, visual.name, "building",
     kind === "moat" ? "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia." :
-      kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
-        "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
-    kind === "moat" ? "OBRONA · FOSA" : kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
+      kind === "moat-plan" ? "Wyznaczone pole fosy. Zaznacz włóczników, pałkarzy, pikinierów lub niewolników i kliknij plan, aby go wykopać." :
+        kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
+          "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
+    kind === "moat" ? "OBRONA · FOSA" : kind === "moat-plan" ? "OBRONA · PLAN FOSY" :
+      kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
     point.x, point.y, visual.health, undefined, "player", kind
   );
   created.maxHealth = visual.health;
   created.fortificationKind = kind;
+  if (kind === "moat-plan" || kind === "moat") created.workProgress = 0;
   created.gridCol = col;
   created.gridRow = row;
   created.gateOpen = false;
@@ -262,6 +273,22 @@ export function createFortification(
     return null;
   }
   return created;
+}
+
+export function completeMoatPlan(grid: WorldGrid, entity: GameEntity): boolean {
+  if (entity.fortificationKind !== "moat-plan") return false;
+  entity.fortificationKind = "moat";
+  entity.name = "Fosa";
+  entity.role = "OBRONA · FOSA";
+  entity.description = "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia.";
+  entity.maxHealth = 200;
+  entity.health = 200;
+  entity.workProgress = 0;
+  entity.group.removeChildren().forEach((child) => child.destroy({ children: true }));
+  addGlyph(entity.group, { char: "≈", x: -9, y: 1, size: 26, color: "#416f7b", alpha: 0.9, material: "terrain" });
+  addGlyph(entity.group, { char: "≈", x: 9, y: -3, size: 26, color: "#628b93", alpha: 0.86, material: "terrain" });
+  addGlyph(entity.group, { char: "·", x: 0, y: 8, size: 12, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
+  return applyFortificationToTile(grid, entity);
 }
 
 export function createCombatSquad(

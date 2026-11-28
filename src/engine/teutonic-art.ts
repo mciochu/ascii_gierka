@@ -1269,6 +1269,50 @@ function familyPalette(faction: TeutonicAssetOptions["faction"]): { cloth: strin
   }
 }
 
+const GLYPH_DETAIL_PRIORITY = new Map<string, number>([
+  ["w", 8], ["R", 8], ["♞", 8], ["♟", 8], ["✠", 8], ["†", 7], ["⚑", 7],
+  ["*", 6], ["o", 6], ["+", 6], ["@", 5], ["b", 5], ["h", 5], ["g", 5], ["A", 5], ["E", 5],
+  ["░", 4], ["▒", 4], ["▓", 4], ["F", 4], ["s", 4], ["▰", 4], ["▱", 4], ["▴", 4], ["◆", 4],
+  ["^", 3], ["~", 3], ["=", 3], ["r", 3], ["t", 3], ["T", 3]
+]);
+
+function compressAssetGlyphs(source: readonly string[][]): string[][] {
+  const sourceWidth = Math.max(0, ...source.map(row => row.length));
+  const compressed: string[][] = [];
+  for (let y = 0; y < source.length; y += 2) {
+    const outputRow: string[] = [];
+    for (let x = 0; x < sourceWidth; x += 2) {
+      const block: string[] = [];
+      for (let dy = 0; dy < 2; dy += 1) {
+        for (let dx = 0; dx < 2; dx += 1) {
+          const char = source[y + dy]?.[x + dx] ?? " ";
+          if (char !== " ") block.push(char);
+        }
+      }
+      if (block.length === 0) {
+        outputRow.push(" ");
+        continue;
+      }
+      const authoredDetail = block
+        .filter(char => (GLYPH_DETAIL_PRIORITY.get(char) ?? 0) >= 6)
+        .sort((left, right) => (GLYPH_DETAIL_PRIORITY.get(right) ?? 0) - (GLYPH_DETAIL_PRIORITY.get(left) ?? 0));
+      if (authoredDetail.length > 0) {
+        outputRow.push(authoredDetail[0] ?? block[0] ?? " ");
+        continue;
+      }
+      const counts = new Map<string, number>();
+      for (const char of block) counts.set(char, (counts.get(char) ?? 0) + 1);
+      const majority = [...counts.entries()].sort((left, right) =>
+        right[1] - left[1] ||
+        (GLYPH_DETAIL_PRIORITY.get(right[0]) ?? 0) - (GLYPH_DETAIL_PRIORITY.get(left[0]) ?? 0)
+      )[0]?.[0];
+      outputRow.push(majority ?? block[0] ?? " ");
+    }
+    compressed.push(outputRow);
+  }
+  return compressed;
+}
+
 /**
  * High-density medieval miniatures drawn from independently positioned glyphs.
  * Patterns are an authoring shorthand only: every cell enters the existing GPU
@@ -1295,7 +1339,7 @@ export function drawTeutonicAsset(
   ]);
   const thatchedRoofs = new Set<TeutonicAssetKind>(["hovel", "inn", "woodcutter", "hunter", "granary"]);
   const roofMaterial = slateRoofs.has(kind) ? "slate" : clayRoofs.has(kind) ? "clay" : thatchedRoofs.has(kind) ? "thatch" : "none";
-  const chars = rows.map((row, rowIndex) => Array.from(row).map((char, col) => {
+  const authoredChars = rows.map((row, rowIndex) => Array.from(row).map((char, col) => {
     if (rowIndex <= 4 && (char === "^" || char === "~")) {
       const high = (rowIndex + col + kind.length) % 4 === 0;
       if (roofMaterial === "slate") return high ? "▱" : "▰";
@@ -1312,9 +1356,10 @@ export function drawTeutonicAsset(
     }
     return char;
   }));
+  const chars = compressAssetGlyphs(authoredChars);
   const width = Math.max(...chars.map(row => row.length));
-  const height = rows.length;
-  const cell = 7.4 * scale;
+  const height = chars.length;
+  const cell = 10.5 * scale;
   const stepX = cell * (kind === "keep" ? 0.78 : 0.86);
   const stepY = cell * (kind === "keep" ? 1.08 : pattern.category === "fortress" || kind === "cathedral" ? 1.0 : 0.94);
   const faction = options.faction ?? "order";

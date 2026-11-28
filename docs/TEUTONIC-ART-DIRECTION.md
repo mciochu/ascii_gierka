@@ -9,7 +9,7 @@ A northern-European frontier town and fortress c. 1320, with visibly different l
 - The world remains a live Unicode-glyph renderer through the existing PixiJS/Effulgence GPU instancing path. No PNG, bitmap texture, sprite image, SVG illustration or Canvas artwork is introduced.
 - Architecture and people are layered glyph compositions with offset shadows, material-specific palette variation, ashlar/plaster facade breaks, roof tile patterns, window glass, heraldry, highlights and depth values.
 - Roof styles are assigned by building family: slate for the fortress and major religious buildings, burnt clay tile for selected civic/industrial buildings, and thatch for cottages and rural workshops.
-- Tree silhouettes vary between broadleaf, spruce, birch, willow and orchard forms. Open ground has sparse clustered grass, flowers and loam; rivers receive irregular banks, reeds and pebble edges; rock outcrops are distributed across the map.
+- Tree silhouettes use a few aligned, high-contrast glyphs for broadleaf, spruce, birch, willow and orchard forms. Open ground keeps a subdued, low-density texture; flowers, rocks and river marks form small, orderly clusters, leaving clear negative space around buildings and units.
 - Working yards carry identifying props: logs and tools, barrels, stacked stone, grain sacks, bows, hides, livestock, fruit and forge embers. These are separate glyph objects positioned around the building silhouette.
 - The map remains black/dark at its outer void, with irregular temperate forest, marsh, river, meadow, cultivated plots, paths and rocky ridges inside the playable diamond.
 - Art is presentation-only. Simulation, movement, collision, economy, entity IDs, saved state and controls do not depend on visual patterns.

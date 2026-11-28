@@ -282,6 +282,26 @@ function allSelected(): GameEntity[] {
   return entities.filter((entity) => selectedIds.has(entity.id));
 }
 
+function isMoatBridgeSite(col: number, row: number): boolean {
+  return entities.some((entity) => entity.fortificationKind === "moat" &&
+    entity.gridCol === col && entity.gridRow === row);
+}
+
+function isFortificationSiteOccupied(
+  kind: FortificationKind,
+  tile: { col: number; row: number },
+  point: { x: number; y: number }
+): boolean {
+  return entities.some((entity) => {
+    if (!entity.fortificationKind) {
+      return Math.hypot(entity.x - point.x, entity.y - point.y) <
+        (entity.kind === "building" ? 48 : 38);
+    }
+    if (entity.gridCol !== tile.col || entity.gridRow !== tile.row) return false;
+    return !(kind === "bridge" && entity.fortificationKind === "moat");
+  });
+}
+
 function selectedUnits(): GameEntity[] {
   return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player");
 }
@@ -291,11 +311,10 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   if (FORTIFICATION_BUILDING_IDS.includes(itemId)) {
     const kind = FORTIFICATION_KIND_BY_ITEM[itemId]!;
     const tile = worldToCell(world.grid, point);
-    if (!tile || !canPlaceFortification(world.grid, tile.col, tile.row) ||
+    if (!tile || !canPlaceFortification(world.grid, tile.col, tile.row, kind) ||
         (kind === "moat-plan" && tile.terrain !== "sand") ||
-        entities.some((entity) => entity.fortificationKind
-          ? entity.gridCol === tile.col && entity.gridRow === tile.row
-          : Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 48 : 38))) return false;
+        (kind === "bridge" && !isMoatBridgeSite(tile.col, tile.row)) ||
+        isFortificationSiteOccupied(kind, tile, point)) return false;
     const cost = FORTIFICATION_COSTS[kind];
     return totalResource(simulation, "wood") >= cost.wood &&
       totalResource(simulation, "stone") >= cost.stone && simulation.gold >= cost.gold;
@@ -1231,7 +1250,8 @@ function findEntityAt(x: number, y: number): GameEntity | null {
   let nearestDistance = Infinity;
   const densityCellHeight = cellSizeForDensity(effulgence.getSettings().density)[1];
   const unitRadius = unitPickRadiusWorld(zoom, densityCellHeight);
-  for (const entity of entities) {
+  for (let index = entities.length - 1; index >= 0; index -= 1) {
+    const entity = entities[index]!;
     if (entity.health <= 0) continue;
     const distance = Math.hypot(entity.x - x, entity.y - y);
     const radius = entity.kind === "building" ? 76 : unitRadius;
@@ -1507,10 +1527,11 @@ function runSelectionCommand(command: string): void {
 const STAGE4_STORAGE_TYPES: Record<string, StorageType> = { stockpile: "stockpile", granary: "granary", armory: "armory" };
 const STAGE4_PRODUCTION_TYPES = Object.keys(PRODUCTION_RECIPES) as ProductionType[];
 const STAGE4_BUILDING_IDS = ["stockpile", "granary", "armory", "market", "ox-tether", ...STAGE4_PRODUCTION_TYPES];
-const FORTIFICATION_BUILDING_IDS = ["wall-high", "wall-low", "gate-small", "gate-large", "moat-plan"];
+const FORTIFICATION_BUILDING_IDS = ["wall-high", "wall-low", "gate-small", "gate-large", "moat-plan", "bridge"];
 const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
   "wall-high": "wall-high", "wall-low": "wall-low",
-  "gate-small": "gate-small", "gate-large": "gate-large", "moat-plan": "moat-plan"
+  "gate-small": "gate-small", "gate-large": "gate-large", "moat-plan": "moat-plan",
+  bridge: "bridge"
 };
 
 function findProductionSource(type: ProductionType, point: { x: number; y: number }): { x: number; y: number } | null {
@@ -1634,16 +1655,17 @@ function placeFortification(itemId: string, x: number, y: number): void {
   if (!kind) return;
   const tile = worldToCell(world.grid, { x, y });
   const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  if (!tile || !point || !canPlaceFortification(world.grid, tile.col, tile.row) ||
-      (kind === "moat-plan" && tile.terrain !== "sand")) {
+  if (!tile || !point || !canPlaceFortification(world.grid, tile.col, tile.row, kind) ||
+      (kind === "moat-plan" && tile.terrain !== "sand") ||
+      (kind === "bridge" && !isMoatBridgeSite(tile.col, tile.row))) {
     setStatus(kind === "moat-plan"
       ? "Plan fosy wymaga wolnego pola piasku."
-      : "Fortyfikacja wymaga wolnego, przechodniego pola możliwego do zabudowy.");
+      : kind === "bridge"
+        ? "Most można położyć tylko na wykopanej fosie."
+        : "Fortyfikacja wymaga wolnego, przechodniego pola możliwego do zabudowy.");
     return;
   }
-  if (entities.some((entity) => entity.fortificationKind
-    ? entity.gridCol === tile.col && entity.gridRow === tile.row
-    : Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 48 : 38))) {
+  if (isFortificationSiteOccupied(kind, tile, point)) {
     setStatus("To pole jest już zajęte.");
     return;
   }
@@ -1672,6 +1694,11 @@ function placeFortification(itemId: string, x: number, y: number): void {
     return;
   }
   entities.push(fortified);
+  if (kind === "bridge") {
+    const moat = entities.find((entity) => entity.fortificationKind === "moat" &&
+      entity.gridCol === tile.col && entity.gridRow === tile.row);
+    if (moat) finishMoatWork(moat.id);
+  }
   placedStructures.set(id, { wood: cost.wood, stone: cost.stone, gold: cost.gold });
   undoStack.push(id);
   syncResourceCounters(simulation);
@@ -1680,8 +1707,10 @@ function placeFortification(itemId: string, x: number, y: number): void {
   setMode("select");
   renderMinimap();
   setStatus(kind === "moat-plan"
-    ? "Wyznaczono pole fosy. Zaznacz włóczników, pałkarzy, pikinierów lub niewolników i kliknij plan, aby rozpocząć kopanie."
-    : fortified.name + " wzniesiono. Odcinek blokuje ruch na zajętym polu siatki.");
+    ? "Wyznaczono pole fosy. Zaznacz włóczników, pałkarzy lub niewolników i kliknij plan, aby rozpocząć kopanie."
+    : kind === "bridge"
+      ? "Wzniesiono most. Ruch przez wykopaną fosę jest ponownie otwarty."
+      : fortified.name + " wzniesiono. Odcinek blokuje ruch na zajętym polu siatki.");
 }
 
 function placeWatchtower(x: number, y: number): void {
@@ -2450,7 +2479,8 @@ function renderMinimap(): void {
     const cell = cells[miniRow * size + miniCol];
     if (!cell) continue;
     cell.owner = entity.team === "enemy" ? "enemy" : entity.team === "player" ? (entity.kind === "unit" ? "player" : "friendly-building") : undefined;
-    if (entity.team === "enemy") cell.glyph = "●";
+    if (entity.fortificationKind === "bridge") cell.glyph = "╪";
+    else if (entity.team === "enemy") cell.glyph = "●";
     else if (entity.kind === "unit") cell.glyph = "●";
     else cell.glyph = "■";
   }
@@ -2916,7 +2946,7 @@ function loadGame(): void {
       applyRecruitmentStats(entity, loadedClass);
       recruitedUnitCounter = Math.max(recruitedUnitCounter, Number(recruitedMatch[2]));
     }
-    const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-(\d+)$/);
+    const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge)-(\d+)$/);
     if (!entity && fortificationMatch) {
       const col = typeof record.gridCol === "number" ? Math.trunc(record.gridCol) : worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.col;
       const row = typeof record.gridRow === "number" ? Math.trunc(record.gridRow) : worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.row;
@@ -3313,7 +3343,9 @@ function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fil
     if (target.fortificationKind !== "moat-plan" ||
         !["pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") || unit.team !== "player") return false;
   } else if (target.fortificationKind !== "moat" || unit.team !== "enemy" ||
-      !["raiders", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "")) {
+      !["raiders", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") ||
+      entities.some((entity) => entity.fortificationKind === "bridge" &&
+        entity.gridCol === target.gridCol && entity.gridRow === target.gridRow)) {
     return false;
   }
   const approach = moatApproach(unit, target);

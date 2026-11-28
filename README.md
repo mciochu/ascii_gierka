@@ -46,7 +46,7 @@ Production output is generated in `dist/`.
 - **Middle mouse drag** pans the map; the mouse wheel zooms.
 - **Arrow keys** move the camera; **Esc** returns to selection mode.
 
-The map is rendered on a deep black field with north fixed at the top. Terrain is aligned to rectangular map cells, with north fixed at the top and no map rotation. Terrain features use the palette from the Stronghold-inspired ASCII specification; buildings and armies keep their stronger colour and brightness contrast.
+The map is rendered on a deep black field, with north fixed at the top and no map rotation. Terrain features use the palette from the Stronghold-inspired ASCII specification; buildings and armies keep their stronger colour and brightness contrast.
 
 ## Design principles
 

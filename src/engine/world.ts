@@ -212,7 +212,7 @@ export function createFortification(
   col: number,
   row: number
 ): GameEntity | null {
-  if (!canPlaceFortification(grid, col, row)) return null;
+  if (!canPlaceFortification(grid, col, row, kind)) return null;
   const point = worldPositionForCell(grid, col, row);
   const tile = grid.tiles[row * grid.columns + col];
   if (!point || !tile) return null;
@@ -224,7 +224,8 @@ export function createFortification(
     "gate-small": { name: "Brama mała", glyph: "╫", color: "#c5a36d", size: 36, health: 320 },
     "gate-large": { name: "Brama duża", glyph: "╬", color: "#d2ae72", size: 44, health: 420 },
     "moat-plan": { name: "Plan fosy", glyph: "░", color: "#08758b", size: 30, health: 100 },
-    moat: { name: "Fosa", glyph: "≈", color: "#577f89", size: 37, health: 200 }
+    moat: { name: "Fosa", glyph: "≈", color: "#577f89", size: 37, health: 200 },
+    bridge: { name: "Most drewniany", glyph: "╪", color: "#d2ae72", size: 34, health: 240 }
   };
   const visual = visuals[kind];
   if (kind === "moat") {
@@ -234,6 +235,9 @@ export function createFortification(
   } else if (kind === "moat-plan") {
     addGlyph(group, { char: "░", x: 0, y: 0, size: 30, color: "#08758b", alpha: 0.92, material: "terrain" });
     addGlyph(group, { char: "·", x: 0, y: 9, size: 10, color: "#75cddd", alpha: 0.65, material: "terrain" });
+  } else if (kind === "bridge") {
+    addGlyph(group, { char: "╪", x: 0, y: 0, size: 31, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
+    addGlyph(group, { char: "═", x: 0, y: 7, size: 25, color: "#936b45", alpha: 0.92, material: "building" });
   } else {
     const isGate = kind === "gate-small" || kind === "gate-large";
     drawTeutonicAsset(group, isGate ? "gate" : "wall", 0, 0, {
@@ -252,11 +256,13 @@ export function createFortification(
   const created = entity(
     group, id, visual.name, "building",
     kind === "moat" ? "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia." :
-      kind === "moat-plan" ? "Wyznaczone pole fosy. Zaznacz włóczników, pałkarzy, pikinierów lub niewolników i kliknij plan, aby go wykopać." :
-        kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
-          "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
+      kind === "moat-plan" ? "Wyznaczone pole fosy. Zaznacz włóczników, pałkarzy lub niewolników i kliknij plan, aby go wykopać." :
+        kind === "bridge" ? "Drewniany most nad wykopaną fosą. Przywraca przejście; można go zburzyć niezależnie od fosy." :
+          kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
+            "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
     kind === "moat" ? "OBRONA · FOSA" : kind === "moat-plan" ? "OBRONA · PLAN FOSY" :
-      kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
+      kind === "bridge" ? "OBRONA · MOST" :
+        kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
     point.x, point.y, visual.health, undefined, "player", kind
   );
   created.maxHealth = visual.health;

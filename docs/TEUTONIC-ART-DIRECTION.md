@@ -14,6 +14,9 @@ A northern-European frontier town and fortress c. 1320, with visibly different l
 - The map remains black/dark at its outer void, with irregular temperate forest, marsh, river, meadow, cultivated plots, paths and rocky ridges inside the playable diamond.
 - Art is presentation-only. Simulation, movement, collision, economy, entity IDs, saved state and controls do not depend on visual patterns.
 - The direct GPU glyph renderer scales each authored glyph with its object. Camera zoom does not resample the screen, replace silhouettes or swap a building for a strategic icon.
+- Each symbol keeps its native ASCII or Unicode character shape. Keyboard letters and digits are preloaded, while medieval marks render as their own glyphs instead of unrelated letter substitutions.
+- The supersampled atlas supports antialiased masks at 5×9, 7×11 and 9×13 active coverage. Full RGB color, authored brightness, material, surface height, face normal and emission stay independent for every character.
+- Directional shading, material highlights and offset glyph shadows shape the silhouettes and separate stone, cloth, steel, wood, water and foliage without introducing sprite artwork.
 
 ## Asset library
 

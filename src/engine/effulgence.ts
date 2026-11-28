@@ -20,16 +20,16 @@ export const DEFAULT_EFFULGENCE_SETTINGS: Readonly<EffulgenceSettings> = Object.
 export const EFFULGENCE_SETTINGS_KEY = "dominium.effulgence.settings.v1";
 
 const CELL_SIZES: Record<GlyphDensity, readonly [number, number]> = {
-  small: [4, 6],
-  medium: [5, 7],
-  large: [6, 8]
+  small: [6, 10],
+  medium: [8, 12],
+  large: [10, 14]
 };
 
 export const MICRO_GLYPH_CELL = Object.freeze({
-  width: 6,
-  height: 8,
-  activeWidth: 4,
-  activeHeight: 6,
+  width: 10,
+  height: 14,
+  activeWidth: 9,
+  activeHeight: 13,
   gutterRight: 1,
   gutterBottom: 1
 });
@@ -55,11 +55,16 @@ export const SPECIAL_GLYPHS = [
   ...HALF_BLOCK_GLYPHS
 ] as const;
 
-export const GLYPH_ATLAS_CHARS = [
-  ...LUMINANCE_RAMP,
-  ...EDGE_GLYPHS,
-  ...SPECIAL_GLYPHS
-] as const;
+const ASCII_LETTERS_AND_DIGITS = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
+
+export const GLYPH_ATLAS_CHARS: readonly string[] = Object.freeze(
+  Array.from(new Set([
+    ...LUMINANCE_RAMP,
+    ...EDGE_GLYPHS,
+    ...SPECIAL_GLYPHS,
+    ...ASCII_LETTERS_AND_DIGITS
+  ]))
+);
 
 export function cellSizeForDensity(density: GlyphDensity): readonly [number, number] {
   return CELL_SIZES[density];
@@ -72,22 +77,24 @@ export function unitPickRadiusWorld(zoom: number, glyphCellHeight: number): numb
   return screenRadius / safeZoom;
 }
 
-/** Convert a high-resolution alpha mask into one 1-bit glyph with a right/bottom gutter. */
+/** Convert a supersampled glyph into a full-color-ready coverage mask with clean gutters. */
 export function rasterizeMicroGlyph(
   sourceAlpha: Uint8Array,
   sourceWidth: number,
   sourceHeight: number,
-  threshold = 160,
+  threshold = 18,
   density: GlyphDensity = "medium"
 ): Uint8Array {
+  const cellWidth = MICRO_GLYPH_CELL.width;
+  const cellHeight = MICRO_GLYPH_CELL.height;
   if (!Number.isInteger(sourceWidth) || !Number.isInteger(sourceHeight) ||
       sourceWidth <= 0 || sourceHeight <= 0 || sourceAlpha.length < sourceWidth * sourceHeight ||
-      sourceWidth % MICRO_GLYPH_CELL.width !== 0 || sourceHeight % MICRO_GLYPH_CELL.height !== 0) {
-    throw new RangeError("Micro-glyph source must be a complete 6×8 atlas cell grid.");
+      sourceWidth % cellWidth !== 0 || sourceHeight % cellHeight !== 0) {
+    throw new RangeError("Glyph source must match the 10×14 Effulgence atlas cells.");
   }
-  const output = new Uint8Array(MICRO_GLYPH_CELL.width * MICRO_GLYPH_CELL.height);
-  const cellScaleX = sourceWidth / MICRO_GLYPH_CELL.width;
-  const cellScaleY = sourceHeight / MICRO_GLYPH_CELL.height;
+  const output = new Uint8Array(cellWidth * cellHeight);
+  const cellScaleX = sourceWidth / cellWidth;
+  const cellScaleY = sourceHeight / cellHeight;
   const [activeWidth, activeHeight] = microGlyphActiveSize(density);
   for (let y = 0; y < activeHeight; y += 1) {
     for (let x = 0; x < activeWidth; x += 1) {
@@ -95,16 +102,17 @@ export function rasterizeMicroGlyph(
       const y0 = Math.floor(y * cellScaleY);
       const x1 = Math.floor((x + 1) * cellScaleX);
       const y1 = Math.floor((y + 1) * cellScaleY);
-      let lit = false;
-      for (let sy = y0; sy < y1 && !lit; sy += 1) {
+      let coverage = 0;
+      let samples = 0;
+      for (let sy = y0; sy < y1; sy += 1) {
         for (let sx = x0; sx < x1; sx += 1) {
-          if ((sourceAlpha[sy * sourceWidth + sx] ?? 0) >= threshold) {
-            lit = true;
-            break;
-          }
+          const alpha = sourceAlpha[sy * sourceWidth + sx] ?? 0;
+          if (alpha >= threshold) coverage += alpha;
+          samples += 1;
         }
       }
-      output[y * MICRO_GLYPH_CELL.width + x] = lit ? 255 : 0;
+      const antialias = Math.round(coverage / Math.max(1, samples));
+      if (antialias >= threshold) output[y * cellWidth + x] = antialias;
     }
   }
   return output;

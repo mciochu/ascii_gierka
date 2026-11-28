@@ -404,8 +404,8 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 2:** nadal częściowy. Dwanaście rozliczeń miesięcznych jest dostępnych, lecz pełny ranking wielu Lordów, dyplomacja, alerty Skryby i komplet skrótów/menu kontekstowych pozostają nieukończone.
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
-- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy i drewniane mosty nad wykopem i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, bonusów wysokości, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
-- **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw oraz BotLord wysyłający co 120 sekund gry coraz liczniejsze fale rozbójników na Lorda gracza. Bot nie ma jeszcze własnej ekonomii, populacji, budowy zamku, zakupów ani rekrutacji z własnych zapasów; nie ma też systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
+- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy, drewniany most nad wykopem, ostrzał wież i podstawowy ogień z ataków niewolników z obrażeniami sojuszniczymi. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i większości zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, bonusów wysokości, dołów ze smołą, gaszenia, oleju, zarazy, machin oblężniczych, pocisków artyleryjskich i patroli.
+- **Etap 6:** **nadal nieukończony**. Mapa ma już wrogą siedzibę, skład i koszary, a BotLord co 120 sekund gry wysyła rosnące fale; co trzecia fala zawiera niewolników zdolnych podpalać drewniane cele. Bot nie zarządza jeszcze własną ekonomią, nie rozbudowuje dynamicznie zamku i nie wydaje surowców na rekrutację; brakuje też systemu dyplomacji i sojuszników oraz pełnych alertów.
 
 ### Testy tej iteracji
 - Automatyczny zestaw testów: 113/113 PASS.
@@ -419,3 +419,10 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Dodano drewniany most na pojedynczym polu wykopanej fosy. Most przywraca przejście dla tras siatkowych, zachowuje pod spodem wodę i może być usunięty osobno.
 - Pole mostu można wybrać i zburzyć mimo nakładającego się obiektu fosy. Gdy most stoi, zasypywanie tego odcinka jest wyłączone.
 - Weryfikacja: nie wykonano testów ani buildu dla tego uzupełnienia.
+
+
+### Ogień od ataków niewolników — uzupełnienie
+
+- Niewolnicy podpalają trafiony, łatwopalny budynek. Ogień jest widoczny jako animowany glif `*`, zadaje obrażenia wszystkim jednostkom i budowlom na polu oraz może przenieść się ortogonalnie na sąsiednie budynki drewniane i teren smołowy.
+- Kamienne mury, bramy, fosy, donżony i wieże nie zajmują się ogniem. Pożar wygasa sam; studnie, zbiorniki wodne, doły ze smołą i pełny system gaszenia pozostają do wykonania.
+- Weryfikacja: nie wykonano testów ani buildu dla ognia i wrogiej bazy.

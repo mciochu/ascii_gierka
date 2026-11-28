@@ -2245,13 +2245,13 @@ function openOptions(): void {
     '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">Spłaszczenie</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div></div></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
     '<label class="dialog-stat"><small>GĘSTOŚĆ GLIFÓW</small><select data-effulgence-density>' +
-    '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Ekstremalne · 4×6</option>' +
-    '<option value="medium"' + (effulgenceSettings.density === "medium" ? " selected" : "") + '>Ultra-gęste · 5×7 (zalecane)</option>' +
-    '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Zbalansowane · 6×8</option></select></label>' +
+    '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Czytelne · 5×9</option>' +
+    '<option value="medium"' + (effulgenceSettings.density === "medium" ? " selected" : "") + '>Szczegółowe · 7×11 (zalecane)</option>' +
+    '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Maksimum · 9×13</option></select></label>' +
     '<label class="dialog-stat"><small>POŚWIATA OGNIA · <output data-effulgence-value="bloom">' + effulgenceSettings.bloomIntensity + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
     '<label class="dialog-stat"><small>JASNOŚĆ TERENU · <output data-effulgence-value="ambient">' + effulgenceSettings.terrainAmbient + '%</output></small><input type="range" min="50" max="150" step="5" value="' + effulgenceSettings.terrainAmbient + '" data-effulgence-ambient></label>' +
     '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
-    '</div><p class="dialog-note">Każdy znak mapy jest rysowany bezpośrednio jako osobny element GPU. Oddalanie skaluje cały obiekt razem z jego znakami, bez redukcji ich liczby i bez zamiany symboli. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
+    '</div><p class="dialog-note">Każdy znak jest osobnym, pełnokolorowym glifem GPU. Kształt obiektu budują litery i symbole, a jego kontur podkreślają cień, materiał, kierunek światła i wysokość. Gęstość dotyczy maski pojedynczego glifu; kamera nie zamienia znaków na inne symbole. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
     '<h3>Gospodarka</h3><div class="dialog-grid">' +
     '<label class="dialog-stat"><small>RACJE ŻYWNOŚCIOWE</small><select data-option-ration>' + rationOptions + '</select></label>' +
     '<label class="dialog-stat"><small>PODATKI I ŁAPÓWKI</small><select data-option-tax>' + taxOptions + '</select></label>' +

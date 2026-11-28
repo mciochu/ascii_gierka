@@ -1,8 +1,6 @@
 import { Container } from "pixi.js";
 
-export type GlyphMaterialKind = "terrain" | "building" | "unit" | "selection" | "vfx" | "utility" | "overview";
-export type GlyphLod = "close" | "standard" | "strategic";
-export type GlyphLodSet = GlyphLod | readonly GlyphLod[];
+export type GlyphMaterialKind = "terrain" | "building" | "unit" | "selection" | "vfx" | "utility";
 
 export interface GlyphSpec {
   char: string;
@@ -22,9 +20,6 @@ export interface GlyphSpec {
   animated?: boolean;
   normal?: readonly [number, number, number];
   entityId?: string | number;
-  lod?: GlyphLodSet;
-  strategicGlyph?: string;
-  minScreenCells?: readonly [number, number];
 }
 
 export interface GlyphInstanceRecord {
@@ -43,9 +38,6 @@ export interface GlyphInstanceRecord {
   material: GlyphMaterialKind | null;
   entityId: string | number | null;
   normal: readonly [number, number, number];
-  lod?: GlyphLodSet;
-  strategicGlyph?: string;
-  minScreenCells?: readonly [number, number];
 }
 
 /**
@@ -69,9 +61,6 @@ export class GlyphDisplay extends Container {
   private readonly animated: boolean;
   private readonly normal: readonly [number, number, number];
   private readonly explicitEntityId: string | number | null;
-  private lod?: GlyphLodSet;
-  private readonly strategicGlyph?: string;
-  private readonly minScreenCells?: readonly [number, number];
   private _records: GlyphInstanceRecord[] = [];
   readonly style: { fill: string };
 
@@ -89,9 +78,6 @@ export class GlyphDisplay extends Container {
     this.animated = spec.animated ?? false;
     this.normal = spec.normal ?? [0, 0, 1];
     this.explicitEntityId = spec.entityId ?? null;
-    this.lod = spec.lod;
-    this.strategicGlyph = spec.strategicGlyph;
-    this.minScreenCells = spec.minScreenCells;
 
     const self = this;
     this.style = Object.defineProperty({}, "fill", {
@@ -143,10 +129,6 @@ export class GlyphDisplay extends Container {
     this.rebuildRecords();
   }
 
-  setLod(lod: GlyphLodSet | undefined): void {
-    this.lod = lod;
-    this.rebuildRecords();
-  }
 
   private rebuildRecords(): void {
     const characters = splitGlyphText(this._text);
@@ -168,9 +150,6 @@ export class GlyphDisplay extends Container {
       material: this.material,
       entityId: this.explicitEntityId,
       normal: this.normal,
-      ...(this.lod ? { lod: this.lod } : {}),
-      ...(this.strategicGlyph ? { strategicGlyph: this.strategicGlyph } : {}),
-      ...(this.minScreenCells ? { minScreenCells: this.minScreenCells } : {})
     }));
   }
 }

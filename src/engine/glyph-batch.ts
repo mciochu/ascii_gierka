@@ -24,10 +24,10 @@ import {
   type GlyphInstanceRecord
 } from "./glyph";
 
-const ATLAS_COLUMNS = 16;
+const ATLAS_COLUMNS = 32;
 const ATLAS_ROWS = 32;
-const ATLAS_CELL_WIDTH = 6;
-const ATLAS_CELL_HEIGHT = 8;
+const ATLAS_CELL_WIDTH = 10;
+const ATLAS_CELL_HEIGHT = 14;
 const BASE_GLYPH_BANKS = 3;
 const BASE_GLYPH_SLOTS = GLYPH_ATLAS_CHARS.length * BASE_GLYPH_BANKS;
 const DENSITY_BANKS: readonly GlyphDensity[] = ["small", "medium", "large"];
@@ -129,12 +129,16 @@ void main() {
   uint material = vEntityId.a & 127u;
   bool animated = (vEntityId.a & 128u) != 0u;
   vec3 normal = normalize(vNormal.xyz);
-  float directional = 0.78 + 0.22 * max(dot(normal, normalize(vec3(-0.42, -0.5, 0.76))), 0.0);
+  float faceLight = max(dot(normal, normalize(vec3(-0.42, -0.5, 0.76))), 0.0);
+  float directional = 0.70 + 0.32 * faceLight;
+  float relief = clamp(vMeta.z, 0.0, 1.0);
+  float elevation = 0.90 + 0.10 * relief;
+  float authoredBrightness = clamp(vEmission.a, 0.38, 1.42);
   float terrainLight = material == 0u ? clamp(uTerrainAmbient, 0.5, 1.5) : 1.0;
   float shimmer = animated && uShimmerEnabled > 0.5
     ? 0.94 + 0.06 * (0.5 + 0.5 * sin(uTime * 5.2 + gl_FragCoord.x * 0.013 + gl_FragCoord.y * 0.009))
     : 1.0;
-  vec3 color = vTint.rgb * directional * terrainLight * shimmer;
+  vec3 color = vTint.rgb * directional * elevation * authoredBrightness * terrainLight * shimmer;
   color += vEmission.rgb * max(vMeta.w, 0.0) * clamp(uGlowIntensity, 0.0, 1.5);
   finalColor = vec4(clamp(color, 0.0, 1.0), coverage);
 }
@@ -225,19 +229,6 @@ function createAtlas(): AtlasData {
   return atlas;
 }
 
-const MICRO_GLYPH_ALIASES: Record<string, string> = {
-  "♞": "m", "♟": "█", "♙": "█", "⚑": "!", "♨": "*",
-  "♜": "R", "⚔": "X", "✣": "+", "▤": "#", "▥": "#", "⚒": "T",
-  "†": "+", "⚖": "=", "♧": "o", "◆": "@", "◉": "@", "⌂": "^", "✝": "+", "✿": "*",
-  "♣": "Y", "≈": "~", "▲": "^", "﹏": "=", "❧": "~",
-  "◌": "o", "◔": "o", "◈": "o", "◇": "o", "◩": "#",
-  "╔": "+", "╗": "+", "╚": "+", "╝": "+", "╬": "+", "╧": "+",
-  "━": "=", "═": "=", "─": "-", "╱": "/", "╲": "\\",
-  "▧": "#", "⌜": "+",
-  "Ł": "L", "Ą": "A", "Ę": "E", "Ó": "O", "Ś": "S", "Ć": "C", "Ż": "Z", "Ź": "Z", "Ń": "N",
-  "ł": "l", "ą": "a", "ę": "e", "ó": "o", "ś": "s", "ć": "c", "ż": "z", "ź": "z", "ń": "n"
-};
-
 function drawHalfBlock(context: CanvasRenderingContext2D, character: string, density: GlyphDensity): boolean {
   const [activeColumns, activeRows] = microGlyphActiveSize(density);
   const width = activeColumns * RASTER_SCALE;
@@ -271,13 +262,14 @@ function rasterizeGlyph(
   context.beginPath();
   context.rect(0, 0, activeColumns * RASTER_SCALE, activeRows * RASTER_SCALE);
   context.clip();
-  const displayCharacter = MICRO_GLYPH_ALIASES[character] ?? character;
+  const displayCharacter = character;
   const isBlock = drawHalfBlock(context, character, density);
   if (!isBlock && displayCharacter !== " ") {
     context.textAlign = "center";
     context.textBaseline = "middle";
+    const fontPixels = Math.round(activeRows * RASTER_SCALE * 0.92);
     context.font = (weight === "bold" ? "700 " : "500 ") +
-      '50px "JetBrains Mono", "IBM Plex Mono", "SFMono-Regular", Consolas, monospace';
+      fontPixels + 'px "JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", "Segoe UI Symbol", Consolas, monospace';
     context.fillText(
       displayCharacter,
       activeColumns * RASTER_SCALE / 2,
@@ -289,7 +281,7 @@ function rasterizeGlyph(
   const image = context.getImageData(0, 0, atlas.temporaryCanvas.width, atlas.temporaryCanvas.height);
   const alpha = new Uint8Array(atlas.temporaryCanvas.width * atlas.temporaryCanvas.height);
   for (let i = 0; i < alpha.length; i += 1) alpha[i] = image.data[i * 4 + 3] ?? 0;
-  const micro = rasterizeMicroGlyph(alpha, atlas.temporaryCanvas.width, atlas.temporaryCanvas.height, 160, density);
+  const micro = rasterizeMicroGlyph(alpha, atlas.temporaryCanvas.width, atlas.temporaryCanvas.height, 18, density);
 
   const column = index % ATLAS_COLUMNS;
   const row = Math.floor(index / ATLAS_COLUMNS);
@@ -449,7 +441,7 @@ function instanceValues(
   data[offset + 24] = emissionRed;
   data[offset + 25] = emissionGreen;
   data[offset + 26] = emissionBlue;
-  data[offset + 27] = 1;
+  data[offset + 27] = record.brightness;
   return offset + INSTANCE_FLOATS;
 }
 

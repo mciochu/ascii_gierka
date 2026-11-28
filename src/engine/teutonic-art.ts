@@ -68,6 +68,7 @@ const C = {
   redLight: "#c05a45",
   black: "#191c19",
   shadow: "#080907",
+  castShadow: "#29271f",
   window: "#8ebbc5",
   skin: "#bd8968",
   leather: "#76503b",
@@ -1333,11 +1334,12 @@ export function drawTeutonicAsset(
         if (char === " ") continue;
         addGlyph(parent, {
           char,
-          x: x + (col - centerCol) * stepX + cell * 0.12,
-          y: y + (row - centerRow) * stepY + cell * 0.18,
-          size: cell * 1.02,
-          color: C.shadow,
-          alpha: 0.5,
+          x: x + (col - centerCol) * stepX + cell * 0.22,
+          y: y + (row - centerRow) * stepY + cell * 0.34,
+          size: cell * 1.04,
+          color: C.castShadow,
+          alpha: 0.72,
+          brightness: 0.62,
           weight: "bold",
           material: pattern.category === "unit" ? "unit" : "building",
           height: 0.08,
@@ -1379,7 +1381,9 @@ export function drawTeutonicAsset(
         char === "s" && !isUnit ? C.thatch :
         palette[char] ?? C.stone;
       const frontEdge = col < Math.max(1, width * 0.36);
-      const sideShade = col > width * 0.68 ? 0.82 : row < 2 ? 1.04 : 1;
+      const sideShade = col > width * 0.68 ? 0.80 : row < 2 ? 1.06 : 1;
+      const sideLight = col < width * 0.32 ? 1.12 : col > width * 0.68 ? 0.78 : 1;
+      const verticalLight = row < 3 ? 1.12 : row > height * 0.78 ? 0.92 : 1.02;
       const jitterX = Math.sin(row * 2.31 + col * 1.73) * cell * 0.035;
       const jitterY = Math.cos(row * 1.61 + col * 2.19) * cell * 0.03;
       const sizeNoise = 0.94 + ((row * 13 + col * 7 + materialNoise) % 7) * 0.018;
@@ -1389,18 +1393,28 @@ export function drawTeutonicAsset(
       const isRoof = char === "▰" || char === "▱" || char === "▴" || char === "◆" ||
         char === "^" || char === "~" || char === "F" || (char === "s" && !isUnit && row < 4 && roofMaterial === "thatch");
       const isFire = char === "*";
+      const isWindow = char === "o";
+      const materialLight = char === "@" || char === "b" ? 0.52 :
+        char === "▓" ? 0.68 : char === "▒" ? 0.82 :
+        char === "░" || char === "+" || char === "g" || char === "h" ? 1.16 :
+        isWindow ? 1.26 : 1;
+      const brightness = clamp(sideLight * verticalLight * materialLight, 0.34, 1.42);
+      const normalX = col < width * 0.32 ? -0.32 : col > width * 0.68 ? 0.34 : 0;
+      const normalY = row < 3 ? -0.22 : 0.06;
       addGlyph(parent, {
         char,
         x: x + (col - centerCol) * stepX + jitterX,
         y: y + (row - centerRow) * stepY + jitterY,
         size: cell * sizeNoise * (isHighlight ? 0.94 : isRoof ? 1.10 : 1.04),
         color: sideShade !== 1 ? shade(factionColor, sideShade) : factionColor,
-        alpha: isFire ? 0.96 : isRoof ? 0.97 : isMasonry ? 0.96 : 0.92,
+        brightness,
+        alpha: isFire ? 0.96 : isWindow ? 0.98 : isRoof ? 0.97 : isMasonry ? 0.96 : 0.92,
         weight: "bold",
         material: isUnit ? "unit" : "building",
         height: clamp(0.16 + (1 - row / Math.max(1, height - 1)) * 0.48, 0.12, 0.68),
-        normal: isMasonry ? (frontEdge ? [-0.18, 0.14, 0.97] : [0.2, 0.12, 0.96]) : [0, 0.08, 1],
-        ...(isFire ? { emissive: 0.8, emissiveColor: C.fire, animated: true } : {}),
+        normal: isMasonry ? [normalX, normalY, 0.92] : [normalX * 0.55, normalY, 0.98],
+        ...(isFire ? { emissive: 0.8, emissiveColor: C.fire, animated: true } :
+          isWindow ? { emissive: 0.22, emissiveColor: C.window } : {}),
         ...(options.entityId !== undefined ? { entityId: options.entityId } : {}),
 
       });

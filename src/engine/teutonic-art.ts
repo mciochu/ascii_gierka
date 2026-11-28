@@ -1401,9 +1401,9 @@ export function drawTeutonicAsset(
       const char = line[col] ?? " ";
       if (char === " ") continue;
       const isUnit = pattern.category === "unit";
-      const materialNoise = (row * 37 + col * 19 + kind.length * 11) % 7;
-      const masonryTones = [C.stone, C.stoneMid, C.limestoneWarm, C.stone, C.limestone] as const;
-      const brickTones = [C.brick, C.brickLight, C.brick, C.brickDark] as const;
+      const materialNoise = (row * 2 + col + kind.length) % 3;
+      const masonryTones = [C.stoneMid, C.stone, C.limestoneWarm] as const;
+      const brickTones = [C.brickDark, C.brick, C.brickLight] as const;
       const timberTones = [C.timber, C.timberLight, C.timber] as const;
       const plasterTones = [C.plaster, C.plasterShade, C.limestone] as const;
       const factionColor =
@@ -1428,10 +1428,7 @@ export function drawTeutonicAsset(
       const sideShade = col > width * 0.68 ? 0.80 : row < 2 ? 1.06 : 1;
       const sideLight = col < width * 0.32 ? 1.12 : col > width * 0.68 ? 0.78 : 1;
       const verticalLight = row < 3 ? 1.12 : row > height * 0.78 ? 0.92 : 1.02;
-      const jitterX = Math.sin(row * 2.31 + col * 1.73) * cell * 0.012;
-      const jitterY = Math.cos(row * 1.61 + col * 2.19) * cell * 0.012;
-      const sizeNoise = 0.98 + ((row * 13 + col * 7 + materialNoise) % 7) * 0.006;
-      const isMasonry = char === "#" || char === "█" || char === "▓" || char === "▒" || char === "░";
+            const isMasonry = char === "#" || char === "█" || char === "▓" || char === "▒" || char === "░";
       const isHighlight = char === "+" || char === "░" || char === "g" || char === "h" ||
         char === "A" || char === "E" || char === "▱";
       const isRoof = char === "▰" || char === "▱" || char === "▴" || char === "◆" ||
@@ -1447,12 +1444,12 @@ export function drawTeutonicAsset(
       const normalY = row < 3 ? -0.22 : 0.06;
       addGlyph(parent, {
         char,
-        x: x + (col - centerCol) * stepX + jitterX,
-        y: y + (row - centerRow) * stepY + jitterY,
-        size: cell * sizeNoise * (isHighlight ? 0.90 : isRoof ? 0.84 : 0.80),
+        x: x + (col - centerCol) * stepX,
+        y: y + (row - centerRow) * stepY,
+        size: cell * (isHighlight ? 0.88 : isRoof ? 0.83 : 0.80),
         color: sideShade !== 1 ? shade(factionColor, sideShade) : factionColor,
         brightness,
-        alpha: isFire ? 0.96 : isWindow ? 0.98 : isRoof ? 0.97 : isMasonry ? 0.96 : 0.92,
+        alpha: isFire || isWindow || isHighlight ? 0.98 : 0.95,
         weight: "bold",
         material: isUnit ? "unit" : "building",
         height: clamp(0.16 + (1 - row / Math.max(1, height - 1)) * 0.48, 0.12, 0.68),

@@ -219,7 +219,7 @@ function createAtlas(): AtlasData {
     view: { density: "medium" }
   };
 
-  // Three fixed banks provide real 3×5, 4×6 and 5×7 1-bit variants.
+  // Three fixed banks provide distinct low, standard and high-detail glyph masks.
   for (const [bank, density] of DENSITY_BANKS.entries()) {
     for (const [glyphIndex, character] of GLYPH_ATLAS_CHARS.entries()) {
       rasterizeGlyph(atlas, character, bank * GLYPH_ATLAS_CHARS.length + glyphIndex, "normal", density);

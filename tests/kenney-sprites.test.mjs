@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import { Container } from "pixi.js";
 import {
   drawTeutonicAsset,
-  TEUTONIC_ASSET_KINDS
+  TEUTONIC_ASSET_KINDS,
+  TEUTONIC_PALETTE
 } from "../src/engine/teutonic-art.ts";
 
 const unitKinds = new Set([
@@ -98,4 +99,58 @@ test("the former neon overlay is gone and the interface uses the same medieval m
   assert.ok(!css.toLowerCase().includes("#00ff9d"));
   assert.ok(html.includes("POGRANICZE PRUSKIE"));
   assert.ok(html.includes("ROK PAŃSKI 1320"));
+});
+
+test("stone, brick, plaster, slate, clay tile and thatch are separate architectural materials", () => {
+  for (const key of ["stone", "brick", "plaster", "roof", "tile", "thatch", "timber", "window"]) {
+    assert.match(TEUTONIC_PALETTE[key], /^#[0-9a-f]{6}$/i, key);
+  }
+  assert.notEqual(TEUTONIC_PALETTE.stone, TEUTONIC_PALETTE.timber);
+  assert.notEqual(TEUTONIC_PALETTE.roof, TEUTONIC_PALETTE.tile);
+  assert.notEqual(TEUTONIC_PALETTE.plaster, TEUTONIC_PALETTE.brick);
+
+  const slate = new Container();
+  const clay = new Container();
+  const thatch = new Container();
+  drawTeutonicAsset(slate, "watchtower", 0, 0, { shadow: false });
+  drawTeutonicAsset(clay, "mill", 0, 0, { shadow: false });
+  drawTeutonicAsset(thatch, "hovel", 0, 0, { shadow: false });
+  const marks = (node) => node.children.map(child => child.text);
+  assert.ok(marks(slate).includes("▰") || marks(slate).includes("▱"));
+  assert.ok(marks(clay).includes("▴") || marks(clay).includes("◆"));
+  assert.ok(marks(thatch).includes("s"));
+  slate.destroy({ children: true });
+  clay.destroy({ children: true });
+  thatch.destroy({ children: true });
+});
+
+test("roof proportions and wall texture vary by building form", async () => {
+  const art = await readFile(new URL("../src/engine/teutonic-art.ts", import.meta.url), "utf8");
+  const world = await readFile(new URL("../src/engine/world.ts", import.meta.url), "utf8");
+  assert.match(art, /slateRoofs/);
+  assert.match(art, /clayRoofs/);
+  assert.match(art, /thatchedRoofs/);
+  assert.match(art, /Break perfectly flat walls into ashlar blocks and plastered bays/);
+  assert.match(art, /kind === "keep" \? 0\.72/);
+  assert.match(world, /Willow: long outer branches and hanging leaves/);
+  assert.match(world, /Small flower meadows and herb patches/);
+  assert.match(world, /Natural banks follow the river's changing tangent/);
+});
+
+test("working yards add identifying props to workshops, stores and livestock buildings", () => {
+  const cases = [
+    ["woodcutter", "⚒"],
+    ["brewery", "◉"],
+    ["orchard", "●"],
+    ["dairy-farm", "♉"],
+    ["stables", "♞"],
+    ["stockpile", "▰"],
+    ["barracks", "⚔"]
+  ];
+  for (const [kind, prop] of cases) {
+    const parent = new Container();
+    drawTeutonicAsset(parent, kind, 0, 0, { shadow: false });
+    assert.ok(parent.children.some(child => child.text === prop), kind + " missing " + prop);
+    parent.destroy({ children: true });
+  }
 });

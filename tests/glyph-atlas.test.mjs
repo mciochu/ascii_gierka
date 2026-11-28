@@ -7,10 +7,10 @@ const readSource = (file) => readFile(new URL(file, import.meta.url), "utf8");
 
 test("GPU atlas stores three fixed glyph masks for all density settings", async () => {
   const source = await readSource("../src/engine/glyph-batch.ts");
-  assert.match(source, /ATLAS_COLUMNS\s*=\s*16/);
+  assert.match(source, /ATLAS_COLUMNS\s*=\s*32/);
   assert.match(source, /ATLAS_ROWS\s*=\s*32/);
-  assert.match(source, /ATLAS_CELL_WIDTH\s*=\s*6/);
-  assert.match(source, /ATLAS_CELL_HEIGHT\s*=\s*8/);
+  assert.match(source, /ATLAS_CELL_WIDTH\s*=\s*10/);
+  assert.match(source, /ATLAS_CELL_HEIGHT\s*=\s*14/);
   assert.match(source, /BASE_GLYPH_BANKS\s*=\s*3/);
   assert.match(source, /DENSITY_BANKS[\s\S]*"small"[\s\S]*"medium"[\s\S]*"large"/);
   assert.match(source, /scaleMode:\s*"nearest"/);

@@ -11,6 +11,10 @@ import {
 import { addGlyph, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
 import { advanceBotLord, createBotLordState, type BotLordAction, type BotLordState } from "./engine/bot-lord";
+import {
+  advanceFireSystem, canCatchFire, createFireSystemState, fireCells, igniteFire, restoreFireSystem, serializeFireSystem,
+  type FireCellSave, type FireSystemState
+} from "./engine/fire-system";
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {
@@ -104,6 +108,8 @@ interface GameSave {
   savedAt: string;
   simulation: ReturnType<typeof createSimulation>;
   entities: SavedEntity[];
+  fires?: FireCellSave[];
+  botBaseInitialized?: boolean;
   selectedIds: string[];
   controlGroups: [number, string[]][];
   placedStructures: [string, PlacedStructureCost][];
@@ -226,6 +232,8 @@ interface CombatProjectile {
 const combatProjectiles: CombatProjectile[] = [];
 const simulation = createSimulation();
 let botLordState: BotLordState = createBotLordState(simulation.elapsedSeconds);
+let fireSystem: FireSystemState = createFireSystemState();
+const fireVisuals = new Map<string, GlyphDisplay>();
 let botRaidCounter = 0;
 let gold = simulation.gold;
 let food = simulation.food;
@@ -851,15 +859,17 @@ function launchBotRaid(raid: BotLordAction): void {
   const spawn = recruitmentSpawnPoint("enemy-lord");
   if (!playerLord || !spawn) return;
   botRaidCounter += 1;
+  const unitClass = raid.wave % 3 === 0 ? "slaves" : "raiders";
   const squad = createCombatSquad(
     world.layers.actors,
-    "bot-raiders-" + botRaidCounter,
-    "raiders",
+    "bot-" + unitClass + "-" + botRaidCounter,
+    unitClass,
     raid.unitCount,
     spawn.x,
     spawn.y,
     "enemy"
   );
+  if (unitClass === "slaves") applyRecruitmentStats(squad, "slaves");
   squad.stance = "aggressive";
   squad.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
   entities.push(squad);
@@ -2709,6 +2719,8 @@ function saveGame(): void {
       savedAt: new Date().toISOString(),
       simulation: { ...simulation },
       entities: savedEntities,
+      fires: serializeFireSystem(fireSystem),
+      botBaseInitialized: true,
       selectedIds: [...selectedIds],
       controlGroups: [...controlGroups.entries()].map(([number, ids]) => [number, [...ids]]),
       placedStructures: [...placedStructures.entries()].map(([id, cost]) => [id, { ...cost }]),
@@ -2884,6 +2896,7 @@ function loadGame(): void {
   for (const glyph of villagerViews.values()) glyph.destroy();
   villagerViews.clear();
   for (const child of worldRoot.removeChildren()) child.destroy({ children: true });
+  fireVisuals.clear();
   const freshWorld = createWorld(worldRoot);
   buildPreviewLayer = new Container();
   buildPreviewLayer.zIndex = 1000;
@@ -2916,19 +2929,19 @@ function loadGame(): void {
   for (const record of savedRecords) {
     const id = String(record.id);
     let entity = baseById.get(id);
-    const botRaiderMatch = id.match(/^bot-raiders-(\d+)$/);
+    const botRaiderMatch = id.match(/^bot-(raiders|slaves)-(\d+)$/);
     if (!entity && botRaiderMatch) {
       entity = createCombatSquad(
         freshWorld.layers.actors,
         id,
-        "raiders",
+        botRaiderMatch[1]!,
         typeof record.count === "number" && Number.isFinite(record.count) ? Math.max(1, Math.min(200, Math.trunc(record.count))) : 1,
         Number(record.x),
         Number(record.y),
         "enemy"
       );
       entity.stance = "aggressive";
-      botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[1]));
+      botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
     }
     const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-(\d+)$/) ??
       id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers)-(\d+)$/);
@@ -3025,9 +3038,19 @@ function loadGame(): void {
 
   const restoredIds = new Set(restoredEntities.map((entity) => entity.id));
   for (const entity of freshWorld.entities) {
-    if (!restoredIds.has(entity.id)) entity.group.destroy({ children: true });
+    if (restoredIds.has(entity.id)) continue;
+    const isEnemyBase = entity.id === "enemy-keep" || entity.id === "enemy-stockpile" || entity.id === "enemy-barracks";
+    if (parsed.botBaseInitialized !== true && isEnemyBase) {
+      restoredEntities.push(entity);
+      restoredIds.add(entity.id);
+      continue;
+    }
+    entity.group.destroy({ children: true });
   }
   entities.splice(0, entities.length, ...restoredEntities);
+  fireSystem = createFireSystemState();
+  restoreFireSystem(fireSystem, freshWorld.grid, parsed.fires);
+  syncFireVisuals();
 
   Object.assign(simulation, savedSimulation);
   botLordState = createBotLordState(simulation.elapsedSeconds);
@@ -3497,6 +3520,40 @@ function advanceCombatProjectiles(deltaSeconds: number, defeated: GameEntity[]):
   }
 }
 
+function syncFireVisuals(): void {
+  const active = new Set<string>();
+  for (const fire of fireCells(fireSystem)) {
+    const key = fire.col + "," + fire.row;
+    active.add(key);
+    let glyph = fireVisuals.get(key);
+    if (!glyph) {
+      const point = worldPositionForCell(world.grid, fire.col, fire.row);
+      if (!point) continue;
+      glyph = addGlyph(world.layers.effects, {
+        char: "*",
+        x: point.x,
+        y: point.y,
+        size: 27,
+        color: "#e99a55",
+        alpha: 0.85,
+        weight: "bold",
+        material: "vfx",
+        emissive: 1.4,
+        emissiveColor: "#ff793d",
+        animated: true,
+        entityId: "fire:" + key
+      });
+      fireVisuals.set(key, glyph);
+    }
+    glyph.alpha = 0.5 + fire.intensity / 200;
+  }
+  for (const [key, glyph] of fireVisuals) {
+    if (active.has(key)) continue;
+    glyph.destroy();
+    fireVisuals.delete(key);
+  }
+}
+
 function updateCombat(deltaSeconds: number): void {
   const defeated: GameEntity[] = [];
   // Watchtowers automatically defend nearby friendly territory. Fortification
@@ -3517,6 +3574,8 @@ function updateCombat(deltaSeconds: number): void {
   }
 
   advanceCombatProjectiles(deltaSeconds, defeated);
+  defeated.push(...advanceFireSystem(fireSystem, world.grid, entities, deltaSeconds));
+  syncFireVisuals();
 
   for (const unit of entities) {
     if (unit.kind !== "unit") continue;
@@ -3599,6 +3658,10 @@ function updateCombat(deltaSeconds: number): void {
           unit.attackCooldown = unit.unitClass === "crossbowmen" ? 1.15 : 0.92;
         } else {
           target.health -= damage;
+          if (unit.unitClass === "slaves" && canCatchFire(target)) {
+            const targetTile = worldToCell(world.grid, target);
+            if (targetTile) igniteFire(fireSystem, targetTile.col, targetTile.row, 30);
+          }
           unit.attackCooldown = 0.85;
           if (target.health <= 0) defeated.push(target);
         }

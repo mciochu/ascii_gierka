@@ -378,6 +378,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Koszary oferują łuczników, kuszników, włóczników, pałkarzy, zbrojnych i rycerzy. Rekrutacja pobiera ceny złota z tabeli specyfikacji, jednego bezrobotnego oraz wymagane wyposażenie fizycznie ze Zbrojowni.
 - Obóz najemników oferuje łuczników arabskich, niewolników, asasynów i konnych łuczników; pobiera wyłącznie wskazane złoto i nie zużywa mieszkańców ani uzbrojenia.
 - Oddziały pojawiają się na wolnym, osiągalnym polu obok właściwego budynku, otrzymują statystyki z receptury i są zapisywane razem z partią.
+- Koszt budowy Obozu Najemników (150 złota) jest tymczasowym parametrem balansu; źródłowa specyfikacja podaje ceny oddziałów, ale nie cenę budynku.
 - Ograniczenie: koń dla rycerza nie jest jeszcze osobnym zasobem w magazynie ani wymogiem rekrutacji; szybkość rycerza jest już odrębna. Zdolności specjalne rosteru pozostają do zrobienia.
 
 **Fortyfikacje**

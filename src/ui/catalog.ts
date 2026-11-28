@@ -43,7 +43,7 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "wolf-pit", name: "Wilcze doły", glyph: "⌄", note: unavailable },
       { id: "braizer", name: "Koksownik", glyph: "♨", note: unavailable },
       { id: "oil-cauldron", name: "Kocioł z olejem", glyph: "♨", note: unavailable },
-      { id: "moat-plan", name: "Wyznaczenie fosy (prototyp)", glyph: "⌁", cost: "0 surowców", implemented: true, note: "Natychmiast oznacza pole jako nieprzechodnie. Nie symuluje jeszcze pracy kopaczy ani zasypywania." }
+      { id: "moat-plan", name: "Wyznaczenie fosy", glyph: "░", cost: "0 surowców", implemented: true, note: "Wyznacz pole piasku, a potem skieruj włóczników, pałkarzy, pikinierów lub niewolników do kopania; wroga piechota może zasypywać wykop." }
     ]
   },
   {

@@ -81,7 +81,7 @@ test("world buildings, fortifications and units use the redesigned Teutonic libr
   assert.ok(world.includes('drawTeutonicAsset(group, "mill"'));
   assert.ok(world.includes('drawTeutonicAsset(group, "granary"'));
   assert.ok(world.includes('isGate ? "gate" : "wall"'));
-  assert.ok(world.includes('lod: "standard"'));
+  assert.doesNotMatch(world, /lod:|strategicGlyph|minScreenCells|strategicBuildingGlyph/);
   assert.ok(art.includes('char: "✠"'));
   assert.ok(art.includes('const HERALDIC'));
   assert.ok(!world.includes("addKenneySprite"));

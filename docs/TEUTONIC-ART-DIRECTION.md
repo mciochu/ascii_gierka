@@ -2,15 +2,18 @@
 
 ## Art direction
 
-A northern-European frontier town and fortress at the height of the medieval Teutonic state. The visual identity is deliberately grounded rather than fantasy: pale weathered limestone, rough fieldstone, deep brick red, steep slate roofs, dark timber, worn iron, aged parchment, forest greens and restrained gilt. The black cross on white cloth is a strong, readable Order identifier, not a decoration placed on every object.
+A northern-European frontier town and fortress c. 1320, with visibly different local materials rather than a single timber-heavy village look. The visual identity combines pale ashlar and rough fieldstone, lime plaster, red brick, blue-grey slate, burnt-clay tiles, reed thatch, dark oak framing, worn iron, muted glass, moss, loam and restrained gilt. Timber is structural trim, not the dominant surface. The black cross on white cloth remains a strong, readable Order identifier, not a decoration placed on every object.
 
 ## Rendering rules
 
 - The world remains a live Unicode-glyph renderer through the existing PixiJS/Effulgence GPU instancing path. No PNG, bitmap texture, sprite image, SVG illustration or Canvas artwork is introduced.
-- Architecture and people are layered glyph compositions with offset shadows, material colours, highlights, depth values and small hand-authored silhouette details.
+- Architecture and people are layered glyph compositions with offset shadows, material-specific palette variation, ashlar/plaster facade breaks, roof tile patterns, window glass, heraldry, highlights and depth values.
+- Roof styles are assigned by building family: slate for the fortress and major religious buildings, burnt clay tile for selected civic/industrial buildings, and thatch for cottages and rural workshops.
+- Tree silhouettes vary between broadleaf, spruce, birch, willow and orchard forms. Open ground has sparse clustered grass, flowers and loam; rivers receive irregular banks, reeds and pebble edges; rock outcrops are distributed across the map.
+- Working yards carry identifying props: logs and tools, barrels, stacked stone, grain sacks, bows, hides, livestock, fruit and forge embers. These are separate glyph objects positioned around the building silhouette.
 - The map remains black/dark at its outer void, with irregular temperate forest, marsh, river, meadow, cultivated plots, paths and rocky ridges inside the playable diamond.
 - Art is presentation-only. Simulation, movement, collision, economy, entity IDs, saved state and controls do not depend on visual patterns.
-- Zoom LOD must keep close, standard and strategic representations readable; tactical group counts remain legible.
+- The direct GPU glyph renderer scales each authored glyph with its object. Camera zoom does not resample the screen, replace silhouettes or swap a building for a strategic icon.
 
 ## Asset library
 
@@ -33,8 +36,8 @@ Every catalogue pattern renders through independently positioned glyphs. Composi
 
 ## Interface materials
 
-The HUD is built as dark iron/wooden framing with brass fittings, carved shield-like category controls and parchment document panels. Oxblood marks danger; muted moss indicates healthy state. Electric cyan, neon green, sci-fi styling and bright blue selection accents are excluded.
+The HUD uses dark iron, restrained brass, aged parchment and oxblood. The map itself must not read as a field of brown timber: stone, brick, plaster, slate, ceramic tile, thatch, leather, glass, water, soil and vegetation each keep distinct colours and glyph treatment. Electric cyan, neon green and sci-fi styling are excluded.
 
 ## QA
 
-Run `npm run verify` and `git diff --check`. Confirm that all catalogue assets render, faction insignia do not leak across sides, all 119 existing tests remain green, mobile HUD stays within the 100%-height layout, and no simulation/save identifiers have changed.
+Run `npm run verify` and `git diff --check`. Confirm catalogue assets render, roof/facade material families remain distinct, faction insignia do not leak across sides, all 117 tests remain green, desktop/mobile HUD stays within the 100%-height layout, and no simulation/save identifiers have changed.

@@ -33,7 +33,7 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "drawbridge", name: "Most zwodzony", glyph: "╫", note: unavailable },
       { id: "towers", name: "Wieże (5 rozmiarów)", glyph: "♜", note: unavailable },
       { id: "barracks", name: "Koszary", glyph: "▤", note: unavailable },
-      { id: "mercenary-post", name: "Obóz najemników", glyph: "⚑", note: unavailable },
+      { id: "mercenary-post", name: "Obóz najemników", glyph: "⚑", cost: "150 złota", implemented: true, note: "Wynajmuje łuczników arabskich, niewolników, asasynów i konnych łuczników natychmiast za złoto." },
       { id: "engineer-guild", name: "Gildia inżynierów", glyph: "⚒", note: unavailable },
       { id: "diggers-guild", name: "Gildia kopaczy", glyph: "⚒", note: unavailable },
       { id: "stables", name: "Stajnie", glyph: "♞", note: unavailable },

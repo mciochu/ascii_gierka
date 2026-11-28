@@ -387,6 +387,11 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Wieża strażnicza ostrzeliwuje najbliższy osiągalny cel w promieniu 280 jednostek świata, zadając 12 obrażeń co 1,2 s. To automatyczna obrona bez osobnego wizualnego pocisku.
 - Łucznicy i kusznicy wysyłają widoczne pociski ASCII (strzała/bełt) z czasem lotu zależnym od dystansu; obrażenia są naliczane po dotarciu, a pocisk znika po śmierci celu.
 
+**Prosty przeciwnik AI**
+- Nowy moduł `src/engine/bot-lord.ts` prowadzi licznik fal w czasie gry. Co 120 sekund wysyła rosnący oddział rozbójników bezpośrednio na Lorda gracza; jednostki korzystają z istniejących tras siatkowych i walki.
+- Identyfikatory, pozycje, liczebność, zdrowie i rozkazy aktywnych fal trafiają do zwykłego zapisu świata. Przy wczytaniu harmonogram ustawia następną falę po bieżącym przedziale.
+- To zalążek ataku AI, bez osobnej gospodarki, budowania zamku, handlu ani kosztów rekrutacji po stronie bota.
+
 **Raporty i wynik**
 - Księga przechowuje dwanaście ostatnich rzeczywistych rozliczeń miesięcznych: zmianę popularności, żywność, podatki/łapówkę oraz populację i bezrobotnych.
 - Historia jest częścią zapisu; zapis historyczny bez tego pola rozpoczyna pustą historię, a nieprawidłowe wpisy są odrzucane.
@@ -399,7 +404,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
 - **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, pięć typów fortyfikacji i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, fos kopanych przez pracowników, zasypywania, schodów, mostów zwodzonych, przejmowania bram, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
-- **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw i podstawowy agresywny oddział najeźdźców, ale przeciwnik nie ma własnej ekonomii/populacji/planów zamku/handlu/rekrutacji, systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
+- **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw oraz BotLord wysyłający co 120 sekund gry coraz liczniejsze fale rozbójników na Lorda gracza. Bot nie ma jeszcze własnej ekonomii, populacji, budowy zamku, zakupów ani rekrutacji z własnych zapasów; nie ma też systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
 
 ### Testy tej iteracji
 - Automatyczny zestaw testów: 113/113 PASS.

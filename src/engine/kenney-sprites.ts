@@ -1,11 +1,10 @@
-import { addGlyph, glyphAdvance, type GlyphDisplay, type GlyphLodSet, type GlyphMaterialKind } from "./glyph";
+import { addGlyph, glyphAdvance, type GlyphDisplay, type GlyphMaterialKind } from "./glyph";
 import { KENNEY_GLYPH_SPRITES } from "./kenney-sprites.generated";
 
 export interface KenneySpriteOptions {
   cellSize?: number;
   material?: GlyphMaterialKind;
   height?: number;
-  lod?: GlyphLodSet;
   alpha?: number;
   entityId?: string | number;
 }
@@ -45,7 +44,6 @@ export function addKenneySprite(
         alpha: options.alpha ?? 0.98,
         material: options.material ?? "building",
         height: options.height ?? 0.22,
-        ...(options.lod ? { lod: options.lod } : {}),
         ...(options.entityId ? { entityId: options.entityId } : {})
       }));
     }

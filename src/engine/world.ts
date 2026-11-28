@@ -121,6 +121,24 @@ function makeKeep(parent: Container, x: number, y: number): Container {
   return group;
 }
 
+function makeEnemyStructure(
+  parent: Container,
+  kind: "keep" | "stockpile" | "barracks",
+  x: number,
+  y: number,
+  label: string
+): Container {
+  const group = new Container();
+  parent.addChild(group);
+  drawTeutonicAsset(group, kind, 0, -4, {
+    scale: kind === "keep" ? 0.94 : 0.82,
+    faction: "enemy",
+    label
+  });
+  group.position.set(x, y);
+  return group;
+}
+
 function makeBarracks(parent: Container, x: number, y: number): Container {
   const group = new Container();
   parent.addChild(group);
@@ -372,6 +390,26 @@ export function createWorld(root: Container): WorldState {
   entities.push(entity(store, "storehouse", "Spichlerz", "building", "Centralny magazyn żywności. Produkty trafiają tu pieszo z gospodarstw.", "GOSPODARKA · SPICHLERZ", storeX, storeY, 100));
   const stockpile = createStorageBuilding(layers.structures, "stockpile", 0, 715, 1080);
   entities.push(stockpile);
+
+  const enemyKeepX = 2250;
+  const enemyKeepY = 520;
+  const enemyKeep = makeEnemyStructure(layers.structures, "keep", enemyKeepX, enemyKeepY, "WROGI DONŻON");
+  entities.push(entity(enemyKeep, "enemy-keep", "Donżon przeciwnika", "building",
+    "Główna siedziba wrogiego Lorda. Można ją zniszczyć, aby przełamać obronę.",
+    "TWIERDZA · SIEDZIBA WROGA", enemyKeepX, enemyKeepY, 100, undefined, "enemy"));
+  const enemyStockpileX = 2400;
+  const enemyStockpileY = 650;
+  const enemyStockpile = makeEnemyStructure(layers.structures, "stockpile", enemyStockpileX, enemyStockpileY, "SKŁAD WROGA");
+  entities.push(entity(enemyStockpile, "enemy-stockpile", "Skład przeciwnika", "building",
+    "Wrogie zaplecze zaopatrzenia. Drewniana zabudowa może zająć się ogniem.",
+    "GOSPODARKA · WRÓG", enemyStockpileX, enemyStockpileY, 100, undefined, "enemy"));
+  const enemyBarracksX = 2135;
+  const enemyBarracksY = 700;
+  const enemyBarracks = makeEnemyStructure(layers.structures, "barracks", enemyBarracksX, enemyBarracksY, "KOSZARY WROGA");
+  entities.push(entity(enemyBarracks, "enemy-barracks", "Koszary przeciwnika", "building",
+    "Wrogie koszary. Stanowią cel dla piechoty oraz źródło kolejnych fal.",
+    "WOJSKO · WRÓG", enemyBarracksX, enemyBarracksY, 100, undefined, "enemy"));
+
   for (const [index, node] of HUNTING_NODES.entries()) {
     addGlyph(layers.details, { char: "♞", x: node.x, y: node.y, size: 23, color: "#c2ad83", alpha: 0.88, stroke: "#10140f", strokeWidth: 1 });
     addWord(layers.details, "JELENIE " + (index + 1), node.x, node.y + 20, 7, "#c2ad83", 0.72);

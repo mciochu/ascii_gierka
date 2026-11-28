@@ -32,7 +32,8 @@ test("Opcje Effulgence sterują gęstością, bloomem, jasnością i migotaniem"
   assert.match(main, /data-effulgence-ambient/);
   assert.match(main, /data-effulgence-shimmer/);
   assert.match(main, /localStorage\.setItem\(EFFULGENCE_SETTINGS_KEY/);
-  assert.match(main, /effulgence\.update\(performance\.now\(\) \/ 1000, zoom\)/);
+  assert.match(main, /effulgence\.update\(performance\.now\(\) \/ 1000\)/);
+  assert.doesNotMatch(main, /effulgence\.update\([^)]*,\s*zoom\)/);
 });
 
 test("HUD działa bez starych referencji do bocznego inspektora i prawego przycisku rozkazów", () => {
@@ -83,12 +84,13 @@ test("otwarty dialog odcina skróty mapy, ale Escape zamyka okno", () => {
   assert.match(main, /if \(key === "escape" && !dialogOverlay\.hidden\)[\s\S]*?closeDialog\(\);[\s\S]*?return;[\s\S]*?if \(!dialogOverlay\.hidden\) return;/);
 });
 
-test("kamera udostępnia pełny widok strategiczny i nie ucina zoomu poniżej 15%", () => {
+test("kamera pomniejsza świat proporcjonalnie bez przełączania na widok strategiczny", () => {
   assert.match(main, /const MIN_CAMERA_ZOOM = 0\.15/);
   assert.match(main, /const MAX_CAMERA_ZOOM = 2\.0/);
   assert.match(main, /Math\.max\(MIN_CAMERA_ZOOM, Math\.min\(MAX_CAMERA_ZOOM, nextZoom\)\)/);
   assert.match(main, /zoom = Math\.max\(MIN_CAMERA_ZOOM, Math\.min\(MAX_CAMERA_ZOOM, bookmark\.zoom\)\)/);
-  assert.match(main, /if \(zoom <= 0\.68\)[\s\S]*?worldRoot\.position\.set\(rect\.width \/ 2, rect\.height \/ 2\)/);
+  assert.match(main, /worldRoot\.position\.set\(px - offset\.x, py - offset\.y\)/);
+  assert.doesNotMatch(main, /if \(zoom <= 0\.68\)/);
 });
 
 test("HUD i zmiana rozmiaru zachowują punkt obserwacji kamery", () => {

@@ -2,7 +2,7 @@
 import { tileAt, worldPositionForCell, type WorldGrid } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 
-export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat-plan" | "moat";
+export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat-plan" | "moat" | "bridge";
 export interface FortificationCost { wood: number; stone: number; gold: number; }
 export const FORTIFICATION_COSTS: Record<FortificationKind, FortificationCost> = {
   "wall-high": { wood: 5, stone: 20, gold: 0 },
@@ -10,18 +10,21 @@ export const FORTIFICATION_COSTS: Record<FortificationKind, FortificationCost> =
   "gate-small": { wood: 10, stone: 12, gold: 0 },
   "gate-large": { wood: 15, stone: 18, gold: 0 },
   "moat-plan": { wood: 0, stone: 0, gold: 0 },
-  moat: { wood: 0, stone: 0, gold: 0 }
+  moat: { wood: 0, stone: 0, gold: 0 },
+  bridge: { wood: 25, stone: 0, gold: 0 }
 };
 
 export function fortificationBlocks(kind: FortificationKind, gateOpen = false): boolean {
   if (kind === "moat-plan") return false;
   if (kind === "moat") return true;
+  if (kind === "bridge") return false;
   if (kind === "gate-small" || kind === "gate-large") return !gateOpen;
   return true;
 }
 
-export function canPlaceFortification(grid: WorldGrid, col: number, row: number): boolean {
+export function canPlaceFortification(grid: WorldGrid, col: number, row: number, kind?: FortificationKind): boolean {
   const tile = tileAt(grid, col, row);
+  if (kind === "bridge") return !!tile && tile.terrain === "moat" && !tile.walkable;
   return !!tile && tile.walkable && tile.buildable && tile.terrain !== "water" && tile.terrain !== "cliff" && tile.terrain !== "moat";
 }
 

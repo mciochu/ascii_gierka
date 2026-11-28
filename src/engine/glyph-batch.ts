@@ -14,10 +14,8 @@ import {
   LUMINANCE_RAMP,
   SPECIAL_GLYPHS,
   MICRO_GLYPH_CELL,
-  getZoomProfile,
   microGlyphActiveSize,
   rasterizeMicroGlyph,
-  screenSpaceGlyphMinimum,
   type GlyphDensity
 } from "./effulgence";
 import {
@@ -48,8 +46,7 @@ const MATERIAL_IDS: Record<GlyphMaterialKind, number> = {
   unit: 2,
   selection: 3,
   vfx: 3,
-  utility: 0,
-  overview: 4
+  utility: 0
 };
 
 const QUAD_VERTEX = new Float32Array([
@@ -107,9 +104,8 @@ void main() {
 }
 `;
 
-const GBUFFER_FRAGMENT_SHADER = `#version 300 es
+const DIRECT_GLYPH_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
-precision highp int;
 
 in vec2 vUV;
 in vec4 vTint;
@@ -119,24 +115,28 @@ in vec4 vNormal;
 in vec4 vEmission;
 
 uniform sampler2D uGlyphAtlas;
-
-layout(location = 0) out vec4 outAlbedo;
-layout(location = 1) out vec4 outNormalHeight;
-layout(location = 2) out vec4 outEmissive;
-layout(location = 3) out highp uvec4 outEntityID;
+uniform float uTerrainAmbient;
+uniform float uGlowIntensity;
+uniform float uShimmerEnabled;
+uniform float uTime;
+out vec4 finalColor;
 
 void main() {
   float mask = texture(uGlyphAtlas, vUV).r;
-  if (mask < 0.5 || vTint.a < 0.002) discard;
-
   float coverage = clamp(mask * vTint.a, 0.0, 1.0);
-  vec3 albedo = vTint.rgb;
-  vec3 normal = normalize(vNormal.xyz);
+  if (coverage < 0.025) discard;
 
-  outAlbedo = vec4(albedo * coverage, coverage);
-  outNormalHeight = vec4(normal * coverage, clamp(vMeta.z, 0.0, 1.0) * coverage);
-  outEmissive = vec4(vEmission.rgb * max(vMeta.w, 0.0) * coverage, coverage);
-  outEntityID = vEntityId;
+  uint material = vEntityId.a & 127u;
+  bool animated = (vEntityId.a & 128u) != 0u;
+  vec3 normal = normalize(vNormal.xyz);
+  float directional = 0.78 + 0.22 * max(dot(normal, normalize(vec3(-0.42, -0.5, 0.76))), 0.0);
+  float terrainLight = material == 0u ? clamp(uTerrainAmbient, 0.5, 1.5) : 1.0;
+  float shimmer = animated && uShimmerEnabled > 0.5
+    ? 0.94 + 0.06 * (0.5 + 0.5 * sin(uTime * 5.2 + gl_FragCoord.x * 0.013 + gl_FragCoord.y * 0.009))
+    : 1.0;
+  vec3 color = vTint.rgb * directional * terrainLight * shimmer;
+  color += vEmission.rgb * max(vMeta.w, 0.0) * clamp(uGlowIntensity, 0.0, 1.5);
+  finalColor = vec4(clamp(color, 0.0, 1.0), coverage);
 }
 `;
 
@@ -152,7 +152,8 @@ export interface GlyphBatchRenderer {
   update(): void;
   destroy(): void;
   stats(): { layers: number; instances: number; uniqueGlyphs: number; capacity: number };
-  setView(zoom: number, pixelRatio: number, cellWidth: number, cellHeight: number, density: GlyphDensity): void;
+  setView(density: GlyphDensity): void;
+  setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void;
 }
 
 interface AtlasData {
@@ -165,7 +166,7 @@ interface AtlasData {
   dirtyEnd: number;
   temporaryCanvas: HTMLCanvasElement;
   temporaryContext: CanvasRenderingContext2D;
-  view: { zoom: number; pixelRatio: number; cellWidth: number; cellHeight: number; density: GlyphDensity };
+  view: { density: GlyphDensity };
 }
 
 interface Transform2D {
@@ -211,7 +212,7 @@ function createAtlas(): AtlasData {
     dirtyEnd: 0,
     temporaryCanvas,
     temporaryContext,
-    view: { zoom: 0.62, pixelRatio: 1, cellWidth: 5, cellHeight: 7, density: "medium" }
+    view: { density: "medium" }
   };
 
   // Three fixed banks provide real 3×5, 4×6 and 5×7 1-bit variants.
@@ -397,13 +398,7 @@ function instanceValues(
   const materialId = MATERIAL_IDS[material] ?? MATERIAL_IDS[layer.input.material];
   const entityId = hashEntityId(record.entityId ?? entityLabel);
   const [red, green, blue] = colorChannels(record.color);
-  const profile = getZoomProfile(atlas.view.zoom);
-  if (record.lod) {
-    const allowedTiers = Array.isArray(record.lod) ? record.lod : [record.lod];
-    if (!allowedTiers.includes(profile.lodTier)) return offset;
-  }
-  const character = profile.lodTier === "strategic" && record.strategicGlyph
-    ? record.strategicGlyph : record.character;
+  const character = record.character;
   const slot = atlasSlot(atlas, character, record.weight);
   const column = slot % ATLAS_COLUMNS;
   const row = Math.floor(slot / ATLAS_COLUMNS);
@@ -419,20 +414,8 @@ function instanceValues(
   const sine = Math.sin(rotation);
   const baseX = transform.x + record.offsetX * transform.scaleX * cosine - record.offsetY * transform.scaleY * sine;
   const baseY = transform.y + record.offsetX * transform.scaleX * sine + record.offsetY * transform.scaleY * cosine;
-  const unitBoost = material === "unit" ? profile.unitScale : 1;
-  const rawWidth = Math.abs(record.size * 0.80 * transform.scaleX * unitBoost);
-  const rawHeight = Math.abs(record.size * 1.15 * transform.scaleY * unitBoost);
-  const minimum = record.minScreenCells
-    ? screenSpaceGlyphMinimum(
-        record.minScreenCells,
-        atlas.view.cellWidth,
-        atlas.view.cellHeight,
-        atlas.view.pixelRatio,
-        atlas.view.zoom
-      )
-    : [0, 0] as const;
-  const width = Math.max(rawWidth, minimum[0]);
-  const height = Math.max(rawHeight, minimum[1]);
+  const width = Math.abs(record.size * 0.80 * transform.scaleX);
+  const height = Math.abs(record.size * 1.15 * transform.scaleY);
   const alpha = Math.max(0, Math.min(1, transform.alpha));
   const materialLayerByte = materialId | (record.animated ? 128 : 0);
   const normal = record.normal;
@@ -584,15 +567,21 @@ function appendInstances(
   return offset;
 }
 
-function createMrtShader(atlas: Texture): Shader {
+function createGlyphShader(atlas: Texture, appearance: {
+  uTerrainAmbient: { value: number; type: "f32" };
+  uGlowIntensity: { value: number; type: "f32" };
+  uShimmerEnabled: { value: number; type: "f32" };
+  uTime: { value: number; type: "f32" };
+}): Shader {
   return Shader.from({
     gl: {
       vertex: INSTANCE_VERTEX_SHADER,
-      fragment: GBUFFER_FRAGMENT_SHADER
+      fragment: DIRECT_GLYPH_FRAGMENT_SHADER
     },
     resources: {
       uGlyphAtlas: atlas.source,
-      uGlyphAtlasSampler: atlas.source.style
+      uGlyphAtlasSampler: atlas.source.style,
+      appearance
     }
   });
 }
@@ -601,7 +590,13 @@ export function createGlyphBatchRenderer(
   layers: GlyphBatchLayerInput[]
 ): GlyphBatchRenderer {
   const atlas = createAtlas();
-  const shader = createMrtShader(atlas.texture);
+  const appearance = {
+    uTerrainAmbient: { value: 1, type: "f32" as const },
+    uGlowIntensity: { value: 0.85, type: "f32" as const },
+    uShimmerEnabled: { value: 1, type: "f32" as const },
+    uTime: { value: 0, type: "f32" as const }
+  };
+  const shader = createGlyphShader(atlas.texture, appearance);
   const batches = layers.map((layer) => createLayerBatch(layer, shader));
 
   const identityTransform: Transform2D = {
@@ -659,8 +654,14 @@ export function createGlyphBatchRenderer(
 
   return {
     atlasTexture: atlas.texture,
-    setView(zoom: number, pixelRatio: number, cellWidth: number, cellHeight: number, density: GlyphDensity): void {
-      atlas.view = { zoom, pixelRatio, cellWidth, cellHeight, density };
+    setView(density: GlyphDensity): void {
+      atlas.view = { density };
+    },
+    setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void {
+      appearance.uTerrainAmbient.value = Number.isFinite(terrainAmbient) ? Math.max(0.5, Math.min(1.5, terrainAmbient)) : 1;
+      appearance.uGlowIntensity.value = Number.isFinite(glowIntensity) ? Math.max(0, Math.min(1.5, glowIntensity)) : 0.85;
+      appearance.uShimmerEnabled.value = shimmerEnabled ? 1 : 0;
+      appearance.uTime.value = Number.isFinite(timeSeconds) ? timeSeconds : 0;
     },
     setRoots(roots: Array<Container | null> | null): void {
       batches.forEach((batch, index) => {

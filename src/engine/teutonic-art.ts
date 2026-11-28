@@ -1380,7 +1380,6 @@ export function drawTeutonicAsset(
         char === "F" ? C.thatchLight :
         char === "s" && !isUnit ? C.thatch :
         palette[char] ?? C.stone;
-      const frontEdge = col < Math.max(1, width * 0.36);
       const sideShade = col > width * 0.68 ? 0.80 : row < 2 ? 1.06 : 1;
       const sideLight = col < width * 0.32 ? 1.12 : col > width * 0.68 ? 0.78 : 1;
       const verticalLight = row < 3 ? 1.12 : row > height * 0.78 ? 0.92 : 1.02;

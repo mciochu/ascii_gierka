@@ -29,40 +29,51 @@ export interface TeutonicAssetStats {
 }
 
 const C = {
-  stone: "#929b96",
-  limestone: "#d1d0c3",
-  limestoneWarm: "#b9b29f",
-  stoneDark: "#4b5551",
-  mortar: "#69716b",
-  brick: "#8e4032",
-  brickLight: "#bd654a",
-  brickDark: "#542b26",
-  roof: "#303943",
-  roofLight: "#626d73",
-  timber: "#69442e",
-  timberLight: "#a8794d",
-  soil: "#554431",
-  earth: "#786246",
-  grass: "#526845",
-  leaf: "#647c4d",
-  leafLight: "#8a985e",
-  water: "#477889",
-  iron: "#77827f",
-  steel: "#c5cbc5",
-  gold: "#d1b16e",
-  parchment: "#d8c9a5",
-  cloth: "#ded9c8",
-  white: "#eee9d9",
+  // Masonry: pale limestone, weathered granite and red brick are kept separate.
+  stone: "#aab5b5",
+  stoneMid: "#879798",
+  limestone: "#e5ddc9",
+  limestoneWarm: "#c7b99f",
+  stoneDark: "#536368",
+  mortar: "#778286",
+  brick: "#a65343",
+  brickLight: "#d17c62",
+  brickDark: "#633b38",
+  // Roofs: northern blue-grey slate, burnt clay tile and straw thatch.
+  roof: "#344a5c",
+  roofLight: "#78909b",
+  tile: "#974c3f",
+  tileLight: "#d88365",
+  thatch: "#9b7945",
+  thatchLight: "#d0b16d",
+  // Wood should read as trim and structure, never the dominant building material.
+  timber: "#48372d",
+  timberLight: "#806047",
+  plaster: "#d9d1bf",
+  plasterShade: "#b5ad9d",
+  sandstone: "#ad9672",
+  soil: "#514638",
+  earth: "#88745b",
+  grass: "#587348",
+  leaf: "#5c7949",
+  leafLight: "#a2b36e",
+  water: "#3d7e9c",
+  iron: "#69797d",
+  steel: "#c9d1cf",
+  gold: "#d7b86f",
+  parchment: "#dfd3b7",
+  cloth: "#e4dfd1",
+  white: "#f2eee3",
   red: "#96372f",
   redLight: "#c05a45",
   black: "#191c19",
   shadow: "#080907",
-  window: "#8aabb0",
+  window: "#8ebbc5",
   skin: "#bd8968",
   leather: "#76503b",
   wheat: "#c4a35d",
-  fire: "#df8d4a",
-  smoke: "#8e9187",
+  fire: "#e99a55",
+  smoke: "#a0a8a5",
   purple: "#716071"
 } as const;
 
@@ -79,9 +90,9 @@ type Pattern = {
 
 const P = {
   "#": C.stone,
-  "█": C.stone,
+  "█": C.stoneMid,
   "▓": C.stoneDark,
-  "▒": C.stone,
+  "▒": C.limestoneWarm,
   "░": C.limestone,
   "+": C.limestone,
   ":": C.mortar,
@@ -102,7 +113,7 @@ const P = {
   "o": C.window,
   "@": C.shadow,
   "*": C.fire,
-  "s": C.wheat,
+  "s": C.thatchLight,
   "l": C.leaf,
   "L": C.leafLight,
   "♣": C.leaf,
@@ -115,6 +126,20 @@ const P = {
   "p": C.parchment,
   "i": C.iron,
   "R": C.red,
+  // Architectural materials used by the per-building material pass.
+  "P": C.plaster,
+  "v": C.stoneMid,
+  "A": C.limestone,
+  "a": C.sandstone,
+  "M": C.mortar,
+  "q": C.roof,
+  "Q": C.roofLight,
+  "e": C.tile,
+  "E": C.tileLight,
+  "f": C.thatch,
+  "F": C.thatchLight,
+  "n": "#4d606d",
+  "N": "#92a9b0",
   " ": ""
 } satisfies Record<string, string>;
 
@@ -122,24 +147,26 @@ const B: Record<string, Pattern> = {
   keep: {
     category: "fortress",
     rows: [
-      "          +####+                         +####+          ",
-      "          |####|                         |####|          ",
-      "          |####|                         |####|          ",
-      "      +###+====+###+                 +###+====+###+      ",
-      "      |#############|                 |#############|      ",
-      "      |##o####o#####+#################+####o####o##|      ",
-      "  +===+#############################################+===+ ",
-      "  |#####################################################| ",
-      "  |##o####o####o####o####o####o####o####o####o####o##| ",
-      "  |#####################################################| ",
-      "  |##x#############################################x##| ",
-      "  |#####################################################| ",
-      "  |##########+#########################+##############| ",
-      "  |##########|@@@@@@@@@@@@@@@@@@@@@@@@@|##############| ",
-      "  |##########|@@@@@@@@@@@@@@@@@@@@@@@@@|##############| ",
-      "  +==========+=========================+==============+ ",
-      "       ======+==========+==========+======               ",
-      "        ttttttttttttttttttttttttttttttt                  "
+      "                     +g+                     ",
+      "                     |†|                     ",
+      "                  +##| |##+                  ",
+      "                 /~~~^^^~~~\\                 ",
+      "                +###########+                ",
+      "   +####+       |##o####o##|       +####+    ",
+      "   |####|=======+###########+=======|####|   ",
+      "   |####|###########################|####|   ",
+      "  +=====+###########################+=====+  ",
+      "  |#######################################|  ",
+      "  |##o####o#########o#########o####o#####|  ",
+      "  |#####################################|  ",
+      "  |#########+#################+#########|  ",
+      "  |#########|#################|#########|  ",
+      "  |#########|#####@@@@@#######|#########|  ",
+      "  +=========+=====+===+=========+========+  ",
+      "     +####+       |###|       +####+     ",
+      "     |####|=======+===+=======|####|     ",
+      "     |####|###################|####|     ",
+      "     +====+===================+====+"
     ]
   },
   watchtower: {
@@ -1108,6 +1135,130 @@ const PALETTES: Record<string, string> = {
   g: C.gold
 };
 
+type DressingProp = {
+  char: string;
+  dx: number;
+  dy: number;
+  size: number;
+  color: string;
+  emissive?: number;
+};
+
+const SET_DRESSING: Partial<Record<TeutonicAssetKind, readonly DressingProp[]>> = {
+  hovel: [
+    { char: "▥", dx: 0.34, dy: -0.46, size: 1.65, color: C.stoneDark },
+    { char: "▰", dx: -0.46, dy: 0.5, size: 2.0, color: C.timber }
+  ],
+  granary: [
+    { char: "s", dx: -0.48, dy: 0.5, size: 2.2, color: C.thatchLight },
+    { char: "s", dx: -0.36, dy: 0.57, size: 1.9, color: C.wheat },
+    { char: "◉", dx: 0.48, dy: 0.49, size: 1.9, color: C.timberLight }
+  ],
+  stockpile: [
+    { char: "▰", dx: -0.48, dy: 0.5, size: 2.4, color: C.timberLight },
+    { char: "▰", dx: -0.34, dy: 0.56, size: 2.1, color: C.timber },
+    { char: "◆", dx: 0.48, dy: 0.5, size: 2.0, color: C.stoneMid }
+  ],
+  barracks: [
+    { char: "⚔", dx: -0.48, dy: 0.5, size: 2.5, color: C.steel },
+    { char: "╱", dx: 0.48, dy: 0.5, size: 2.6, color: C.timberLight }
+  ],
+  stables: [
+    { char: "♞", dx: -0.48, dy: 0.5, size: 2.9, color: C.leather },
+    { char: "♞", dx: 0.48, dy: 0.5, size: 2.5, color: C.skin },
+    { char: "▥", dx: 0, dy: 0.58, size: 2.0, color: C.timberLight }
+  ],
+  inn: [
+    { char: "⚑", dx: 0.47, dy: -0.18, size: 2.1, color: C.red },
+    { char: "◉", dx: 0.5, dy: 0.47, size: 1.7, color: C.gold }
+  ],
+  woodcutter: [
+    { char: "▰", dx: -0.48, dy: 0.52, size: 2.25, color: C.timberLight },
+    { char: "▰", dx: -0.37, dy: 0.57, size: 2.0, color: C.timber },
+    { char: "⚒", dx: 0.48, dy: 0.48, size: 2.1, color: C.iron }
+  ],
+  hunter: [
+    { char: "♞", dx: -0.48, dy: 0.5, size: 2.0, color: C.leather },
+    { char: "†", dx: 0.47, dy: 0.47, size: 1.8, color: C.wheat }
+  ],
+  quarry: [
+    { char: "◆", dx: -0.48, dy: 0.5, size: 2.3, color: C.stoneMid },
+    { char: "▪", dx: -0.34, dy: 0.57, size: 1.8, color: C.limestone }
+  ],
+  mine: [
+    { char: "▰", dx: -0.48, dy: 0.5, size: 2.4, color: C.stoneDark },
+    { char: "◆", dx: 0.47, dy: 0.5, size: 2.0, color: C.tileLight }
+  ],
+  orchard: [
+    { char: "●", dx: -0.48, dy: 0.48, size: 1.5, color: "#b65c42" },
+    { char: "●", dx: 0.48, dy: 0.5, size: 1.5, color: "#d0a34e" }
+  ],
+  farm: [
+    { char: "s", dx: -0.48, dy: 0.52, size: 2.0, color: C.thatchLight },
+    { char: "♧", dx: 0.48, dy: 0.48, size: 2.0, color: C.leaf }
+  ],
+  "wheat-farm": [
+    { char: "s", dx: -0.48, dy: 0.5, size: 2.1, color: C.thatchLight },
+    { char: "s", dx: 0.48, dy: 0.52, size: 1.9, color: C.wheat }
+  ],
+  "hop-farm": [
+    { char: "❧", dx: -0.48, dy: 0.5, size: 2.0, color: C.leaf },
+    { char: "✿", dx: 0.48, dy: 0.49, size: 1.7, color: "#b7a56f" }
+  ],
+  "dairy-farm": [
+    { char: "♉", dx: 0.48, dy: 0.5, size: 2.7, color: "#d2cbb8" },
+    { char: "▥", dx: -0.48, dy: 0.5, size: 2.0, color: C.timberLight }
+  ],
+  mill: [
+    { char: "◉", dx: -0.48, dy: 0.5, size: 2.3, color: C.roofLight },
+    { char: "▰", dx: 0.48, dy: 0.5, size: 1.9, color: C.timber }
+  ],
+  bakery: [
+    { char: "●", dx: -0.48, dy: 0.5, size: 1.7, color: "#d8a85e" },
+    { char: "♨", dx: 0.48, dy: -0.42, size: 2.0, color: C.fire, emissive: 0.45 }
+  ],
+  brewery: [
+    { char: "◉", dx: -0.48, dy: 0.5, size: 2.4, color: C.timberLight },
+    { char: "◉", dx: -0.36, dy: 0.54, size: 2.1, color: C.gold }
+  ],
+  smithy: [
+    { char: "⚒", dx: -0.48, dy: 0.48, size: 2.5, color: C.steel },
+    { char: "*", dx: 0.47, dy: 0.3, size: 1.9, color: C.fire, emissive: 0.9 }
+  ],
+  bowyer: [
+    { char: "⌒", dx: -0.48, dy: 0.5, size: 2.6, color: C.timberLight },
+    { char: "╱", dx: 0.47, dy: 0.5, size: 2.2, color: C.gold }
+  ],
+  poleturner: [
+    { char: "╱", dx: -0.48, dy: 0.5, size: 2.6, color: C.timberLight },
+    { char: "┃", dx: 0.48, dy: 0.5, size: 2.4, color: C.timber }
+  ],
+  tannery: [
+    { char: "◩", dx: -0.48, dy: 0.5, size: 2.4, color: "#9b795d" },
+    { char: "◩", dx: 0.48, dy: 0.5, size: 2.2, color: "#c59b72" }
+  ],
+  armourer: [
+    { char: "♜", dx: -0.48, dy: 0.5, size: 2.1, color: C.steel },
+    { char: "▣", dx: 0.48, dy: 0.5, size: 2.0, color: C.iron }
+  ],
+  "ox-tether": [
+    { char: "♉", dx: 0.47, dy: 0.48, size: 2.8, color: "#b8a98a" },
+    { char: "╫", dx: -0.48, dy: 0.5, size: 2.2, color: C.timber }
+  ],
+  market: [
+    { char: "⚑", dx: -0.48, dy: -0.38, size: 2.2, color: C.red },
+    { char: "▣", dx: 0.48, dy: 0.5, size: 2.1, color: C.wheat }
+  ],
+  garden: [
+    { char: "✿", dx: -0.48, dy: 0.5, size: 2.0, color: "#b7a3b3" },
+    { char: "✿", dx: 0.48, dy: 0.5, size: 1.8, color: "#d6b66e" }
+  ],
+  well: [
+    { char: "◉", dx: 0.47, dy: 0.5, size: 2.0, color: C.water },
+    { char: "╱", dx: -0.48, dy: 0.5, size: 2.0, color: C.timberLight }
+  ]
+};
+
 function familyPalette(faction: TeutonicAssetOptions["faction"]): { cloth: string; shadow: string; trim: string; metal: string } {
   switch (faction) {
     case "polish": return POLISH;
@@ -1133,12 +1284,38 @@ export function drawTeutonicAsset(
   if (!pattern) throw new RangeError("Unknown Teutonic asset: " + kind);
   const scale = clamp(options.scale ?? 1, 0.35, 2.4);
   const rows = pattern.rows;
-  const chars = rows.map(row => Array.from(row));
+  const slateRoofs = new Set<TeutonicAssetKind>([
+    "keep", "watchtower", "gate", "barbican", "barracks", "armory", "manor",
+    "chapel", "church", "cathedral", "monastery", "infirmary", "shrine"
+  ]);
+  const clayRoofs = new Set<TeutonicAssetKind>([
+    "stables", "stockpile", "market", "mill", "bakery", "brewery", "smithy",
+    "bowyer", "poleturner", "tannery", "armourer", "well", "dairy-farm", "pitch"
+  ]);
+  const thatchedRoofs = new Set<TeutonicAssetKind>(["hovel", "inn", "woodcutter", "hunter", "granary"]);
+  const roofMaterial = slateRoofs.has(kind) ? "slate" : clayRoofs.has(kind) ? "clay" : thatchedRoofs.has(kind) ? "thatch" : "none";
+  const chars = rows.map((row, rowIndex) => Array.from(row).map((char, col) => {
+    if (rowIndex <= 4 && (char === "^" || char === "~")) {
+      const high = (rowIndex + col + kind.length) % 4 === 0;
+      if (roofMaterial === "slate") return high ? "▱" : "▰";
+      if (roofMaterial === "clay") return high ? "◆" : "▴";
+      if (roofMaterial === "thatch") return high ? "F" : "s";
+    }
+    // Break perfectly flat walls into ashlar blocks and plastered bays.
+    // The deterministic pattern keeps every copy stable and costs no RNG state.
+    if (pattern.category !== "unit" && rowIndex >= 4 && char === "#") {
+      const materialMark = (rowIndex * 17 + col * 29 + kind.length * 7) % 19;
+      if (materialMark === 0) return "░";
+      if (materialMark === 5) return "▒";
+      if (materialMark === 11) return "+";
+    }
+    return char;
+  }));
   const width = Math.max(...chars.map(row => row.length));
   const height = rows.length;
   const cell = 5.2 * scale;
-  const stepX = cell * 0.82;
-  const stepY = cell * 0.84;
+  const stepX = cell * (kind === "keep" ? 0.72 : 0.82);
+  const stepY = cell * (kind === "keep" ? 1.0 : pattern.category === "fortress" || kind === "cathedral" ? 0.92 : 0.84);
   const faction = options.faction ?? "order";
   const heraldry = options.heraldry ?? HERALDIC.has(kind);
   const colors = familyPalette(faction);
@@ -1177,27 +1354,48 @@ export function drawTeutonicAsset(
       const char = line[col] ?? " ";
       if (char === " ") continue;
       const isUnit = pattern.category === "unit";
+      const materialNoise = (row * 37 + col * 19 + kind.length * 11) % 7;
+      const masonryTones = [C.stone, C.stoneMid, C.limestoneWarm, C.stone, C.limestone] as const;
+      const brickTones = [C.brick, C.brickLight, C.brick, C.brickDark] as const;
+      const timberTones = [C.timber, C.timberLight, C.timber] as const;
+      const plasterTones = [C.plaster, C.plasterShade, C.limestone] as const;
       const factionColor =
         char === "w" ? colors.cloth :
         char === "R" ? colors.trim :
         char === "b" ? colors.shadow :
         char === "h" && isUnit ? colors.metal :
+        char === "#" || char === "█" ? masonryTones[materialNoise % masonryTones.length] :
+        char === "░" ? masonryTones[(materialNoise + 2) % masonryTones.length] :
+        char === "▒" ? plasterTones[materialNoise % plasterTones.length] :
+        char === "=" || char === "r" || char === "d" ? brickTones[materialNoise % brickTones.length] :
+        char === "t" && isUnit ? C.leather :
+        char === "T" && isUnit ? "#a17b56" :
+        char === "t" || char === "T" ? timberTones[materialNoise % timberTones.length] :
+        char === "▰" ? C.roof :
+        char === "▱" ? C.roofLight :
+        char === "▴" ? C.tile :
+        char === "◆" && !isUnit ? C.tileLight :
+        char === "F" ? C.thatchLight :
+        char === "s" && !isUnit ? C.thatch :
         palette[char] ?? C.stone;
       const frontEdge = col < Math.max(1, width * 0.36);
-      const sideShade = col > width * 0.68 ? 0.84 : 1;
+      const sideShade = col > width * 0.68 ? 0.82 : row < 2 ? 1.04 : 1;
       const jitterX = Math.sin(row * 2.31 + col * 1.73) * cell * 0.035;
       const jitterY = Math.cos(row * 1.61 + col * 2.19) * cell * 0.03;
-      const sizeNoise = 0.96 + ((row * 13 + col * 7) % 5) * 0.012;
-      const isMasonry = char === "#" || char === "█" || char === "▓" || char === "▒";
-      const isHighlight = char === "+" || char === "░" || char === "g" || char === "h";
+      const sizeNoise = 0.94 + ((row * 13 + col * 7 + materialNoise) % 7) * 0.018;
+      const isMasonry = char === "#" || char === "█" || char === "▓" || char === "▒" || char === "░";
+      const isHighlight = char === "+" || char === "░" || char === "g" || char === "h" ||
+        char === "A" || char === "E" || char === "▱";
+      const isRoof = char === "▰" || char === "▱" || char === "▴" || char === "◆" ||
+        char === "^" || char === "~" || char === "F" || (char === "s" && !isUnit && row < 4 && roofMaterial === "thatch");
       const isFire = char === "*";
       addGlyph(parent, {
         char,
         x: x + (col - centerCol) * stepX + jitterX,
         y: y + (row - centerRow) * stepY + jitterY,
-        size: cell * sizeNoise * (isHighlight ? 0.94 : 1.04),
-        color: sideShade < 1 ? shade(factionColor, sideShade) : factionColor,
-        alpha: isFire ? 0.96 : isMasonry ? 0.97 : 0.92,
+        size: cell * sizeNoise * (isHighlight ? 0.94 : isRoof ? 1.10 : 1.04),
+        color: sideShade !== 1 ? shade(factionColor, sideShade) : factionColor,
+        alpha: isFire ? 0.96 : isRoof ? 0.97 : isMasonry ? 0.96 : 0.92,
         weight: "bold",
         material: isUnit ? "unit" : "building",
         height: clamp(0.16 + (1 - row / Math.max(1, height - 1)) * 0.48, 0.12, 0.68),
@@ -1208,6 +1406,29 @@ export function drawTeutonicAsset(
       });
       glyphCount += 1;
     }
+  }
+
+  // Small work props make each rural/industrial building legible at a glance:
+  // barrels at the brewery, stacked logs at the woodcutter, fruit in the orchard,
+  // livestock at the dairy and tools beside the smithy.
+  for (const prop of SET_DRESSING[kind] ?? []) {
+    addGlyph(parent, {
+      char: prop.char,
+      x: x + prop.dx * width * stepX,
+      y: y + prop.dy * height * stepY,
+      size: cell * prop.size,
+      color: prop.color,
+      alpha: 0.92,
+      weight: "bold",
+      material: "building",
+      height: 0.24,
+      ...(prop.emissive ? {
+        emissive: prop.emissive,
+        emissiveColor: C.fire,
+        animated: true
+      } : {})
+    });
+    glyphCount += 1;
   }
 
   if (heraldry) {

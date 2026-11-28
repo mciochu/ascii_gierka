@@ -71,7 +71,7 @@ Zakres: sekcje 6 i 7 oraz Lord/warunki zwycięstwa i porażki z sekcji 1.
 - Jednostki europejskie, arabskie i specjaliści; wymagania rekrutacji, brak regeneracji HP.
 - Machiny oblężnicze, artyleria wieżowa, trzy postawy, patrole, ostrzał punktu i friendly fire.
 - Lord jako pojedynczy władca na Siedzibie, samoobrona i natychmiastowa porażka po jego śmierci.
-**Status: istnieje tylko prototyp podstawowych oddziałów i uproszczonej walki; etap nie jest rozpoczęty.**
+**Status: częściowo wdrożony.** Działają podstawowa walka, Lordowie i warunki zwycięstwa, pięć typów fortyfikacji, wieże strzelające oraz trzy postawy. Ta iteracja dodaje pełne sześć klas koszarowych i cztery klasy najemników ze specyfikowanymi cenami, wyposażeniem i osobnym obozem. Nadal brakuje wielu mechanik ścian, fos, ognia i zdolności specjalnych wymienionych niżej.
 
 ### Etap 6 — symulacja czasu rzeczywistego, cywile i AI
 Zakres: sekcja 8 oraz końcowa integracja wszystkich systemów.
@@ -375,9 +375,10 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Stare zapisy formatu v1 bez pól Lordów otrzymują domyślnych Lordów podczas migracji. Zapis nadal ma wersję 1, a nowe właściwości są opcjonalne.
 
 **Rekrutacja**
-- Panel Koszar oferuje pikinierów, łuczników, kuszników i szermierzy.
-- Każda klasa wymaga jednej sztuki odpowiedniej, gotowej broni w fizycznej Zbrojowni oraz jednego bezrobotnego mieszkańca.
-- Rekrutacja tworzy jednostkę w wolnym, osiągalnym polu w pobliżu Koszar i zużywa odpowiedni zapas. Nie wprowadza ceny złota, ponieważ nie ma jej zdefiniowanej w tabeli projektu.
+- Koszary oferują łuczników, kuszników, włóczników, pałkarzy, zbrojnych i rycerzy. Rekrutacja pobiera ceny złota z tabeli specyfikacji, jednego bezrobotnego oraz wymagane wyposażenie fizycznie ze Zbrojowni.
+- Obóz najemników oferuje łuczników arabskich, niewolników, asasynów i konnych łuczników; pobiera wyłącznie wskazane złoto i nie zużywa mieszkańców ani uzbrojenia.
+- Oddziały pojawiają się na wolnym, osiągalnym polu obok właściwego budynku, otrzymują statystyki z receptury i są zapisywane razem z partią.
+- Ograniczenie: koń dla rycerza nie jest jeszcze osobnym zasobem w magazynie ani wymogiem rekrutacji; szybkość rycerza jest już odrębna. Zdolności specjalne rosteru pozostają do zrobienia.
 
 **Fortyfikacje**
 - Wysokie/niskie mury, małe/duże bramy i fosa mogą być umieszczane na wolnych polach siatki.
@@ -397,7 +398,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 2:** nadal częściowy. Dwanaście rozliczeń miesięcznych jest dostępnych, lecz pełny ranking wielu Lordów, dyplomacja, alerty Skryby i komplet skrótów/menu kontekstowych pozostają nieukończone.
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
-- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, cztery klasy rekrutacji, pięć typów fortyfikacji i podstawowy ostrzał wież. Nadal brakuje m.in. fos kopanych przez pracowników, zasypywania, schodów, mostów zwodzonych, przejmowania bram, smoły/pożarów/gaszenia/oleju/zarazy, pełnych klas jednostek, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
+- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, pięć typów fortyfikacji i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, fos kopanych przez pracowników, zasypywania, schodów, mostów zwodzonych, przejmowania bram, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
 - **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw i podstawowy agresywny oddział najeźdźców, ale przeciwnik nie ma własnej ekonomii/populacji/planów zamku/handlu/rekrutacji, systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
 
 ### Testy tej iteracji

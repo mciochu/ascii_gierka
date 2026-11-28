@@ -29,6 +29,9 @@ export function buildTacticalOverlay(
   const marks: TacticalOverlayMark[] = [];
   const center = (col: number, row: number) => worldPositionForCell(grid, col, row);
   const key = (col: number, row: number) => `${col},${row}`;
+  const barrierKeys = new Set([...fortifications.entries()]
+    .filter(([, entity]) => entity.fortificationKind?.startsWith("wall-") || entity.fortificationKind?.startsWith("gate-"))
+    .map(([cell]) => cell));
   for (const [cell, entity] of fortifications) {
     const [col, row] = cell.split(",").map(Number);
     const point = center(col!, row!);
@@ -38,8 +41,9 @@ export function buildTacticalOverlay(
       x: point.x,
       y: point.y,
       glyph: kind === "wall-high" ? "#" : kind === "wall-low" ? "=" :
-        kind === "gate-small" ? "║" : kind === "gate-large" ? "╬" : "~",
-      color: kind === "moat" ? "#42c8df" :
+        kind === "gate-small" ? "║" : kind === "gate-large" ? "╬" :
+          kind === "moat-plan" ? "░" : "~",
+      color: kind === "moat" ? "#42c8df" : kind === "moat-plan" ? "#168ea2" :
         kind?.startsWith("gate-") ? "#ffe08a" : "#7be2b3",
       size: kind === "wall-high" || kind === "gate-large" ? 20 : 17,
       alpha: 0.98
@@ -49,10 +53,10 @@ export function buildTacticalOverlay(
   for (const tile of grid.tiles) {
     const cellKey = key(tile.col, tile.row);
     if (fortifications.has(cellKey) || !tile.walkable) continue;
-    const horizontalGap = fortifications.has(key(tile.col - 1, tile.row)) &&
-      fortifications.has(key(tile.col + 1, tile.row));
-    const verticalGap = fortifications.has(key(tile.col, tile.row - 1)) &&
-      fortifications.has(key(tile.col, tile.row + 1));
+    const horizontalGap = barrierKeys.has(key(tile.col - 1, tile.row)) &&
+      barrierKeys.has(key(tile.col + 1, tile.row));
+    const verticalGap = barrierKeys.has(key(tile.col, tile.row - 1)) &&
+      barrierKeys.has(key(tile.col, tile.row + 1));
     if (!horizontalGap && !verticalGap) continue;
     const point = center(tile.col, tile.row);
     if (!point) continue;

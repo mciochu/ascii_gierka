@@ -7,7 +7,6 @@ import {
   isBuildableAtWorld,
   isWorldPointInViewport,
   isWalkableAtWorld,
-  rotateOffset,
   tileAt,
   worldPositionForCell,
   worldToCell,
@@ -15,7 +14,7 @@ import {
   worldToViewport
 } from '../src/engine/grid.ts';
 
-test('siatka jest izometryczna, ma stały rozmiar i mapuje komórki na świat', () => {
+test('siatka z góry ma stały rozmiar i mapuje komórki na świat', () => {
   const grid = createWorldGrid();
   assert.equal(grid.columns, 100);
   assert.equal(grid.rows, 100);
@@ -35,12 +34,12 @@ test('wszystkie 10 000 pól mieszczą się w mapie i mają dokładne mapowanie w
     const point = worldPositionForCell(grid, tile.col, tile.row);
     assert.ok(point);
     assert.ok(point.x >= 0 && point.x <= 2600, 'x poza mapą: ' + tile.col + ',' + tile.row);
-    assert.ok(point.y >= 0 && point.y <= 1850, 'y poza mapą: ' + tile.col + ',' + tile.row);
+    assert.ok(point.y >= 0 && point.y <= 1800, 'y poza mapą: ' + tile.col + ',' + tile.row);
     const resolved = worldToCell(grid, point);
     assert.equal(resolved?.col, tile.col, 'kolumna ' + tile.col + ',' + tile.row);
     assert.equal(resolved?.row, tile.row, 'wiersz ' + tile.col + ',' + tile.row);
   }
-  assert.equal(worldToCell(grid, { x: 0, y: 0 }), null);
+  assert.equal(worldToCell(grid, { x: 0, y: 0 })?.col, 0);
   assert.equal(worldToCell(grid, { x: 2590, y: 1820 }), null);
 });
 
@@ -164,23 +163,19 @@ test('wyznaczanie trasy nie przecina narożników dwóch zablokowanych pól', ()
   assert.ok(findGridPath(grid, startPoint, targetPoint));
 });
 
-test('kamera zachowuje odwrotne mapowanie współrzędnych we wszystkich czterech obrotach', () => {
-  const pivot = GRID_PIVOT;
-  const position = { x: 640, y: 360 };
+test('kamera zachowuje dokładne mapowanie siatki północą do góry', () => {
+  const camera = { position: { x: 640, y: 360 }, pivot: GRID_PIVOT, zoom: 0.62 };
   const points = [
-    { x: 1287, y: 891 },
+    { x: 1300, y: 900 },
     { x: 1090, y: 660 },
     { x: 1515, y: 825 },
     { x: 2200, y: 1200 }
   ];
-  for (let quarterTurns = 0; quarterTurns < 4; quarterTurns += 1) {
-    const camera = { position, pivot, zoom: 0.62, quarterTurns };
-    for (const point of points) {
-      const viewport = worldToViewport(point, camera);
-      const restored = viewportToWorld(viewport, camera);
-      assert.ok(Math.abs(restored.x - point.x) < 1e-9);
-      assert.ok(Math.abs(restored.y - point.y) < 1e-9);
-    }
+  for (const point of points) {
+    const viewport = worldToViewport(point, camera);
+    const restored = viewportToWorld(viewport, camera);
+    assert.ok(Math.abs(restored.x - point.x) < 1e-9);
+    assert.ok(Math.abs(restored.y - point.y) < 1e-9);
   }
 });
 
@@ -196,29 +191,12 @@ test('obszary lasu, oazy i złóż mają osiągalne pola z centrum mapy', () => 
   }
 });
 
-test('wybór jednostek rozpoznaje faktyczny prostokąt ekranu we wszystkich obrotach', () => {
-  const camera = {
-    position: { x: 320, y: 240 },
-    pivot: GRID_PIVOT,
-    zoom: 0.62,
-    quarterTurns: 0
-  };
-  for (let quarterTurns = 0; quarterTurns < 4; quarterTurns += 1) {
-    camera.quarterTurns = quarterTurns;
-    const center = viewportToWorld({ x: 320, y: 240 }, camera);
-    const outsideLeft = viewportToWorld({ x: -1, y: 240 }, camera);
-    const outsideBottom = viewportToWorld({ x: 320, y: 481 }, camera);
-    assert.equal(isWorldPointInViewport(center, camera, { width: 640, height: 480 }), true);
-    assert.equal(isWorldPointInViewport(outsideLeft, camera, { width: 640, height: 480 }), false);
-    assert.equal(isWorldPointInViewport(outsideBottom, camera, { width: 640, height: 480 }), false);
-  }
-});
-
-test('cztery obroty po 90 stopni wracają do punktu wyjścia', () => {
-  const point = { x: 123, y: -456 };
-  let rotated = point;
-  for (let turn = 0; turn < 4; turn += 1) rotated = rotateOffset(rotated, 1);
-  assert.ok(Math.abs(rotated.x - point.x) < 1e-9);
-  assert.ok(Math.abs(rotated.y - point.y) < 1e-9);
-  assert.deepEqual(rotateOffset(point, 2), { x: -123, y: 456 });
+test('wybór jednostek rozpoznaje krawędzie prostokątnego ekranu', () => {
+  const camera = { position: { x: 320, y: 240 }, pivot: GRID_PIVOT, zoom: 0.62 };
+  const center = viewportToWorld({ x: 320, y: 240 }, camera);
+  const outsideLeft = viewportToWorld({ x: -1, y: 240 }, camera);
+  const outsideBottom = viewportToWorld({ x: 320, y: 481 }, camera);
+  assert.equal(isWorldPointInViewport(center, camera, { width: 640, height: 480 }), true);
+  assert.equal(isWorldPointInViewport(outsideLeft, camera, { width: 640, height: 480 }), false);
+  assert.equal(isWorldPointInViewport(outsideBottom, camera, { width: 640, height: 480 }), false);
 });

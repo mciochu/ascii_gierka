@@ -1,6 +1,6 @@
 # DOMINIUM — realizacja specyfikacji Twierdzy: Krzyżowiec
 
-Źródło wymagań: przekazany plik „Specyfikacja systemu gry: Twierdza: Krzyżowiec (Stronghold Crusader, 2002 / HD)” z 2026-11-27.
+Źródło wymagań: nowa specyfikacja RTS ASCII z 2026-11-28. Jej ortogonalny widok z góry zastępuje wcześniejszy izometryczny plan mapy.
 
 ## Zasady projektu
 
@@ -12,15 +12,16 @@
 
 ## Podział całej specyfikacji na 6 etapów
 
-### Etap 1 — fundament mapy i świata
-Zakres: przestrzeń i fizyka mapy z sekcji 1 oraz podstawy geometrii potrzebne do dalszych systemów.
-- Izometryczna siatka logiczna, mapowanie komórka ↔ współrzędne świata i ustalone rozmiary pól.
-- Cztery orientacje mapy, obrót co 90° bez rozjeżdżania obiektów, zaznaczeń i kamery.
-- Typy terenu: pustynia/piasek, oaza, las, wzgórza, klify, woda, złoża kamienia, żelaza i smoły.
-- Wysokość terenu oraz przeszkody nieprzechodnie.
-- Wyznaczanie tras po siatce z omijaniem wody i klifów; walidacja miejsca budowy.
-- Przygotowanie siatki pod późniejsze fosy, mury, bramy i fizyczne zasoby.
-**Status: ukończony w zakresie fundamentu mapy; audyt techniczny PASS.** Nie oznacza to ukończenia całej sekcji 1 pierwotnego dokumentu — fizyczne magazyny są w etapie 4, a Lord i warunek porażki w etapie 5.
+### Etap 1 — ortogonalna mapa ASCII i kamera
+Zakres: siatka kafelków, generator mapy, widok z góry, kamera i warstwy podstawowego HUD.
+- Prostokątna siatka 100×100 z mapowaniem komórka ↔ współrzędne świata.
+- Stała orientacja północą do góry; obrót mapy jest wyłączony.
+- Teren ma jedną literę lub znak na pole, z trzema poziomami jasności: pustynia, oaza, las, woda, wzgórza, klify, kamień, żelazo i smoła.
+- Różna wysokość i nieprzechodnie przeszkody pozostają w danych siatki.
+- Trasy omijają wodę i klify; stawianie budowli sprawdza teren siatki.
+- Kamera obsługuje płynne przesuwanie i zoom, a minimapa pokazuje ten sam układ świata.
+- Spacja przełącza czytelną nakładkę murów i jednopolowych luk.
+**Status: wdrożony w kodzie tej gałęzi. Testy i kompilacja nie zostały uruchomione.**
 
 ### Etap 2 — HUD i klasyczne sterowanie (częściowa implementacja)
 Zakres: sekcje 2 i 3 specyfikacji.

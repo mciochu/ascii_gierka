@@ -9,6 +9,7 @@ import {
   type EffulgenceSettings
 } from "./engine/effulgence";
 import { addGlyph, type GlyphDisplay } from "./engine/glyph";
+import { buildTacticalOverlay } from "./engine/tactical-overlay";
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {
@@ -205,7 +206,6 @@ let buildPreviewGlyph: GlyphDisplay | null = null;
 let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
-let mapRotation = 0;
 const MAP_PIVOT = GRID_PIVOT;
 let mode: ToolMode = "select";
 let paused = false;
@@ -1112,7 +1112,6 @@ function screenToWorld(screenX: number, screenY: number): { x: number; y: number
       position: { x: worldRoot.position.x, y: worldRoot.position.y },
       pivot: MAP_PIVOT,
       zoom,
-      quarterTurns: mapRotation
     }
   );
 }
@@ -1209,7 +1208,6 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
         position: { x: worldRoot.position.x, y: worldRoot.position.y },
         pivot: MAP_PIVOT,
         zoom,
-        quarterTurns: mapRotation
       };
       const viewportSize = { width: viewport.clientWidth, height: viewport.clientHeight };
       const sameType = entities.filter((candidate) =>
@@ -1930,8 +1928,7 @@ function finishPointer(event: PointerEvent): void {
         if (dx > 0) zoomAt(zoom < 0.9 ? 1.15 : 0.62, session.startX, session.startY);
         else toggleHud();
       } else if (dy < 0) {
-        const turns = Math.max(1, Math.floor(Math.abs(dy) / 80));
-        for (let turn = 0; turn < turns; turn += 1) rotateMap(1);
+        toggleTacticalOverlay();
       } else {
         toggleFlatten();
       }
@@ -1982,13 +1979,11 @@ function preserveCameraCenter(nextCenter: { x: number; y: number }): void {
     position: { x: worldRoot.position.x, y: worldRoot.position.y },
     pivot: MAP_PIVOT,
     zoom,
-    quarterTurns: mapRotation
   });
   const offset = worldToViewport(worldAtCenter, {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
     zoom,
-    quarterTurns: mapRotation
   });
   worldRoot.position.set(nextCenter.x - offset.x, nextCenter.y - offset.y);
   lastViewportCenter = nextCenter;
@@ -2008,7 +2003,6 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
     zoom: clamped,
-    quarterTurns: mapRotation
   });
   zoom = clamped;
   worldRoot.scale.set(zoom);
@@ -2016,38 +2010,20 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
 }
 
-function updateCompass(): void {
-  const arrow = document.querySelector<HTMLElement>(".map-compass b");
-  if (arrow) arrow.style.transform = "rotate(" + (mapRotation * 90) + "deg)";
-}
-
 function centerCamera(): void {
   zoom = 1.0;
-  updateCompass();
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
-  worldRoot.rotation = mapRotation * Math.PI / 2;
-  worldRoot.scale.set(zoom);
+    worldRoot.scale.set(zoom);
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
   worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
 }
-
-function rotateMap(direction: 1 | -1): void {
-  mapRotation = (mapRotation + direction + 4) % 4;
-  worldRoot.rotation = mapRotation * Math.PI / 2;
-  updateCompass();
-  const label = document.querySelector<HTMLElement>("#rotation-label");
-  if (label) label.textContent = String(mapRotation * 90) + "°";
-  setStatus("Obrót mapy: " + (mapRotation * 90) + "°. Siatka i teren pozostają wyrównane z obiektami.");
-}
-
 
 function centerCameraOnPoint(point: { x: number; y: number }): void {
   const offset = worldToViewport(point, {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
     zoom,
-    quarterTurns: mapRotation
   });
   worldRoot.position.set(viewport.clientWidth / 2 - offset.x, viewport.clientHeight / 2 - offset.y);
 }
@@ -2064,6 +2040,39 @@ function toggleHud(): void {
 function applyFlattenState(): void {
   world.setFlattened(flattenLatched || temporaryFlatten);
   document.body.classList.toggle("map-flattened", flattenLatched || temporaryFlatten);
+}
+
+let tacticalOverlayEnabled = false;
+let tacticalOverlayGlyphs: GlyphDisplay[] = [];
+
+function toggleTacticalOverlay(): void {
+  tacticalOverlayEnabled = !tacticalOverlayEnabled;
+  for (const glyph of tacticalOverlayGlyphs) {
+    glyph.parent?.removeChild(glyph);
+    glyph.destroy();
+  }
+  tacticalOverlayGlyphs = [];
+  world.layers.terrain.alpha = tacticalOverlayEnabled ? 0.08 : 1;
+  world.layers.details.alpha = tacticalOverlayEnabled ? 0.12 : 1;
+
+  if (tacticalOverlayEnabled) {
+    for (const mark of buildTacticalOverlay(world.grid, entities)) {
+      tacticalOverlayGlyphs.push(addGlyph(world.layers.effects, {
+        char: mark.glyph,
+        x: mark.x,
+        y: mark.y,
+        size: mark.size,
+        color: mark.color,
+        alpha: mark.alpha,
+        weight: "bold",
+        material: "vfx",
+        height: 1
+      }));
+    }
+    setStatus("Schemat twierdzy: mury są podświetlone, a jednopolowe luki oznaczono na czerwono.");
+  } else {
+    setStatus("Widok mapy przywrócony.");
+  }
 }
 
 function toggleFlatten(): void {
@@ -2497,19 +2506,14 @@ document.querySelector<HTMLButtonElement>("#speed-up")?.addEventListener("click"
 
 
 function captureCamera(): { x: number; y: number; zoom: number; rotation: number } {
-  return { x: worldRoot.position.x, y: worldRoot.position.y, zoom, rotation: mapRotation };
+  return { x: worldRoot.position.x, y: worldRoot.position.y, zoom, rotation: 0 };
 }
 
 function restoreCamera(bookmark: { x: number; y: number; zoom: number; rotation: number }): void {
-  mapRotation = bookmark.rotation;
   zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, bookmark.zoom));
-  worldRoot.rotation = mapRotation * Math.PI / 2;
   worldRoot.scale.set(zoom);
   worldRoot.position.set(bookmark.x, bookmark.y);
-  updateCompass();
   zoomLabel.textContent = Math.round(zoom * 100) + "%";
-  const label = document.querySelector<HTMLElement>("#rotation-label");
-  if (label) label.textContent = mapRotation * 90 + "°";
   renderMinimap();
 }
 
@@ -3005,7 +3009,7 @@ window.addEventListener("keydown", (event) => {
     return;
   }
 
-  if (key === " " && !event.repeat) toggleFlatten();
+  if (key === " " && !event.repeat) toggleTacticalOverlay();
   if (key === "v" && !event.repeat) {
     temporaryFlatten = true;
     applyFlattenState();
@@ -3016,8 +3020,6 @@ window.addEventListener("keydown", (event) => {
   }
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
-  if (key === "x" && !event.repeat) rotateMap(1);
-  if (key === "c" && !event.repeat) rotateMap(-1);
   if (key === "z" && !event.repeat) zoomAt(zoom < 0.9 ? 1.15 : 0.62);
   if ((key === "+" || key === "=" || key === "add") && !event.repeat) {
     setGameSpeed(simulation, simulation.speed + 5);

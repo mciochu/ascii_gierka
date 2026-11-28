@@ -75,132 +75,82 @@ function insideWorldDiamond(x: number, y: number): boolean {
 }
 
 function addTree(parent: Container, x: number, y: number, scale: number, seed: number): void {
-  const rand = random(seed);
-  const type = seed % 5;
-  const leafTones = [
-    "#355d3e", "#47734a", "#638651", "#81985c",
-    "#9aa66a", "#466a58", "#a0a56a", "#6f865a"
+  const type = Math.abs(seed) % 5;
+  const drawings: readonly (readonly [string, number, number, number, string])[][] = [
+    [
+      ["♣", -9, -8, 21, "#638651"], ["♧", 8, -10, 19, "#81985c"],
+      ["♣", 0, 2, 20, "#466a58"], ["│", 1, 16, 14, "#79553a"]
+    ],
+    [
+      ["▲", 0, -13, 21, "#638651"], ["▲", -8, -4, 19, "#47734a"],
+      ["▲", 8, -4, 19, "#81985c"], ["╫", 0, 13, 15, "#6d563e"]
+    ],
+    [
+      ["♧", -8, -9, 18, "#81985c"], ["♧", 8, -8, 18, "#9aa66a"],
+      ["♧", 0, 2, 19, "#638651"], ["│", 0, 16, 15, "#b9b8a4"]
+    ],
+    [
+      ["❧", -10, -9, 18, "#6f865a"], ["♧", 0, -13, 19, "#a0a56a"],
+      ["❧", 10, -8, 18, "#466a58"], ["❧", 0, 4, 17, "#81985c"],
+      ["│", 0, 17, 14, "#79553a"]
+    ],
+    [
+      ["♧", -8, -8, 18, "#638651"], ["♧", 8, -9, 18, "#9aa66a"],
+      ["♧", 0, 3, 19, "#466a58"], ["│", 0, 16, 14, "#79553a"],
+      ["●", -6, 1, 7, "#d0b16d"]
+    ]
   ];
-  const leaf = (char: string, ox: number, oy: number, size: number, tone = Math.floor(rand() * leafTones.length)): void => {
+  for (const [char, ox, oy, size, color] of drawings[type] ?? drawings[0]!) {
     const px = x + ox * scale;
     const py = y + oy * scale;
-    if (!insideWorldDiamond(px, py)) return;
+    if (!insideWorldDiamond(px, py)) continue;
     addGlyph(parent, {
-      char, x: px, y: py, size: size * scale,
-      color: leafTones[tone % leafTones.length]!,
-      alpha: 0.78 + rand() * 0.2,
-      rotation: (rand() - 0.5) * 0.42
-    });
-  };
-
-  if (type === 0) {
-    // Broadleaf oak: an irregular, asymmetrical crown with several leaf shapes.
-    const offsets = [[-18,-7],[-8,-19],[9,-16],[21,-5],[16,12],[-4,17],[-21,9],[0,0],[5,4]];
-    offsets.forEach(([ox, oy], i) => leaf(["♣","♧","♠","❧"][i % 4]!, ox!, oy!, 18 + rand() * 10));
-  } else if (type === 1) {
-    // Spruce: layered triangular silhouette, not a round ball of foliage.
-    for (let tier = 0; tier < 4; tier += 1) {
-      const reach = 4 + tier * 5;
-      leaf(tier % 2 ? "▲" : "♠", 0, -26 + tier * 12, 21 + tier * 2, 1 + tier);
-      leaf("♠", -reach, -23 + tier * 12, 17, 0 + tier);
-      leaf("▲", reach, -23 + tier * 12, 17, 2 + tier);
-    }
-  } else if (type === 2) {
-    // Birch: airy crown, pale trunk and a narrow upright profile.
-    [[-11,-17],[-2,-25],[9,-16],[-13,-3],[5,-5],[14,7],[-7,12]].forEach(([ox,oy],i) =>
-      leaf(i % 2 ? "♧" : "♠", ox!, oy!, 14 + (i % 3) * 3, 3 + i % 4));
-  } else if (type === 3) {
-    // Willow: long outer branches and hanging leaves.
-    [[-25,-8],[-18,-20],[-11,-10],[0,-23],[11,-12],[21,-20],[28,-5],[-18,4],[17,8]].forEach(([ox,oy],i) =>
-      leaf(i % 3 ? "❧" : "♧", ox!, oy!, 15 + (i % 2) * 4, 4 + i % 3));
-    for (const [ox, oy] of [[-20,14],[18,17],[-8,21],[8,23]]) leaf("❧", ox, oy, 14, 2);
-  } else {
-    // Orchard: neat round canopy with visible fruit instead of another forest blob.
-    [[-15,-8],[-5,-19],[11,-15],[19,0],[7,15],[-12,14],[-22,1],[0,0]].forEach(([ox,oy],i) =>
-      leaf("♧", ox!, oy!, 16 + (i % 3) * 3, 2 + i % 4));
-    if (rand() > 0.25) leaf("●", -9, -4, 7, 7);
-    if (rand() > 0.35) leaf("●", 12, 5, 7, 6);
-  }
-
-  const trunkColor = type === 2 ? "#b9b8a4" : type === 1 ? "#6d563e" : "#79553a";
-  const trunkGlyph = type === 1 ? "╫" : type === 3 ? "╳" : "│";
-  if (insideWorldDiamond(x, y + 18 * scale)) addGlyph(parent, {
-    char: trunkGlyph, x: x + (rand() - 0.5) * 4,
-    y: y + 18 * scale, size: (type === 1 ? 17 : 14) * scale,
-    color: trunkColor, alpha: 0.88, weight: "bold"
-  });
-  if (type === 2 && insideWorldDiamond(x, y + 25 * scale)) {
-    addGlyph(parent, { char: "│", x: x + 3 * scale, y: y + 24 * scale, size: 12 * scale, color: "#d0cdb7", alpha: 0.8 });
-  }
-  if (rand() > 0.56) {
-    const undergrowth = ["✿", "·", "⁙", "❧"][Math.floor(rand() * 4)]!;
-    const dotX = x + (rand() - 0.5) * 38 * scale;
-    const dotY = y + (rand() - 0.5) * 30 * scale;
-    if (insideWorldDiamond(dotX, dotY)) addGlyph(parent, {
-      char: undergrowth, x: dotX, y: dotY, size: 8 + rand() * 6,
-      color: undergrowth === "✿" ? "#d6b66e" : "#819866", alpha: 0.78
+      char, x: px, y: py, size: size * scale, color,
+      alpha: 0.94, weight: "bold", material: "terrain", height: 0.16,
+      brightness: oy < 0 ? 1.18 : 0.94
     });
   }
 }
 
 function addForest(parent: Container, centerX: number, centerY: number, radiusX: number, radiusY: number, seed: number): void {
-  const rand = random(seed);
-  const count = 18 + Math.floor(rand() * 9);
-  for (let i = 0; i < count; i += 1) {
-    const angle = rand() * Math.PI * 2;
-    const distance = Math.sqrt(rand());
-    const x = centerX + Math.cos(angle) * radiusX * distance;
-    const y = centerY + Math.sin(angle) * radiusY * distance;
-    addTree(parent, x, y, 0.72 + rand() * 0.48, seed + i * 31);
-  }
-  for (let i = 0; i < 16; i += 1) {
-    const x = centerX + (rand() - 0.5) * radiusX * 2.4;
-    const y = centerY + (rand() - 0.5) * radiusY * 2.4;
-    if (!insideWorldDiamond(x, y)) continue;
-    addGlyph(parent, {
-      char: ["·", "⁙", "‚", "˙"][Math.floor(rand() * 4)] ?? "·",
-      x,
-      y,
-      size: 8 + rand() * 9,
-      color: "#536a43",
-      alpha: 0.6,
-    });
-  }
+  const placements = [
+    [-0.62, -0.18], [0, -0.55], [0.62, -0.2],
+    [-0.42, 0.30], [0.22, 0.16], [0.70, 0.34], [-0.08, 0.66]
+  ] as const;
+  placements.forEach(([offsetX, offsetY], index) => {
+    const x = centerX + offsetX * radiusX;
+    const y = centerY + offsetY * radiusY;
+    if (!insideWorldDiamond(x, y)) return;
+    addTree(parent, x, y, 0.82 + ((seed + index * 3) % 4) * 0.035, seed + index * 31);
+  });
 }
 
 function addQuadraticPath(parent: Container, start: { x: number; y: number }, control: { x: number; y: number }, end: { x: number; y: number }, count: number, seed: number): void {
-  const rand = random(seed);
   for (let i = 0; i <= count; i += 1) {
     const t = i / count;
     const inverse = 1 - t;
     const x = inverse * inverse * start.x + 2 * inverse * t * control.x + t * t * end.x;
     const y = inverse * inverse * start.y + 2 * inverse * t * control.y + t * t * end.y;
-    const spread = (rand() - 0.5) * 23;
-    const pointX = x + spread;
-    const pointY = y + (rand() - 0.5) * 18;
+    const phase = (seed % 11) * 0.21;
+    const pointX = x + Math.sin(t * Math.PI * 8 + phase) * 2.5;
+    const pointY = y + Math.cos(t * Math.PI * 7 + phase) * 1.8;
     if (!insideWorldDiamond(pointX, pointY)) continue;
+    const milestone = i % 5 === 0;
     addGlyph(parent, {
-      char: ["·", "⸱", "∙", "╌", "‚"][Math.floor(rand() * 5)] ?? "·",
-      x: pointX,
-      y: pointY,
-      size: 10 + rand() * 8,
-      color: rand() > 0.5 ? "#76684d" : "#97815b",
-      alpha: 0.55 + rand() * 0.2,
+      char: milestone ? "╱" : "·",
+      x: pointX, y: pointY, size: milestone ? 11 : 7,
+      color: milestone ? "#897653" : "#71664f",
+      alpha: milestone ? 0.72 : 0.48,
+      material: "terrain"
     });
   }
 }
 
 function addRiver(parent: Container): void {
-  const rand = random(8071);
   const course = [
-    { x: 1350, y: 180 },
-    { x: 1450, y: 300 },
-    { x: 1580, y: 430 },
-    { x: 1720, y: 580 },
-    { x: 1840, y: 760 },
-    { x: 1920, y: 930 },
-    { x: 1850, y: 1110 },
-    { x: 1710, y: 1270 }
+    { x: 1350, y: 180 }, { x: 1450, y: 300 }, { x: 1580, y: 430 },
+    { x: 1720, y: 580 }, { x: 1840, y: 760 }, { x: 1920, y: 930 },
+    { x: 1850, y: 1110 }, { x: 1710, y: 1270 }
   ];
   const pointAt = (progress: number): { x: number; y: number } => {
     const position = progress * (course.length - 1);
@@ -214,83 +164,42 @@ function addRiver(parent: Container): void {
     };
   };
 
-  for (let i = 0; i < 145; i += 1) {
-    const center = pointAt(i / 144);
-    const spread = (rand() - 0.5) * 78;
-    const x = center.x + spread;
-    const y = center.y + (rand() - 0.5) * 34;
-    if (!insideWorldDiamond(x, y)) continue;
+  for (let i = 0; i <= 72; i += 1) {
+    const center = pointAt(i / 72);
+    const bend = Math.sin(i * 0.31) * 3;
     addGlyph(parent, {
-      char: ["≈", "∿", "﹏", "~", "〜"][Math.floor(rand() * 5)] ?? "≈",
-      x,
-      y,
-      size: 16 + rand() * 16,
-      color: ["#326d87", "#4386a0", "#5a9db2", "#80b9c6"][Math.floor(rand() * 4)]!,
-      alpha: 0.64 + rand() * 0.22,
-      rotation: -0.22,
-      material: "terrain", height: 0.02, animated: true, entityId: "terrain:water",
+      char: i % 4 === 0 ? "≈" : "~",
+      x: center.x + bend,
+      y: center.y,
+      size: i % 4 === 0 ? 18 : 15,
+      color: i % 4 === 0 ? "#77b6c5" : "#43839b",
+      alpha: 0.82,
+      rotation: -0.18,
+      material: "terrain", height: 0.03, animated: true, entityId: "terrain:water"
     });
   }
 
-  // Natural banks follow the river's changing tangent; reeds and pebbles break
-  // the hard cyan outline that made the old river look like a neon tube.
-  for (let i = 3; i < 141; i += 3) {
-    const center = pointAt(i / 144);
-    const before = pointAt((i - 1) / 144);
-    const after = pointAt((i + 1) / 144);
-    const dx = after.x - before.x;
-    const dy = after.y - before.y;
-    const length = Math.max(1, Math.hypot(dx, dy));
-    const nx = -dy / length;
-    const ny = dx / length;
-    for (const side of [-1, 1]) {
-      const distance = 48 + rand() * 20;
-      const bx = center.x + nx * distance * side + (rand() - 0.5) * 13;
-      const by = center.y + ny * distance * side + (rand() - 0.5) * 13;
-      if (!insideWorldDiamond(bx, by)) continue;
-      addGlyph(parent, {
-        char: ["·", "⁙", "‚", "⌁"][Math.floor(rand() * 4)]!,
-        x: bx, y: by, size: 7 + rand() * 6,
-        color: ["#a59a74", "#7d895e", "#8d795c"][Math.floor(rand() * 3)]!,
-        alpha: 0.58 + rand() * 0.18,
-        material: "terrain"
-      });
-      if (i % 9 === 0 && rand() > 0.35) {
-        addGlyph(parent, {
-          char: "♧", x: bx + nx * side * 8, y: by + ny * side * 8,
-          size: 11 + rand() * 5, color: "#718d5c", alpha: 0.82,
-          material: "terrain"
-        });
-      }
-    }
-  }
-
-  for (let i = 0; i < 58; i += 1) {
-    const center = pointAt(i / 57);
-    const x = center.x + (rand() - 0.5) * 78;
-    const y = center.y + (rand() - 0.5) * 85;
-    if (!insideWorldDiamond(x, y)) continue;
+  for (let i = 6; i < 72; i += 9) {
+    const center = pointAt(i / 72);
+    const side = i % 2 === 0 ? -1 : 1;
     addGlyph(parent, {
-      char: "·",
-      x,
-      y,
-      size: 7 + rand() * 9,
-      color: "#9bc7ce",
-      alpha: 0.72,
-      material: "terrain", height: 0.02, animated: true, entityId: "terrain:water",
+      char: "❧",
+      x: center.x + side * 48,
+      y: center.y + side * 7,
+      size: 14,
+      color: "#70895f",
+      alpha: 0.76,
+      material: "terrain"
     });
   }
 }
 
 function addTerrain(layers: WorldLayers): void {
   const rand = random(1204);
-  // The full tile field is drawn in addGridTerrain; this layer now contains
-  // only authored landmarks, paths, forests, cliffs and field furrows.
-
   addRiver(layers.details);
-  addQuadraticPath(layers.details, { x: 100, y: 1015 }, { x: 630, y: 1080 }, { x: 1190, y: 930 }, 115, 91);
-  addQuadraticPath(layers.details, { x: 1190, y: 930 }, { x: 1370, y: 1190 }, { x: 1510, y: 1660 }, 83, 92);
-  addQuadraticPath(layers.details, { x: 1190, y: 930 }, { x: 1280, y: 630 }, { x: 1610, y: 480 }, 67, 93);
+  addQuadraticPath(layers.details, { x: 100, y: 1015 }, { x: 630, y: 1080 }, { x: 1190, y: 930 }, 54, 91);
+  addQuadraticPath(layers.details, { x: 1190, y: 930 }, { x: 1370, y: 1190 }, { x: 1510, y: 1660 }, 40, 92);
+  addQuadraticPath(layers.details, { x: 1190, y: 930 }, { x: 1280, y: 630 }, { x: 1610, y: 480 }, 34, 93);
 
   addForest(layers.details, 900, 500, 140, 105, 33);
   addForest(layers.details, 1900, 930, 155, 110, 39);
@@ -298,9 +207,9 @@ function addTerrain(layers: WorldLayers): void {
   addForest(layers.details, 1700, 1410, 145, 115, 51);
 
   const rockOutcrops = [
-    { x: 1320, y: 1380, rx: 175, ry: 115, count: 34 },
-    { x: 670, y: 770, rx: 110, ry: 76, count: 22 },
-    { x: 2040, y: 760, rx: 115, ry: 70, count: 22 }
+    { x: 1320, y: 1380, rx: 175, ry: 115, count: 10 },
+    { x: 670, y: 770, rx: 110, ry: 76, count: 7 },
+    { x: 2040, y: 760, rx: 115, ry: 70, count: 7 }
   ];
   for (const patch of rockOutcrops) {
     for (let i = 0; i < patch.count; i += 1) {
@@ -309,54 +218,49 @@ function addTerrain(layers: WorldLayers): void {
       const x = patch.x + Math.cos(angle) * patch.rx * distance;
       const y = patch.y + Math.sin(angle) * patch.ry * distance;
       if (!insideWorldDiamond(x, y)) continue;
-      const color = ["#7f8a88", "#a9aaa0", "#c3b9a2", "#737d7d", "#9d8c75"][Math.floor(rand() * 5)]!;
+      const color = ["#8d9792", "#b5b5a6", "#9d8c75"][i % 3]!;
       addGlyph(layers.details, {
-        char: ["▲", "△", "▴", "◆", "◈", "▪"][Math.floor(rand() * 6)]!,
-        x, y, size: 8 + rand() * 17, color,
-        alpha: 0.5 + rand() * 0.32, rotation: rand() * 0.7,
-        material: "terrain", height: 0.06
+        char: i % 3 === 0 ? "▲" : i % 3 === 1 ? "◆" : "◈",
+        x, y, size: 17 + (i % 3) * 2.5, color,
+        alpha: 0.82, rotation: 0.18,
+        material: "terrain", height: 0.08
       });
     }
   }
 
-  // Small flower meadows and herb patches give the open ground a different
-  // rhythm from the forests, rock fields and farm rows.
   const meadows = [
-    { x: 600, y: 530, rx: 110, ry: 65 },
-    { x: 1040, y: 1450, rx: 150, ry: 82 },
-    { x: 1570, y: 650, rx: 90, ry: 60 },
-    { x: 2050, y: 1160, rx: 115, ry: 72 }
+    { x: 600, y: 530 }, { x: 1040, y: 1450 },
+    { x: 1570, y: 650 }, { x: 2050, y: 1160 }
   ];
-  const flowers = ["✿", "·", "⁙", "♧", "❧"] as const;
-  const flowerColors = ["#d9c27f", "#e2d7bd", "#b8a0b7", "#c77e67", "#89a46c"] as const;
-  for (const meadow of meadows) {
-    for (let i = 0; i < 26; i += 1) {
-      const x = meadow.x + (rand() - 0.5) * meadow.rx * 2;
-      const y = meadow.y + (rand() - 0.5) * meadow.ry * 2;
-      if (!insideWorldDiamond(x, y)) continue;
-      const flowerIndex = Math.floor(rand() * flowers.length);
-      addGlyph(layers.details, {
-        char: flowers[flowerIndex]!, x, y,
-        size: 7 + rand() * 7, color: flowerColors[flowerIndex]!,
-        alpha: 0.5 + rand() * 0.36, rotation: (rand() - 0.5) * 0.4,
-        material: "terrain"
-      });
+  const flowers = ["✿", "✿", "❧", "·"] as const;
+  const flowerColors = ["#d9c27f", "#c77e67", "#89a46c"] as const;
+  meadows.forEach((meadow, patchIndex) => {
+    for (let row = 0; row < 2; row += 1) {
+      for (let col = 0; col < 4; col += 1) {
+        const index = row * 4 + col;
+        const x = meadow.x + (col - 1.5) * 18;
+        const y = meadow.y + (row - 0.5) * 17;
+        if (!insideWorldDiamond(x, y)) continue;
+        addGlyph(layers.details, {
+          char: flowers[(index + patchIndex) % flowers.length]!, x, y,
+          size: 10 + (index % 3) * 2,
+          color: flowerColors[(index + patchIndex) % flowerColors.length]!,
+          alpha: 0.84,
+          material: "terrain"
+        });
+      }
     }
-  }
+  });
 
-  // Irregular field furrows: the lines intentionally drift rather than snapping to a tile grid.
-  for (let row = 0; row < 7; row += 1) {
-    for (let col = 0; col < 13; col += 1) {
-      const x = 480 + col * 18 + (rand() - 0.5) * 10 + row * 2;
-      const y = 1130 + row * 13 + Math.sin(col * 0.55) * 6 + (rand() - 0.5) * 6;
+  for (let row = 0; row < 4; row += 1) {
+    for (let col = 0; col < 9; col += 1) {
+      const x = 480 + col * 24 + row * 2;
+      const y = 1130 + row * 17 + Math.sin(col * 0.55) * 4;
       if (!insideWorldDiamond(x, y)) continue;
       addGlyph(layers.details, {
-        char: rand() > 0.5 ? "╱" : "╲",
-        x,
-        y,
-        size: 14 + rand() * 5,
-        color: "#92784d",
-        alpha: 0.62,
+        char: col % 2 === 0 ? "╱" : "╲",
+        x, y, size: 15,
+        color: "#806c48", alpha: 0.62, material: "terrain"
       });
     }
   }
@@ -365,19 +269,17 @@ function addTerrain(layers: WorldLayers): void {
 function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDisplay; rise: number }[] {
   const elevationMarks: { glyph: GlyphDisplay; rise: number }[] = [];
   const featureMarks: Record<Exclude<TerrainKind, "sand">, { chars: readonly string[]; colors: readonly string[]; size: number; alpha: number }> = {
-    oasis: { chars: ["♧", "❧", "·"], colors: ["#9ab875", "#829f64", "#b3bf7b"], size: 10, alpha: 0.84 },
-    forest: { chars: ["♣", "♧", "Y"], colors: ["#708f59", "#8ba568", "#5f7e4c"], size: 10, alpha: 0.82 },
-    water: { chars: ["≈", "∿", "~"], colors: ["#75b2c8", "#559bb7", "#a0c9d0"], size: 12, alpha: 0.92 },
-    hill: { chars: ["⌃", "﹏", "∧"], colors: ["#b39a69", "#8f815c", "#c0a677"], size: 9, alpha: 0.78 },
-    cliff: { chars: ["▲", "▴", "△"], colors: ["#c2baa7", "#9d9a8d", "#d0c8b3"], size: 12, alpha: 0.9 },
-    stone: { chars: ["◈", "◇", "▪"], colors: ["#d0d0c1", "#aeb8b3", "#e0d9c6"], size: 11, alpha: 0.92 },
-    iron: { chars: ["◆", "♦", "▪"], colors: ["#d18a61", "#e3a06b", "#a96348"], size: 11, alpha: 0.95 },
-    tar: { chars: ["◉", "●", "o"], colors: ["#88737c", "#a18a91", "#71636d"], size: 11, alpha: 0.9 },
-    moat: { chars: ["≈", "∿", "~"], colors: ["#75b2c8", "#559bb7", "#a0c9d0"], size: 12, alpha: 0.92 }
+    oasis: { chars: ["♧", "❧"], colors: ["#91ae70", "#b0bf7c"], size: 13, alpha: 0.84 },
+    forest: { chars: ["♣", "♧"], colors: ["#638651", "#81985c"], size: 13, alpha: 0.86 },
+    water: { chars: ["≈", "~"], colors: ["#63a8bd", "#8ac4cb"], size: 14, alpha: 0.88 },
+    hill: { chars: ["⌃", "∧"], colors: ["#a28d61", "#b39a69"], size: 12, alpha: 0.82 },
+    cliff: { chars: ["▲", "▴"], colors: ["#a4a59a", "#c2baa7"], size: 15, alpha: 0.9 },
+    stone: { chars: ["◈", "◇"], colors: ["#b4b8ad", "#d0d0c1"], size: 14, alpha: 0.9 },
+    iron: { chars: ["◆", "♦"], colors: ["#bb744f", "#d18a61"], size: 14, alpha: 0.92 },
+    tar: { chars: ["◉", "●"], colors: ["#71636d", "#88737c"], size: 13, alpha: 0.86 },
+    moat: { chars: ["≈", "~"], colors: ["#63a8bd", "#8ac4cb"], size: 14, alpha: 0.88 }
   };
-  const sandChars = ["·", "˙", "‚", "'", "∙", ",", "⁙", ";"] as const;
-  // Meadow loam, moss, pale sand and trampled earth form a visible ground layer.
-  const sandColors = ["#596c4b", "#67754c", "#756d4f", "#827457", "#5c7357", "#6f7957", "#806f54"] as const;
+  const sandColors = ["#4b563d", "#566044", "#625d43"] as const;
 
   for (const tile of grid.tiles) {
     const point = worldPositionForCell(grid, tile.col, tile.row);
@@ -385,56 +287,55 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
     const seed = (tile.col * 73856093 ^ tile.row * 19349663) >>> 0;
     const rise = tile.elevation * grid.heightStep;
     const isSand = tile.terrain === "sand";
-    if (isSand && seed % 10 >= 6) continue;
-    const mark = isSand ? undefined : featureMarks[tile.terrain as Exclude<TerrainKind, "sand">];
-    const variation = seed % 7;
+    const variation = seed % 3;
+    let char: string;
+    let color: string;
+    let size: number;
+    let alpha: number;
+    let height: number;
+
+    if (isSand) {
+      if (seed % 6 !== 0) continue;
+      char = variation === 0 ? "·" : variation === 1 ? "˙" : "'";
+      color = sandColors[variation]!;
+      size = 8.5 + variation * 0.8;
+      alpha = 0.38 + variation * 0.035;
+      height = Math.max(0, Math.min(1, tile.elevation / 4));
+    } else {
+      const stride =
+        tile.terrain === "forest" ? 8 :
+        tile.terrain === "water" || tile.terrain === "moat" ? 3 :
+        tile.terrain === "hill" ? 5 :
+        tile.terrain === "cliff" ? 4 :
+        tile.terrain === "stone" || tile.terrain === "iron" ? 5 : 6;
+      if (seed % stride !== 0) continue;
+      const mark = featureMarks[tile.terrain as Exclude<TerrainKind, "sand">];
+      char = mark.chars[variation % mark.chars.length]!;
+      color = mark.colors[variation % mark.colors.length]!;
+      size = mark.size + (variation === 0 ? 0 : 1.2);
+      alpha = mark.alpha;
+      height = Math.max(0, Math.min(1, tile.elevation / 4));
+    }
+
     const glyph = addGlyph(layers.terrain, {
-      char: isSand ? sandChars[variation % sandChars.length]! : mark!.chars[variation % mark!.chars.length]!,
-      x: point.x + (((seed >>> 4) % 5) - 2) * 1.25,
-      y: point.y + (((seed >>> 8) % 5) - 2) * 0.9,
-      size: isSand ? 6.4 + (variation % 4) * 0.6 : mark!.size + (variation % 3) * 0.9,
-      color: isSand ? sandColors[variation % sandColors.length]! : mark!.colors[variation % mark!.colors.length]!,
-      alpha: isSand ? 0.48 + (variation % 4) * 0.045 : mark!.alpha,
-      material: "terrain",
-      height: Math.max(0, Math.min(1, tile.elevation / 4)),
+      char, x: point.x, y: point.y, size, color, alpha,
+      material: "terrain", height,
       normal: tile.terrain === "cliff" ? [0.0, 0.82, 0.57] : tile.terrain === "hill" ? [0.18, 0.34, 0.92] : [0.0, 0.0, 1.0],
       entityId: "terrain:" + tile.terrain,
       animated: tile.terrain === "water" || tile.terrain === "oasis" || tile.terrain === "tar"
     });
     elevationMarks.push({ glyph, rise });
 
-    // Sparse secondary flecks create grass, grit and trampled-earth patches
-    // without turning every open tile into the same dotted checkerboard.
-    if (isSand && variation % 7 === 0) {
-      addGlyph(layers.terrain, {
-        char: ["⁙", "·", ";", ","][((seed >>> 12) % 4)]!,
-        x: point.x + (((seed >>> 16) % 11) - 5) * 1.8,
-        y: point.y + (((seed >>> 20) % 9) - 4) * 1.55,
-        size: 6 + ((seed >>> 24) % 5),
-        color: ["#9a956d", "#7d8c62", "#a18a69", "#657a58"][(seed >>> 9) % 4]!,
-        alpha: 0.38 + ((seed >>> 5) % 4) * 0.07,
-        material: "terrain",
-        entityId: "terrain:ground-cover"
-      });
-    }
-
-    if (tile.terrain === "cliff" && variation % 2 === 0) {
+    if (tile.terrain === "cliff" && seed % 9 === 0) {
       const lowerGlyph = addGlyph(layers.terrain, {
-        char: "▓",
-        x: point.x + 2,
-        y: point.y + 8,
-        size: 11,
-        color: "#858475",
-        alpha: 0.72,
-        material: "terrain",
-        height: Math.max(0, Math.min(1, tile.elevation / 4)) * 0.75,
-        normal: [0.0, 0.78, 0.62],
+        char: "▓", x: point.x + 2, y: point.y + 6, size: 11,
+        color: "#777d79", alpha: 0.7, material: "terrain",
+        height: height * 0.75, normal: [0.0, 0.78, 0.62],
         entityId: "terrain:cliff"
       });
       elevationMarks.push({ glyph: lowerGlyph, rise });
     }
   }
-
   return elevationMarks;
 }
 

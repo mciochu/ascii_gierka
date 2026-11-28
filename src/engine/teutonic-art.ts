@@ -1314,9 +1314,9 @@ export function drawTeutonicAsset(
   }));
   const width = Math.max(...chars.map(row => row.length));
   const height = rows.length;
-  const cell = 5.2 * scale;
-  const stepX = cell * (kind === "keep" ? 0.72 : 0.82);
-  const stepY = cell * (kind === "keep" ? 1.0 : pattern.category === "fortress" || kind === "cathedral" ? 0.92 : 0.84);
+  const cell = 7.4 * scale;
+  const stepX = cell * (kind === "keep" ? 0.78 : 0.86);
+  const stepY = cell * (kind === "keep" ? 1.08 : pattern.category === "fortress" || kind === "cathedral" ? 1.0 : 0.94);
   const faction = options.faction ?? "order";
   const heraldry = options.heraldry ?? HERALDIC.has(kind);
   const colors = familyPalette(faction);
@@ -1334,12 +1334,12 @@ export function drawTeutonicAsset(
         if (char === " ") continue;
         addGlyph(parent, {
           char,
-          x: x + (col - centerCol) * stepX + cell * 0.22,
-          y: y + (row - centerRow) * stepY + cell * 0.34,
-          size: cell * 1.04,
+          x: x + (col - centerCol) * stepX + cell * 0.13,
+          y: y + (row - centerRow) * stepY + cell * 0.20,
+          size: cell * 0.42,
           color: C.castShadow,
-          alpha: 0.72,
-          brightness: 0.62,
+          alpha: 0.38,
+          brightness: 0.45,
           weight: "bold",
           material: pattern.category === "unit" ? "unit" : "building",
           height: 0.08,
@@ -1383,9 +1383,9 @@ export function drawTeutonicAsset(
       const sideShade = col > width * 0.68 ? 0.80 : row < 2 ? 1.06 : 1;
       const sideLight = col < width * 0.32 ? 1.12 : col > width * 0.68 ? 0.78 : 1;
       const verticalLight = row < 3 ? 1.12 : row > height * 0.78 ? 0.92 : 1.02;
-      const jitterX = Math.sin(row * 2.31 + col * 1.73) * cell * 0.035;
-      const jitterY = Math.cos(row * 1.61 + col * 2.19) * cell * 0.03;
-      const sizeNoise = 0.94 + ((row * 13 + col * 7 + materialNoise) % 7) * 0.018;
+      const jitterX = Math.sin(row * 2.31 + col * 1.73) * cell * 0.012;
+      const jitterY = Math.cos(row * 1.61 + col * 2.19) * cell * 0.012;
+      const sizeNoise = 0.98 + ((row * 13 + col * 7 + materialNoise) % 7) * 0.006;
       const isMasonry = char === "#" || char === "█" || char === "▓" || char === "▒" || char === "░";
       const isHighlight = char === "+" || char === "░" || char === "g" || char === "h" ||
         char === "A" || char === "E" || char === "▱";
@@ -1404,7 +1404,7 @@ export function drawTeutonicAsset(
         char,
         x: x + (col - centerCol) * stepX + jitterX,
         y: y + (row - centerRow) * stepY + jitterY,
-        size: cell * sizeNoise * (isHighlight ? 0.94 : isRoof ? 1.10 : 1.04),
+        size: cell * sizeNoise * (isHighlight ? 0.90 : isRoof ? 0.84 : 0.80),
         color: sideShade !== 1 ? shade(factionColor, sideShade) : factionColor,
         brightness,
         alpha: isFire ? 0.96 : isWindow ? 0.98 : isRoof ? 0.97 : isMasonry ? 0.96 : 0.92,
@@ -1453,14 +1453,14 @@ export function drawTeutonicAsset(
     const shieldX = x - width * stepX * 0.28;
     const shieldY = y + height * stepY * 0.09;
     addGlyph(parent, {
-      char: "▣", x: shieldX, y: shieldY, size: 8.3 * scale,
+      char: "▣", x: shieldX, y: shieldY, size: 11.5 * scale,
       color: faction === "enemy" ? ENEMY.trim : faction === "polish" ? POLISH.trim : C.white,
       weight: "bold", material: "unit", height: 0.38, alpha: 0.98,
 
     });
     if (faction === "order") {
       addGlyph(parent, {
-        char: "✠", x: shieldX, y: shieldY, size: 5.2 * scale,
+        char: "✠", x: shieldX, y: shieldY, size: 7.2 * scale,
         color: C.black, weight: "bold", material: "unit", height: 0.4,
 
       });
@@ -1499,8 +1499,8 @@ export function drawTeutonicAsset(
       parent,
       options.label.toLocaleUpperCase("pl-PL"),
       x,
-      y + height * stepY * 0.5 + 9 * scale,
-      6.2 * scale,
+      y + height * stepY * 0.5 + 12 * scale,
+      8.5 * scale,
       C.gold,
       0.78
     );
@@ -1518,19 +1518,19 @@ function drawPennant(
   faction: NonNullable<TeutonicAssetOptions["faction"]>
 ): void {
   addGlyph(parent, {
-    char: "|", x, y: y + 10 * scale, size: 22 * scale,
+    char: "|", x, y: y + 14 * scale, size: 30 * scale,
     color: C.timberLight, weight: "bold", material: "building",
 
   });
   const flagColor = faction === "enemy" ? ENEMY.trim : faction === "polish" ? POLISH.trim : C.white;
   addGlyph(parent, {
-    char: "⚑", x: x + 5.8 * scale, y, size: 17 * scale,
+    char: "⚑", x: x + 8 * scale, y, size: 24 * scale,
     color: flagColor, weight: "bold", material: "building",
 
   });
   if (faction === "order") {
     addGlyph(parent, {
-      char: "✠", x: x + 5.8 * scale, y, size: 8 * scale,
+      char: "✠", x: x + 8 * scale, y, size: 11.5 * scale,
       color: C.black, weight: "bold", material: "building",
 
     });

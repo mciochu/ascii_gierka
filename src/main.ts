@@ -310,7 +310,7 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   }
   const types: Record<string, TownBuildingType> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral", inn: "inn",
-    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp", "mercenary-post": "mercenary-camp"
+    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp"
   };
   const type = types[itemId];
   if (!type) return false;

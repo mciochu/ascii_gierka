@@ -71,7 +71,7 @@ Zakres: sekcje 6 i 7 oraz Lord/warunki zwycięstwa i porażki z sekcji 1.
 - Jednostki europejskie, arabskie i specjaliści; wymagania rekrutacji, brak regeneracji HP.
 - Machiny oblężnicze, artyleria wieżowa, trzy postawy, patrole, ostrzał punktu i friendly fire.
 - Lord jako pojedynczy władca na Siedzibie, samoobrona i natychmiastowa porażka po jego śmierci.
-**Status: częściowo wdrożony.** Działają podstawowa walka, Lordowie i warunki zwycięstwa, pięć typów fortyfikacji, wieże strzelające oraz trzy postawy. Ta iteracja dodaje pełne sześć klas koszarowych i cztery klasy najemników ze specyfikowanymi cenami, wyposażeniem i osobnym obozem. Nadal brakuje wielu mechanik ścian, fos, ognia i zdolności specjalnych wymienionych niżej.
+**Status: częściowo wdrożony.** Działają podstawowa walka, Lordowie i warunki zwycięstwa, pięć typów fortyfikacji, wieże strzelające oraz trzy postawy. Ta iteracja dodaje sześć klas koszarowych, cztery klasy najemników oraz wykopywanie wyznaczonych pól fosy i zasypywanie ich przez wrogie fale. Nadal brakuje warstwy murów, mostów, wysokości bojowej, ognia i zdolności specjalnych wymienionych niżej.
 
 ### Etap 6 — symulacja czasu rzeczywistego, cywile i AI
 Zakres: sekcja 8 oraz końcowa integracja wszystkich systemów.
@@ -382,7 +382,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Ograniczenie: koń dla rycerza nie jest jeszcze osobnym zasobem w magazynie ani wymogiem rekrutacji; szybkość rycerza jest już odrębna. Zdolności specjalne rosteru pozostają do zrobienia.
 
 **Fortyfikacje**
-- Wysokie/niskie mury, małe/duże bramy i fosa mogą być umieszczane na wolnych polach siatki.
+- Wysokie/niskie mury i małe/duże bramy blokują pola. Fosa zaczyna jako przechodni plan; wskazana piechota kopie ją do 100%, a wrogie fale zasypują gotowy wykop do piasku.
 - Zajęte pole blokuje ruch i nowe trasy; zamknięta brama blokuje, a otwarta przywraca przejście. Usunięcie/zniszczenie obiektu przywraca zapamiętany naturalny typ terenu i jego przechodniość.
 - Odcinki murów mogą przylegać do siebie. Koszty drewna/kamienia pozostają prototypowymi parametrami strojenia w module fortifications, nie wartościami potwierdzonymi przez źródłową specyfikację.
 - Wieża strażnicza ostrzeliwuje najbliższy osiągalny cel w promieniu 280 jednostek świata, zadając 12 obrażeń co 1,2 s. To automatyczna obrona bez osobnego wizualnego pocisku.
@@ -404,7 +404,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 2:** nadal częściowy. Dwanaście rozliczeń miesięcznych jest dostępnych, lecz pełny ranking wielu Lordów, dyplomacja, alerty Skryby i komplet skrótów/menu kontekstowych pozostają nieukończone.
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
-- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, pięć typów fortyfikacji i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, fos kopanych przez pracowników, zasypywania, schodów, mostów zwodzonych, przejmowania bram, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
+- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, pięć typów fortyfikacji, kopanie planów fosy przez piechotę, zasypywanie przez fale przeciwnika i podstawowy ostrzał wież. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, bonusów wysokości, smoły/pożarów/gaszenia/oleju/zarazy, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
 - **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw oraz BotLord wysyłający co 120 sekund gry coraz liczniejsze fale rozbójników na Lorda gracza. Bot nie ma jeszcze własnej ekonomii, populacji, budowy zamku, zakupów ani rekrutacji z własnych zapasów; nie ma też systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
 
 ### Testy tej iteracji

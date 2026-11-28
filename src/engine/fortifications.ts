@@ -2,17 +2,19 @@
 import { tileAt, worldPositionForCell, type WorldGrid } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 
-export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat";
+export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat-plan" | "moat";
 export interface FortificationCost { wood: number; stone: number; gold: number; }
 export const FORTIFICATION_COSTS: Record<FortificationKind, FortificationCost> = {
   "wall-high": { wood: 5, stone: 20, gold: 0 },
   "wall-low": { wood: 3, stone: 12, gold: 0 },
   "gate-small": { wood: 10, stone: 12, gold: 0 },
   "gate-large": { wood: 15, stone: 18, gold: 0 },
+  "moat-plan": { wood: 0, stone: 0, gold: 0 },
   moat: { wood: 0, stone: 0, gold: 0 }
 };
 
 export function fortificationBlocks(kind: FortificationKind, gateOpen = false): boolean {
+  if (kind === "moat-plan") return false;
   if (kind === "moat") return true;
   if (kind === "gate-small" || kind === "gate-large") return !gateOpen;
   return true;
@@ -34,9 +36,12 @@ export function applyFortificationToTile(
   if (entity.underlyingTerrain === undefined) entity.underlyingTerrain = tile.terrain;
   if (entity.underlyingWalkable === undefined) entity.underlyingWalkable = tile.walkable;
   if (entity.underlyingBuildable === undefined) entity.underlyingBuildable = tile.buildable;
-  tile.walkable = !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
+  tile.walkable = entity.fortificationKind === "moat-plan"
+    ? (entity.underlyingWalkable ?? true)
+    : !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
   tile.buildable = false;
-  if (entity.fortificationKind === "moat") tile.terrain = "moat";
+  if (entity.fortificationKind === "moat-plan") tile.terrain = "moat-plan";
+  else if (entity.fortificationKind === "moat") tile.terrain = "moat";
   return true;
 }
 

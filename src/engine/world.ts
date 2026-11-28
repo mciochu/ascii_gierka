@@ -160,8 +160,10 @@ function makeUnit(
   ).slice(0, Math.max(1, Math.min(4, count)));
   const role = unitClass ?? (variant === 1 ? "archers" : variant === 2 ? "cavalry" : variant === 3 ? "raiders" : "pikemen");
   const unitArt: Record<string, TeutonicAssetKind> = {
-    archers: "archer", crossbowmen: "crossbowman", pikemen: "spearman",
-    swordsmen: "knight", cavalry: "cavalry", raiders: "sergeant", lord: "lord"
+    archers: "archer", "arab-archers": "archer", crossbowmen: "crossbowman",
+    pikemen: "spearman", slaves: "spearman", macemen: "sergeant",
+    swordsmen: "knight", assassins: "knight", cavalry: "cavalry",
+    knights: "cavalry", "horse-archers": "cavalry", raiders: "sergeant", lord: "lord"
   };
   const faction = team === "enemy" || variant === 3 ? "enemy" : "order";
   offsets.forEach(([ox, oy]) => {
@@ -272,13 +274,21 @@ export function createCombatSquad(
   team: Faction = "player"
 ): GameEntity {
   const variants: Record<string, number> = {
-    pikemen: 0, archers: 1, cavalry: 2, raiders: 3, crossbowmen: 4, swordsmen: 5, lord: 0
+    pikemen: 0, slaves: 0, archers: 1, "arab-archers": 1, cavalry: 2, knights: 2,
+    "horse-archers": 2, raiders: 3, crossbowmen: 4, swordsmen: 5, macemen: 5,
+    assassins: 5, lord: 0
   };
   const labels: Record<string, { name: string; role: string; description: string }> = {
-    pikemen: { name: "Pikinierzy", role: "PIKINIERZY · ODDZIAŁ", description: "Piechota z pikami. Broń pochodzi ze Zbrojowni." },
+    pikemen: { name: "Włócznicy", role: "WŁÓCZNICY · ODDZIAŁ", description: "Piechota z długą bronią; może walczyć w zwarciu i kopie fosy." },
     archers: { name: "Łucznicy", role: "ŁUCZNICY · ODDZIAŁ", description: "Piechota dystansowa uzbrojona w łuki." },
+    "arab-archers": { name: "Łucznicy arabscy", role: "ŁUCZNICY ARABSCY · NAJEMNICY", description: "Łucznicy wynajmowani za złoto bez pobierania broni ze Zbrojowni." },
     crossbowmen: { name: "Kusznicy", role: "KUSZNICY · ODDZIAŁ", description: "Cięższa piechota dystansowa uzbrojona w kusze." },
-    swordsmen: { name: "Szermierze", role: "SZERMIERZE · ODDZIAŁ", description: "Piechota walcząca mieczami." },
+    macemen: { name: "Pałkarze", role: "PAŁKARZE · ODDZIAŁ", description: "Szybka piechota do walki wręcz." },
+    swordsmen: { name: "Zbrojni", role: "ZBROJNI · ODDZIAŁ", description: "Ciężka piechota walcząca mieczami i chroniona pancerzem." },
+    knights: { name: "Rycerze", role: "RYCERZE · KAWALERIA", description: "Szybki oddział konny, który nie wchodzi na korony murów." },
+    slaves: { name: "Niewolnicy", role: "NIEWOLNICY · NAJEMNICY", description: "Tani oddział najemny; ataki mogą podpalać budynki." },
+    assassins: { name: "Asasyni", role: "ASASYN · NAJEMNICY", description: "Szybka piechota najemna do walki w zwarciu." },
+    "horse-archers": { name: "Konna łucznicy", role: "KONNI ŁUCZNICY · NAJEMNICY", description: "Ruchliwi strzelcy mogący utrzymywać dystans podczas ruchu." },
     cavalry: { name: "Kawaleria", role: "KAWALERIA · ODDZIAŁ", description: "Ruchliwy oddział konny." },
     raiders: { name: "Rozbójnicy", role: "ROZBÓJNICY · ODDZIAŁ", description: "Wrogi oddział najeźdźców." },
     lord: { name: team === "enemy" ? "Wrogi Lord" : "Lord Castellum", role: "WŁADCA · WARUNEK ZWYCIĘSTWA", description: "Pojedynczy władca. Jego śmierć kończy rozgrywkę." }
@@ -380,7 +390,7 @@ export function createWatchtower(parent: Container, x: number, y: number, index:
 export const WORLD_SIZE = { width: WORLD_WIDTH, height: WORLD_HEIGHT };
 
 
-export type TownBuildingType = "hovel" | "chapel" | "church" | "cathedral" | "inn" | "good" | "bad";
+export type TownBuildingType = "hovel" | "chapel" | "church" | "cathedral" | "inn" | "good" | "bad" | "mercenary-camp";
 
 export function createTownBuilding(
   parent: Container,
@@ -398,12 +408,13 @@ export function createTownBuilding(
     cathedral: { glyph: "♜", name: "Katedra", role: "RELIGIA · +2 POPULARNOŚCI", color: "#e3d3a4", label: "KATEDRA" },
     inn: { glyph: "♨", name: "Gospoda", role: "GOSPODA · 1 KARCZMARZ", color: "#d4ab69", label: "GOSPODA" },
     good: { glyph: "✿", name: "Ogród", role: "DOBRA RZECZ · STRACH", color: "#79c77e", label: "OGRÓD" },
-    bad: { glyph: "†", name: "Szubienica", role: "ZŁA RZECZ · STRACH", color: "#d16d65", label: "SZUBIENICA" }
+    bad: { glyph: "†", name: "Szubienica", role: "ZŁA RZECZ · STRACH", color: "#d16d65", label: "SZUBIENICA" },
+    "mercenary-camp": { glyph: "⚑", name: "Obóz najemników", role: "NAJEMNICY · ZŁOTO", color: "#d49b62", label: "OBÓZ NAJEMNIKÓW" }
   };
   const visual = visuals[type];
   const townArt: Record<TownBuildingType, TeutonicAssetKind> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral",
-    inn: "inn", good: "garden", bad: "gallows"
+    inn: "inn", good: "garden", bad: "gallows", "mercenary-camp": "barracks"
   };
   drawTeutonicAsset(group, townArt[type], 0, -4, {
     scale: type === "cathedral" ? 1.0 : 0.95,
@@ -419,7 +430,8 @@ export function createTownBuilding(
     cathedral: "Kapłan błogosławi mieszkańców; katedra daje +2 popularności.",
     inn: "Karczmarz obsługuje do trzydziestu mieszkańców; bonus wymaga piwa dostarczonego ze Składu.",
     good: "Obiekt Dobrych Rzeczy podnosi współczynnik strachu, popularność i obrażenia, ale obniża wydajność pracy.",
-    bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy."
+    bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy.",
+    "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy nie zabierają chłopów ani broni ze Zbrojowni."
   };
   return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100);
 }

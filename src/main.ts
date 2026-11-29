@@ -1039,7 +1039,13 @@ function renderSelectionPanel(): void {
   selectedCountLabel.textContent = String(selection.length);
 
   if (selection.length === 0) {
-    renderBuildCategory();
+    if (hud.dataset.mobilePanel === "selected") {
+      contextTitle.textContent = "BRAK ZAZNACZENIA";
+      contextSubtitle.textContent = "DOTKNIJ OBIEKT NA MAPIE, ABY ZOBACZYĆ JEGO SZCZEGÓŁY";
+      contextContent.innerHTML = '<div class="empty-context"><span>⚑</span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub oddziału na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';
+    } else {
+      renderBuildCategory();
+    }
     return;
   }
 
@@ -2400,6 +2406,8 @@ function setMobilePanel(panel: "build" | "selected" | "manage" | "map" | null): 
     button.classList.toggle("active", active);
     button.setAttribute("aria-expanded", String(active));
   });
+  if (panel === "selected") renderSelectionPanel();
+  else if (panel === "build") renderBuildCategory();
   renderMinimap();
 }
 

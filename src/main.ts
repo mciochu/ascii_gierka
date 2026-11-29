@@ -226,6 +226,8 @@ worldRoot.addChild(buildPreviewLayer);
 effulgence.setLayers(world.layers, buildPreviewLayer);
 let buildPreviewRing: GlyphDisplay | null = null;
 let buildPreviewGlyph: GlyphDisplay | null = null;
+let buildPreviewFootprintMarks: GlyphDisplay[] = [];
+let buildPreviewFootprintKey = "";
 let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
@@ -386,6 +388,42 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   return !!footprint && !hasUnitInsideFootprint(footprint);
 }
 
+function syncBuildPreviewFootprint(
+  footprint: FootprintPlacement | null,
+  color: string
+): void {
+  const nextKey = footprint
+    ? [footprint.col, footprint.row, footprint.width, footprint.height].join(":")
+    : "";
+  if (nextKey !== buildPreviewFootprintKey) {
+    for (const marker of buildPreviewFootprintMarks) marker.destroy();
+    buildPreviewFootprintMarks = [];
+    buildPreviewFootprintKey = nextKey;
+    if (footprint) {
+      for (const cell of footprint.cells) {
+        const point = worldPositionForCell(world.grid, cell.col, cell.row);
+        if (!point) continue;
+        buildPreviewFootprintMarks.push(addGlyph(buildPreviewLayer, {
+          char: "▒", x: point.x, y: point.y, size: 23, color, alpha: 0.48,
+          weight: "bold", material: "building"
+        }));
+      }
+    }
+  }
+  for (const marker of buildPreviewFootprintMarks) {
+    marker.style.fill = color;
+    marker.alpha = 0.48;
+  }
+}
+
+function buildPreviewFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
+  if (FORTIFICATION_BUILDING_IDS.includes(itemId)) return null;
+  if (STAGE4_BUILDING_IDS.includes(itemId)) {
+    return stage4PlacementPoint(itemId, point.x, point.y)?.footprint ?? null;
+  }
+  return resolveStructureFootprint(itemId, point);
+}
+
 function updateBuildPreview(clientX: number, clientY: number): void {
   if (mode !== "build" || !selectedBuildItemId) {
     buildPreviewLayer.visible = false;
@@ -404,23 +442,36 @@ function updateBuildPreview(clientX: number, clientY: number): void {
     buildPreviewLayer.visible = false;
     return;
   }
+
   const valid = canPlaceBuildPreview(selectedBuildItemId, point);
   const item = findBuildItem(selectedBuildItemId);
   const glyph = item?.glyph ?? "◇";
   const color = valid ? "#9aa36d" : "#96372f";
+  const footprint = buildPreviewFootprint(selectedBuildItemId, point);
+  const anchor = footprint?.center ?? point;
+  syncBuildPreviewFootprint(footprint, color);
+
   if (!buildPreviewRing) {
-    buildPreviewRing = addGlyph(buildPreviewLayer, { char: "◇", x: point.x, y: point.y, size: 96, color, alpha: 0.76, weight: "bold", stroke: "#090d0d", strokeWidth: 1 });
+    buildPreviewRing = addGlyph(buildPreviewLayer, {
+      char: "◇", x: anchor.x, y: anchor.y, size: 54, color, alpha: 0.76,
+      weight: "bold", stroke: "#090d0d", strokeWidth: 1
+    });
   } else {
-    buildPreviewRing.position.set(point.x, point.y);
+    buildPreviewRing.position.set(anchor.x, anchor.y);
     buildPreviewRing.style.fill = color;
     buildPreviewRing.alpha = 0.76;
+    buildPreviewRing.style.fontSize = 54;
   }
   if (!buildPreviewGlyph) {
-    buildPreviewGlyph = addGlyph(buildPreviewLayer, { char: glyph, x: point.x, y: point.y - 2, size: 42, color, alpha: 0.98, weight: "bold", stroke: "#090d0d", strokeWidth: 1 });
+    buildPreviewGlyph = addGlyph(buildPreviewLayer, {
+      char: glyph, x: anchor.x, y: anchor.y - 2, size: 30, color,
+      alpha: 0.98, weight: "bold", stroke: "#090d0d", strokeWidth: 1
+    });
   } else {
     buildPreviewGlyph.text = glyph;
-    buildPreviewGlyph.position.set(point.x, point.y - 2);
+    buildPreviewGlyph.position.set(anchor.x, anchor.y - 2);
     buildPreviewGlyph.style.fill = color;
+    buildPreviewGlyph.style.fontSize = 30;
     buildPreviewGlyph.alpha = 0.98;
   }
   buildPreviewLayer.visible = true;

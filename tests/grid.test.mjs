@@ -200,3 +200,42 @@ test('wybór jednostek rozpoznaje krawędzie prostokątnego ekranu', () => {
   assert.equal(isWorldPointInViewport(outsideLeft, camera, { width: 640, height: 480 }), false);
   assert.equal(isWorldPointInViewport(outsideBottom, camera, { width: 640, height: 480 }), false);
 });
+
+
+test('A* wybiera objazd przez łatwiejszy teren zamiast krótszej trasy przez gęsty las', () => {
+  const grid = createWorldGrid();
+  for (let col = 48; col <= 54; col += 1) {
+    const tile = tileAt(grid, col, 40);
+    assert.ok(tile);
+    tile.terrain = 'forest';
+    tile.walkable = true;
+    tile.buildable = false;
+  }
+  const start = worldPositionForCell(grid, 47, 40);
+  const target = worldPositionForCell(grid, 55, 40);
+  assert.ok(start && target);
+  const route = findGridPath(grid, start, target);
+  assert.ok(route);
+  const crossedForest = route.some((point) => worldToCell(grid, point)?.terrain === 'forest');
+  assert.equal(crossedForest, false);
+});
+
+test('zajęty footprint budynku jest nieprzekraczalną przeszkodą dla A* do celu po drugiej stronie', () => {
+  const grid = createWorldGrid();
+  const wall = grid.tiles.filter(tile => tile.row === 35 && tile.col >= 45 && tile.col <= 55);
+  for (const tile of wall) {
+    tile.walkable = false;
+    tile.buildable = false;
+    tile.structureId = 'large-building';
+  }
+  const start = worldPositionForCell(grid, 50, 30);
+  const target = worldPositionForCell(grid, 50, 40);
+  assert.ok(start && target);
+  const route = findGridPath(grid, start, target);
+  assert.ok(route);
+  for (const point of route) {
+    const tile = worldToCell(grid, point);
+    assert.ok(tile);
+    assert.notEqual(tile.structureId, 'large-building');
+  }
+});

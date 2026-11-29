@@ -251,7 +251,72 @@ function nearestWalkable(grid: WorldGrid, origin: GridTile, radius: number): Gri
   return null;
 }
 
-/** Breadth-first grid route. Water, cliffs and moats are impassable; diagonal corner-cutting is forbidden. */
+interface PathHeapNode {
+  index: number;
+  score: number;
+  cost: number;
+  sequence: number;
+}
+
+class PathMinHeap {
+  private nodes: PathHeapNode[] = [];
+
+  get size(): number {
+    return this.nodes.length;
+  }
+
+  push(node: PathHeapNode): void {
+    this.nodes.push(node);
+    let index = this.nodes.length - 1;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (this.nodes[parent]!.score <= node.score) break;
+      this.nodes[index] = this.nodes[parent]!;
+      index = parent;
+    }
+    this.nodes[index] = node;
+  }
+
+  pop(): PathHeapNode | undefined {
+    if (this.nodes.length === 0) return undefined;
+    const first = this.nodes[0]!;
+    const last = this.nodes.pop()!;
+    if (this.nodes.length === 0) return first;
+
+    let index = 0;
+    while (true) {
+      const left = index * 2 + 1;
+      const right = left + 1;
+      if (left >= this.nodes.length) break;
+      const child = right < this.nodes.length &&
+        this.nodes[right]!.score < this.nodes[left]!.score ? right : left;
+      if (this.nodes[child]!.score >= last.score) break;
+      this.nodes[index] = this.nodes[child]!;
+      index = child;
+    }
+    this.nodes[index] = last;
+    return first;
+  }
+}
+
+function terrainMovementCost(tile: GridTile): number {
+  switch (tile.terrain) {
+    case "forest": return 1.35;
+    case "hill": return 1.18;
+    case "stone":
+    case "iron":
+    case "tar": return 1.08;
+    default: return 1;
+  }
+}
+
+function octileDistance(col: number, row: number, targetCol: number, targetRow: number): number {
+  const dx = Math.abs(targetCol - col);
+  const dy = Math.abs(targetRow - row);
+  return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+}
+
+/** A* route on the shared Stronghold grid. Buildings, walls, water and cliffs are hard blockers. */
 export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint): WorldPoint[] | null {
   const startTile = worldToCell(grid, start);
   const targetTile = worldToCell(grid, destination);
@@ -269,17 +334,32 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   const previous = new Int32Array(total);
   previous.fill(-2);
   previous[startIndex] = -1;
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-  queue[tail++] = startIndex;
+  const costs = new Float64Array(total);
+  costs.fill(Infinity);
+  costs[startIndex] = 0;
+  const closed = new Uint8Array(total);
+  const open = new PathMinHeap();
+  let sequence = 0;
+  open.push({
+    index: startIndex,
+    cost: 0,
+    score: octileDistance(startPassable.col, startPassable.row, targetPassable.col, targetPassable.row),
+    sequence: sequence++
+  });
+
   const directions = [
     [-1, 0], [1, 0], [0, -1], [0, 1],
     [-1, -1], [1, -1], [-1, 1], [1, 1]
   ];
 
-  while (head < tail && previous[targetIndex] === -2) {
-    const currentIndex = queue[head++]!;
+  while (open.size > 0) {
+    const currentEntry = open.pop();
+    if (!currentEntry) break;
+    const currentIndex = currentEntry.index;
+    if (closed[currentIndex] || currentEntry.cost > costs[currentIndex]!) continue;
+    if (currentIndex === targetIndex) break;
+    closed[currentIndex] = 1;
+
     const current = grid.tiles[currentIndex]!;
     for (const [dc, dr] of directions) {
       const col = current.col + dc!;
@@ -287,14 +367,27 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
       const next = tileAt(grid, col, row);
       if (!next?.walkable) continue;
       const nextIndex = row * grid.columns + col;
-      if (previous[nextIndex] !== -2) continue;
+      if (closed[nextIndex]) continue;
       if (dc !== 0 && dr !== 0) {
         const sideA = tileAt(grid, current.col + dc!, current.row);
         const sideB = tileAt(grid, current.col, current.row + dr!);
         if (!sideA?.walkable || !sideB?.walkable) continue;
       }
+
+      const diagonal = dc !== 0 && dr !== 0;
+      const slopeCost = Math.abs(next.elevation - current.elevation) * 0.12;
+      const nextCost = costs[currentIndex]! +
+        (diagonal ? Math.SQRT2 : 1) * terrainMovementCost(next) + slopeCost;
+      if (nextCost >= costs[nextIndex]!) continue;
+
+      costs[nextIndex] = nextCost;
       previous[nextIndex] = currentIndex;
-      queue[tail++] = nextIndex;
+      open.push({
+        index: nextIndex,
+        cost: nextCost,
+        score: nextCost + octileDistance(col, row, targetPassable.col, targetPassable.row),
+        sequence: sequence++
+      });
     }
   }
 
@@ -306,6 +399,7 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
     const position = worldPositionForCell(grid, tile.col, tile.row);
     if (position) reversed.push(position);
     cursor = previous[cursor]!;
+    if (cursor < 0) return null;
   }
   reversed.reverse();
   return reversed;

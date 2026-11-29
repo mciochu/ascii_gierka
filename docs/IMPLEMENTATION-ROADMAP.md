@@ -405,7 +405,7 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
 - **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy, drewniany most nad wykopem, ostrzał wież i podstawowy ogień z ataków niewolników z obrażeniami sojuszniczymi. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i większości zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, pełnej obsługi warstwy murów dla premii wysokości, dołów ze smołą, gaszenia, oleju, zarazy, machin oblężniczych, pocisków artyleryjskich i patroli.
-- **Etap 6:** **nadal nieukończony**. Mapa ma już wrogą siedzibę, skład i koszary, a BotLord co 120 sekund gry wysyła rosnące fale; co trzecia fala zawiera niewolników zdolnych podpalać drewniane cele. Bot nie zarządza jeszcze własną ekonomią, nie rozbudowuje dynamicznie zamku i nie wydaje surowców na rekrutację; brakuje też systemu dyplomacji i sojuszników oraz pełnych alertów.
+- **Etap 6:** **nadal nieukończony**. Mapa ma wrogą siedzibę, skład i koszary. BotLord gromadzi własne zasoby, opłaca nimi fale co 120 sekund i stawia wieże obronne; co trzecia fala zawiera niewolników. Ta gospodarka jest jeszcze pulą czasową, niezwiązaną z fizycznymi dostawami i pracownikami; nie ma też dynamicznej rozbudowy zamku, systemu dyplomacji i sojuszników ani pełnych alertów.
 
 ### Testy tej iteracji
 - Automatyczny zestaw testów: 113/113 PASS.
@@ -434,3 +434,11 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Zwykłe strzały zadają zbrojnym 25% obrażeń, a kusze zadają im 70% obrażeń.
 - Modyfikatory dotyczą wysokości terenu i klasy zbrojnych. Osobna warstwa murów i wież nadal nie istnieje, więc nie ma jeszcze jej przewagi wysokości.
 - Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.
+
+
+### Gospodarka BotLorda — uzupełnienie
+
+- Wrogi skład pokazuje złoto, drewno, kamień i populację. Bot gromadzi je w czasie, płaci złotem za rekrutowane fale i z drewna oraz kamienia stawia wieże obronne wokół bazy.
+- Stan zasobów, termin następnej budowy i liczba wież zapisują się z rozgrywką. Stare zapisy otrzymują nowy stan przeciwnika bez usuwania pozostałych budowli.
+- To uproszczony fundusz AI. Bot nadal nie ma własnych chłopów, fizycznych transportów, produkcji ani pełnej kolejki budowania zamku.
+- Weryfikacja: nie wykonano testów ani buildu dla gospodarki bota.

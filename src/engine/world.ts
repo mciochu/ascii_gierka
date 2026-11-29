@@ -450,12 +450,28 @@ export function createWorld(root: Container): WorldState {
   return { entities, layers, grid, setFlattened };
 }
 
-export function createWatchtower(parent: Container, x: number, y: number, index: number): GameEntity {
+export function createWatchtower(
+  parent: Container,
+  x: number,
+  y: number,
+  index: number,
+  team: "player" | "enemy" = "player"
+): GameEntity {
   const group = new Container();
   parent.addChild(group);
-  drawTeutonicAsset(group, "watchtower", 0, -4, { scale: 1.12, faction: "order", label: "WIEŻA" });
+  const botTower = team === "enemy";
+  drawTeutonicAsset(group, "watchtower", 0, -4, {
+    scale: 1.12,
+    faction: botTower ? "enemy" : "order",
+    label: botTower ? "WIEŻA WROGA" : "WIEŻA"
+  });
   group.position.set(x, y);
-  return entity(group, `watchtower-${index}`, "Wieża strażnicza", "building", "Posterunek obserwacyjny nad traktem. Zwiększa kontrolę nad okolicą i ostrzega przed zagrożeniem.", "OBRONA · POSTERUNEK", x, y, 100);
+  const id = botTower ? `bot-watchtower-${index}` : `watchtower-${index}`;
+  return entity(
+    group, id, botTower ? "Wieża strażnicza wroga" : "Wieża strażnicza", "building",
+    "Posterunek obserwacyjny nad traktem. Zwiększa kontrolę nad okolicą i ostrzega przed zagrożeniem.",
+    botTower ? "OBRONA · WRÓG" : "OBRONA · POSTERUNEK", x, y, 100, undefined, team
+  );
 }
 
 export const WORLD_SIZE = { width: WORLD_WIDTH, height: WORLD_HEIGHT };

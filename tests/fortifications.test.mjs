@@ -121,3 +121,55 @@ test("ściana blokuje bezpośrednią trasę przez swoje pole", () => {
     return cell?.col === middle.col && cell?.row === middle.row;
   }), false);
 });
+
+
+test("wykopana fosa może zostać przykryta mostem, a po jego usunięciu nadal blokuje ruch", () => {
+  const grid = createWorldGrid();
+  const tile = findBuildable(grid);
+  const original = {
+    id: "moat-plan-1", fortificationKind: "moat-plan", gridCol: tile.col, gridRow: tile.row,
+    gateOpen: false, underlyingTerrain: tile.terrain,
+    underlyingWalkable: tile.walkable, underlyingBuildable: tile.buildable
+  };
+  assert.equal(applyFortificationToTile(grid, original), true);
+  assert.equal(tile.fortificationId, original.id);
+  original.fortificationKind = "moat";
+  assert.equal(applyFortificationToTile(grid, original), true);
+  assert.equal(tile.terrain, "moat");
+  assert.equal(tile.walkable, false);
+
+  const bridge = {
+    id: "bridge-1", fortificationKind: "bridge", gridCol: tile.col, gridRow: tile.row,
+    gateOpen: false, underlyingTerrain: tile.terrain,
+    underlyingWalkable: tile.walkable, underlyingBuildable: tile.buildable
+  };
+  assert.equal(applyFortificationToTile(grid, bridge), true);
+  assert.equal(tile.terrain, "moat");
+  assert.equal(tile.walkable, true);
+  assert.equal(tile.fortificationId, original.id);
+
+  assert.equal(removeFortificationFromTile(grid, bridge), true);
+  assert.equal(tile.terrain, "moat");
+  assert.equal(tile.walkable, false);
+  assert.equal(tile.fortificationId, original.id);
+
+  assert.equal(removeFortificationFromTile(grid, original), true);
+  assert.equal(tile.walkable, true);
+  assert.equal(tile.fortificationId, null);
+  assert.equal(tile.terrain, original.underlyingTerrain);
+});
+
+test("ukończony plan fosy zachowuje identyfikator pola podczas zmiany planu w fosę", () => {
+  const grid = createWorldGrid();
+  const tile = findBuildable(grid);
+  const plan = {
+    id: "moat-plan-finish", fortificationKind: "moat-plan", gridCol: tile.col, gridRow: tile.row,
+    gateOpen: false, underlyingTerrain: tile.terrain,
+    underlyingWalkable: tile.walkable, underlyingBuildable: tile.buildable
+  };
+  assert.equal(applyFortificationToTile(grid, plan), true);
+  plan.fortificationKind = "moat";
+  assert.equal(applyFortificationToTile(grid, plan), true);
+  assert.equal(tile.fortificationId, plan.id);
+  assert.equal(tile.walkable, false);
+});

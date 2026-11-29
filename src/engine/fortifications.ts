@@ -37,15 +37,18 @@ export function applyFortificationToTile(
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
   if (!tile || tile.structureId) return false;
-  if (tile.fortificationId && entity.fortificationKind !== "bridge") return false;
+  const isBridge = entity.fortificationKind === "bridge";
+  if (tile.fortificationId && tile.fortificationId !== entity.id && !isBridge) return false;
   if (entity.underlyingTerrain === undefined) entity.underlyingTerrain = tile.terrain;
   if (entity.underlyingWalkable === undefined) entity.underlyingWalkable = tile.walkable;
   if (entity.underlyingBuildable === undefined) entity.underlyingBuildable = tile.buildable;
-  tile.walkable = entity.fortificationKind === "moat-plan"
-    ? (entity.underlyingWalkable ?? true)
-    : !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
+  tile.walkable = isBridge
+    ? true
+    : entity.fortificationKind === "moat-plan"
+      ? (entity.underlyingWalkable ?? true)
+      : !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
   tile.buildable = false;
-  tile.fortificationId = entity.id ?? tile.fortificationId ?? "fortification";
+  if (!isBridge) tile.fortificationId = entity.id ?? tile.fortificationId ?? "fortification";
   if (entity.fortificationKind === "moat-plan") tile.terrain = "moat-plan";
   else if (entity.fortificationKind === "moat") tile.terrain = "moat";
   return true;
@@ -70,10 +73,11 @@ export function removeFortificationFromTile(grid: WorldGrid, entity: GameEntity)
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
   if (!tile) return false;
-  if (tile.fortificationId && entity.id && tile.fortificationId !== entity.id) return false;
+  const isBridge = entity.fortificationKind === "bridge";
+  if (!isBridge && tile.fortificationId && entity.id && tile.fortificationId !== entity.id) return false;
   if (entity.underlyingTerrain !== undefined) tile.terrain = entity.underlyingTerrain;
   if (entity.underlyingWalkable !== undefined) tile.walkable = entity.underlyingWalkable;
-  tile.fortificationId = null;
+  if (!isBridge) tile.fortificationId = null;
   if (entity.underlyingBuildable !== undefined) tile.buildable = entity.underlyingBuildable;
   return true;
 }

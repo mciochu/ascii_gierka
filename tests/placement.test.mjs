@@ -6,14 +6,26 @@ import {
   releaseBuildingFootprint, rebuildBuildingFootprints
 } from "../src/engine/placement.ts";
 
-test("mapa Stronghold ma kwadratowe pola i zachowuje wymiary świata 2600 × 1800", () => {
+test("mapa Stronghold ma jedną kwadratową siatkę 200 × 200 z 40 000 pól", () => {
   const grid = createWorldGrid();
-  assert.equal(grid.columns, 104);
-  assert.equal(grid.rows, 72);
+  assert.equal(grid.columns, 200);
+  assert.equal(grid.rows, 200);
+  assert.equal(grid.tiles.length, 40000);
   assert.equal(grid.tileWidth, 25);
   assert.equal(grid.tileHeight, 25);
-  assert.equal(grid.columns * grid.tileWidth, 2600);
-  assert.equal(grid.rows * grid.tileHeight, 1800);
+  assert.equal(grid.columns * grid.tileWidth, 5000);
+  assert.equal(grid.rows * grid.tileHeight, 5000);
+});
+
+test("silnik siatki obsługuje przyszłe kwadratowe mapy 400 × 400 i 800 × 800", () => {
+  const medium = createWorldGrid(400);
+  assert.equal(medium.tiles.length, 160000);
+  assert.equal(medium.columns, 400);
+  assert.equal(medium.rows, 400);
+  const large = createWorldGrid(800);
+  assert.equal(large.tiles.length, 640000);
+  assert.equal(large.columns, 800);
+  assert.equal(large.rows, 800);
 });
 
 test("footprint blokuje wszystkie komórki budynku i ścieżkę jednostek", () => {

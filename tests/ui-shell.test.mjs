@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const world = readFileSync(new URL("../src/engine/world.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const grid = readFileSync(new URL("../src/engine/grid.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("HUD ma wszystkie cztery bloki, księgę, narzędzia i minimapę", () => {
   for (const id of [
@@ -58,6 +60,8 @@ test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => 
   assert.match(main, /localStorage\.setItem\("dominium\.save\.v1"/);
   assert.match(main, /localStorage\.getItem\("dominium\.save\.v1"/);
   assert.match(main, /parsed\.version !== 1/);
+  assert.match(main, /parsed\.version !== 3/);
+  assert.match(main, /const legacyGrid = parsed\.version < 3/);
   assert.match(main, /function saveGame/);
   assert.match(main, /function loadGame/);
 });
@@ -154,6 +158,26 @@ test("dwuklik wybiera oddziały tego samego typu tylko wewnątrz viewportu", () 
   assert.doesNotMatch(main, /candidate\.x >= bounds\.left && candidate\.x <= bounds\.right/);
 });
 
+
+
+test("świat używa jednej kwadratowej siatki 200×200 i wspiera rozmiary 400/800", () => {
+  assert.match(grid, /DEFAULT_MAP_SIDE = 200/);
+  assert.match(grid, /MAP_SIDE_OPTIONS = \[200, 400, 800\]/);
+  assert.match(grid, /createWorldGrid\(side = DEFAULT_MAP_SIDE\)/);
+  assert.match(grid, /TILE_WIDTH = 25/);
+  assert.match(grid, /TILE_HEIGHT = 25/);
+  assert.match(world, /WORLD_WIDTH = DEFAULT_MAP_SIDE \* TILE_WIDTH/);
+  assert.match(world, /WORLD_HEIGHT = DEFAULT_MAP_SIDE \* TILE_HEIGHT/);
+});
+
+test("budynki mają delikatny obrys footprintu, a podgląd budowy nie wypełnia każdej komórki", () => {
+  assert.match(world, /function drawFootprintOutline\(/);
+  assert.match(world, /alpha: 0\.24/);
+  assert.match(world, /add\(\"┌\"/);
+  assert.match(main, /drawFootprintOutline\(buildPreviewLayer, world\.grid, footprint/);
+  assert.doesNotMatch(main, /char: \"▒\", x: point\.x, y: point\.y, size: 23/);
+  assert.match(main, /addBuildingFootprintOutline\(entity, world\.grid, placement\)/);
+});
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
   assert.match(main, /function canPlaceBuildPreview\(/);

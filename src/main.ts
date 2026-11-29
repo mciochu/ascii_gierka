@@ -83,6 +83,15 @@ import {
   worldToCell,
   worldToViewport
 } from "./engine/grid";
+import {
+  buildingAllowedTerrainForId,
+  buildingFootprintForId,
+  rebuildBuildingFootprints,
+  releaseBuildingFootprint,
+  resolveFootprintPlacement,
+  reserveBuildingFootprint,
+  type FootprintPlacement
+} from "./engine/placement";
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
 const MIN_CAMERA_ZOOM = 0.15;
@@ -108,7 +117,7 @@ type PlacedStructureCost = {
 };
 
 interface GameSave {
-  version: 1;
+  version: 2;
   savedAt: string;
   simulation: ReturnType<typeof createSimulation>;
   entities: SavedEntity[];
@@ -308,8 +317,7 @@ function isFortificationSiteOccupied(
 ): boolean {
   return entities.some((entity) => {
     if (!entity.fortificationKind) {
-      return Math.hypot(entity.x - point.x, entity.y - point.y) <
-        (entity.kind === "building" ? 48 : 38);
+      return entity.kind === "unit" && Math.hypot(entity.x - point.x, entity.y - point.y) < 38;
     }
     if (entity.gridCol !== tile.col || entity.gridRow !== tile.row) return false;
     return !(kind === "bridge" && entity.fortificationKind === "moat");
@@ -318,6 +326,27 @@ function isFortificationSiteOccupied(
 
 function selectedUnits(): GameEntity[] {
   return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player");
+}
+
+function resolveStructureFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
+  const tile = worldToCell(world.grid, point);
+  if (!tile) return null;
+  return resolveFootprintPlacement(
+    world.grid, tile.col, tile.row, buildingFootprintForId(itemId), buildingAllowedTerrainForId(itemId)
+  );
+}
+
+function hasUnitInsideFootprint(placement: FootprintPlacement): boolean {
+  const occupied = new Set(placement.cells.map((cell) => cell.row * world.grid.columns + cell.col));
+  return entities.some((entity) => {
+    if (entity.kind !== "unit" || entity.health <= 0) return false;
+    const tile = worldToCell(world.grid, entity);
+    return !!tile && occupied.has(tile.row * world.grid.columns + tile.col);
+  });
+}
+
+function registerBuildingFootprint(entity: GameEntity, placement: FootprintPlacement): boolean {
+  return reserveBuildingFootprint(world.grid, entity, placement);
 }
 
 function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
@@ -342,7 +371,8 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   if (!isBuildableAtWorld(world.grid, point)) return false;
   if (itemId === "watchtower") {
     if (simulation.wood < 70 || simulation.stone < 30) return false;
-    return !entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 112 : 48));
+    const footprint = resolveStructureFootprint(itemId, point);
+    return !!footprint && !hasUnitInsideFootprint(footprint);
   }
   const types: Record<string, TownBuildingType> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral", inn: "inn",
@@ -352,8 +382,8 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   if (!type) return false;
   const cost = TOWN_BUILD_COSTS[type];
   if (simulation.wood < cost.wood || simulation.gold < cost.gold) return false;
-  const clearance = type === "good" || type === "bad" ? 54 : 86;
-  return !entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? clearance : 48));
+  const footprint = resolveStructureFootprint(itemId, point);
+  return !!footprint && !hasUnitInsideFootprint(footprint);
 }
 
 function updateBuildPreview(clientX: number, clientY: number): void {
@@ -897,10 +927,10 @@ function buildBotWatchtower(action: BotLordBuildAction): boolean {
     const tile = worldToCell(world.grid, site);
     const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
     if (!tile?.walkable || !tile.buildable || !point) continue;
-    const occupied = entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) <
-      (entity.kind === "building" ? 112 : 48));
-    if (occupied) continue;
-    const tower = createWatchtower(world.layers.structures, point.x, point.y, action.index, "enemy");
+    const footprint = resolveStructureFootprint("bot-watchtower", point);
+    if (!footprint || hasUnitInsideFootprint(footprint)) continue;
+    const tower = createWatchtower(world.layers.structures, footprint.center.x, footprint.center.y, action.index, "enemy");
+    if (!registerBuildingFootprint(tower, footprint)) { tower.group.destroy({ children: true }); continue; }
     entities.push(tower);
     renderMinimap();
     setStatus("BotLord umacnia zamek. Wzniesiono wieżę obronną przeciwnika.");
@@ -1611,29 +1641,40 @@ function findProductionSource(type: ProductionType, point: { x: number; y: numbe
   return worldPositionForCell(world.grid, tile.col, tile.row);
 }
 
-function stage4PlacementPoint(itemId: string, x: number, y: number): { point: { x: number; y: number }; source?: { x: number; y: number } } | null {
+function stage4PlacementPoint(itemId: string, x: number, y: number): { point: { x: number; y: number }; source?: { x: number; y: number }; footprint: FootprintPlacement } | null {
   if (x < 40 || y < 40 || x > WORLD_SIZE.width - 40 || y > WORLD_SIZE.height - 40) return null;
   const tile = worldToCell(world.grid, { x, y });
-  const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  if (!tile || !point || !tile.walkable) return null;
+  const probe = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
+  if (!tile || !probe || !tile.walkable) return null;
+
   const storageType = STAGE4_STORAGE_TYPES[itemId];
+  let source: { x: number; y: number } | undefined;
+  let allowedTerrain = buildingAllowedTerrainForId(itemId);
   if (storageType || itemId === "market" || itemId === "ox-tether") {
     if (!tile.buildable) return null;
   } else {
     const productionType = itemId as ProductionType;
     if (!(productionType in PRODUCTION_RECIPES)) return null;
-    const source = findProductionSource(productionType, point);
-    if (!source) return null;
+    const foundSource = findProductionSource(productionType, probe);
+    if (!foundSource) return null;
+    source = foundSource;
     const sourceKind = PRODUCTION_RECIPES[productionType].source;
-    if (["stone", "iron", "tar"].includes(sourceKind) && tile.terrain !== sourceKind) return null;
-    if (sourceKind === "oasis" && tile.terrain !== "oasis") return null;
-    if (!["stone", "iron", "tar"].includes(sourceKind) && !tile.buildable) return null;
-    if (entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 90 : 48))) return null;
-    return { point, source };
+    if (["stone", "iron", "tar", "oasis"].includes(sourceKind) && tile.terrain !== sourceKind) return null;
+    if (!["stone", "iron", "tar", "oasis"].includes(sourceKind) && !tile.buildable) return null;
+    if (sourceKind === "stone" || sourceKind === "iron" || sourceKind === "tar" || sourceKind === "oasis") {
+      allowedTerrain = sourceKind;
+    }
   }
-  if (itemId === "ox-tether" && !simulation.worksites.some((site) => site.productionType === "quarry" && Math.hypot(site.x - point.x, site.y - point.y) <= 150)) return null;
-  if (entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 100 : 48))) return null;
-  return { point };
+
+  if (itemId === "ox-tether" && !simulation.worksites.some((site) =>
+    site.productionType === "quarry" && Math.hypot(site.x - probe.x, site.y - probe.y) <= 150
+  )) return null;
+
+  const footprint = resolveFootprintPlacement(
+    world.grid, tile.col, tile.row, buildingFootprintForId(itemId), allowedTerrain
+  );
+  if (!footprint || hasUnitInsideFootprint(footprint)) return null;
+  return { point: footprint.center, source, footprint };
 }
 
 function placeStage4Building(itemId: string, x: number, y: number): void {
@@ -1691,6 +1732,18 @@ function placeStage4Building(itemId: string, x: number, y: number): void {
       });
       record.worksiteId = building.id;
     }
+  }
+  if (!registerBuildingFootprint(building, placement.footprint)) {
+    const index = entities.indexOf(building);
+    if (index >= 0) entities.splice(index, 1);
+    building.group.destroy({ children: true });
+    if (cost.wood) depositStoredResource(simulation, "stockpile", "wood", cost.wood);
+    if (cost.stone) depositStoredResource(simulation, "stockpile", "stone", cost.stone);
+    simulation.gold += cost.gold;
+    if (storageType) removeStorage(simulation.logistics, building.id);
+    setResources();
+    setStatus("Nie udało się zarezerwować pól pod budynek; zwrócono surowce.");
+    return;
   }
   placedStructures.set(building.id, record);
   undoStack.push(building.id);
@@ -1783,12 +1836,9 @@ function placeWatchtower(x: number, y: number): void {
   }
   const buildTile = worldToCell(world.grid, { x, y });
   const buildPoint = buildTile ? worldPositionForCell(world.grid, buildTile.col, buildTile.row) : null;
-  if (!buildPoint || !isBuildableAtWorld(world.grid, buildPoint)) {
-    setStatus("Teren jest niedostępny pod budowę. Woda, las, klify i złoża mają własne zasady zabudowy.");
-    return;
-  }
-  if (entities.some((entity) => Math.hypot(entity.x - buildPoint.x, entity.y - buildPoint.y) < (entity.kind === "building" ? 112 : 48))) {
-    setStatus("To miejsce jest zajęte. Wybierz wolny teren.");
+  const footprint = buildPoint ? resolveStructureFootprint("watchtower", buildPoint) : null;
+  if (!buildPoint || !footprint || hasUnitInsideFootprint(footprint)) {
+    setStatus("Teren lub obszar pod wieżę jest zajęty. Wybierz wolny fragment siatki.");
     return;
   }
 
@@ -1799,7 +1849,15 @@ function placeWatchtower(x: number, y: number): void {
   spendStoredResource(simulation, "wood", 70);
   spendStoredResource(simulation, "stone", 30);
   towerCounter += 1;
-  const tower = createWatchtower(world.layers.structures, buildPoint.x, buildPoint.y, towerCounter);
+  const tower = createWatchtower(world.layers.structures, footprint.center.x, footprint.center.y, towerCounter);
+  if (!registerBuildingFootprint(tower, footprint)) {
+    tower.group.destroy({ children: true });
+    depositStoredResource(simulation, "stockpile", "wood", 70);
+    depositStoredResource(simulation, "stockpile", "stone", 30);
+    setResources();
+    setStatus("Nie udało się zarezerwować pól pod wieżę; zwrócono surowce.");
+    return;
+  }
   entities.push(tower);
   placedStructures.set(tower.id, { wood: 70, stone: 30, gold: 0 });
   undoStack.push(tower.id);
@@ -1827,21 +1885,24 @@ function placeTownBuilding(itemId: string, x: number, y: number): void {
     return;
   }
   const tile = worldToCell(world.grid, { x, y });
-  const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  if (!point || !isBuildableAtWorld(world.grid, point)) {
-    setStatus("Teren jest niedostępny pod budowę. Wybierz wolny piasek lub inne dozwolone pole.");
+  const probe = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
+  const footprint = probe ? resolveStructureFootprint(itemId, probe) : null;
+  if (!probe || !footprint || hasUnitInsideFootprint(footprint)) {
+    setStatus("Teren lub obszar pod budynek jest zajęty. Wybierz wolny fragment siatki.");
     return;
   }
-  const clearance = type === "good" || type === "bad" ? 54 : 86;
-  if (entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? clearance : 48))) {
-    setStatus("To miejsce jest zajęte. Wybierz wolne pole.");
-    return;
-  }
+  const point = footprint.center;
 
   townBuildingCounter += 1;
   const building = createTownBuilding(world.layers.structures, type, townBuildingCounter, point.x, point.y);
+  if (!registerBuildingFootprint(building, footprint)) {
+    building.group.destroy({ children: true });
+    setStatus("Nie udało się zarezerwować pól pod budynek.");
+    return;
+  }
   entities.push(building);
   if (cost.wood && !spendStoredResource(simulation, "wood", cost.wood)) {
+    releaseBuildingFootprint(world.grid, building);
     building.group.destroy({ children: true });
     entities.splice(entities.indexOf(building), 1);
     setStatus("Drewno musi znajdować się fizycznie w Składzie.");
@@ -1935,6 +1996,7 @@ function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean
   }
   for (const refund of refundTargets) depositStoredResource(simulation, refund.storageId, refund.resource, refund.amount);
   if (entity.fortificationKind) removeFortificationFromTile(world.grid, entity);
+  else releaseBuildingFootprint(world.grid, entity);
   entities.splice(index, 1);
   selectedIds.delete(entity.id);
   entity.group.destroy({ children: true });
@@ -2763,7 +2825,7 @@ function saveGame(): void {
       return saved;
     });
     const snapshot: GameSave = {
-      version: 1,
+      version: 2,
       savedAt: new Date().toISOString(),
       simulation: { ...simulation },
       entities: savedEntities,
@@ -2808,7 +2870,7 @@ function loadGame(): void {
     return;
   }
 
-  if (!isRecord(parsed) || parsed.version !== 1 || !isRecord(parsed.simulation) ||
+  if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2) || !isRecord(parsed.simulation) ||
       !Array.isArray(parsed.entities) || !isCameraState(parsed.camera) ||
       typeof parsed.flattenLatched !== "boolean" || typeof parsed.hudVisible !== "boolean") {
     closeDialog(); setStatus("Nieprawidłowy lub nieobsługiwany format zapisu.");
@@ -3011,8 +3073,10 @@ function loadGame(): void {
     }
     const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge)-(\d+)$/);
     if (!entity && fortificationMatch) {
-      const col = typeof record.gridCol === "number" ? Math.trunc(record.gridCol) : worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.col;
-      const row = typeof record.gridRow === "number" ? Math.trunc(record.gridRow) : worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.row;
+      const legacyGrid = parsed.version === 1;
+      const savedCell = legacyGrid ? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) }) : null;
+      const col = !legacyGrid && typeof record.gridCol === "number" ? Math.trunc(record.gridCol) : savedCell?.col ?? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.col;
+      const row = !legacyGrid && typeof record.gridRow === "number" ? Math.trunc(record.gridRow) : savedCell?.row ?? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.row;
       if (col !== undefined && row !== undefined) {
         const restoredFortificationKind: FortificationKind =
           fortificationMatch[1] === "moat-plan" && record.fortificationKind === "moat"
@@ -3064,6 +3128,10 @@ function loadGame(): void {
     if (!entity) continue;
     entity.x = Number(record.x);
     entity.y = Number(record.y);
+    if (typeof record.footprintCol === "number" && Number.isInteger(record.footprintCol)) entity.footprintCol = record.footprintCol;
+    if (typeof record.footprintRow === "number" && Number.isInteger(record.footprintRow)) entity.footprintRow = record.footprintRow;
+    if (typeof record.footprintWidth === "number" && Number.isInteger(record.footprintWidth)) entity.footprintWidth = record.footprintWidth;
+    if (typeof record.footprintHeight === "number" && Number.isInteger(record.footprintHeight)) entity.footprintHeight = record.footprintHeight;
     if (typeof record.maxHealth === "number" && Number.isFinite(record.maxHealth)) entity.maxHealth = Math.max(1, record.maxHealth);
     if (typeof record.workProgress === "number" && Number.isFinite(record.workProgress)) entity.workProgress = Math.max(0, Math.min(100, record.workProgress));
     if (typeof record.moatWorkTargetId === "string") entity.moatWorkTargetId = record.moatWorkTargetId;
@@ -3104,6 +3172,7 @@ function loadGame(): void {
     entity.group.destroy({ children: true });
   }
   entities.splice(0, entities.length, ...restoredEntities);
+  rebuildBuildingFootprints(freshWorld.grid, entities);
   fireSystem = createFireSystemState();
   restoreFireSystem(fireSystem, freshWorld.grid, parsed.fires);
   syncFireVisuals();
@@ -3769,6 +3838,7 @@ function updateCombat(deltaSeconds: number): void {
 
   for (const entity of new Set(defeated)) {
     if (entity.fortificationKind) removeFortificationFromTile(world.grid, entity);
+    else releaseBuildingFootprint(world.grid, entity);
     const index = entities.findIndex((candidate) => candidate.id === entity.id);
     if (index >= 0) entities.splice(index, 1);
     selectedIds.delete(entity.id);

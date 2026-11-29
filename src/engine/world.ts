@@ -3,7 +3,8 @@ import { addGlyph, addWord, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
-import { createWorldGrid, worldPositionForCell, type WorldGrid, type TerrainKind } from "./grid";
+import { createWorldGrid, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
+import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint } from "./placement";
 
 export type EntityKind = "building" | "unit";
 export type Faction = "player" | "enemy" | "neutral";
@@ -37,6 +38,10 @@ export interface GameEntity {
   fortificationKind?: FortificationKind;
   gridCol?: number;
   gridRow?: number;
+  footprintCol?: number;
+  footprintRow?: number;
+  footprintWidth?: number;
+  footprintHeight?: number;
   gateOpen?: boolean;
   gateAutoClose?: boolean;
   workProgress?: number;
@@ -448,6 +453,15 @@ export function createWorld(root: Container): WorldState {
   enemyLord.stance = "stand-ground";
   enemyLord.holdPosition = true;
   entities.push(enemyLord);
+
+  // Starting structures use the same cell reservations as player-built structures.
+  for (const structure of entities) {
+    if (structure.kind !== "building" || structure.fortificationKind) continue;
+    const anchor = worldToCell(grid, structure);
+    if (!anchor) continue;
+    const footprint = resolveFootprintPlacement(grid, anchor.col, anchor.row, buildingFootprintForId(structure.id));
+    if (footprint) reserveBuildingFootprint(grid, structure, footprint);
+  }
 
   return { entities, layers, grid, setFlattened };
 }

@@ -18,6 +18,13 @@ export interface GridTile {
   elevation: number;
   walkable: boolean;
   buildable: boolean;
+  /** Building reservation covering this cell, if any. */
+  structureId?: string | null;
+  /** Fortification occupying this cell, if any. */
+  fortificationId?: string | null;
+  /** Natural terrain values restored when a building footprint is removed. */
+  naturalWalkable?: boolean;
+  naturalBuildable?: boolean;
 }
 
 export interface WorldGrid {
@@ -40,10 +47,10 @@ export interface MapCameraTransform {
   zoom: number;
 }
 
-const COLUMNS = 100;
-const ROWS = 100;
-const TILE_WIDTH = 26;
-const TILE_HEIGHT = 18;
+const COLUMNS = 104;
+const ROWS = 72;
+const TILE_WIDTH = 25;
+const TILE_HEIGHT = 25;
 const HEIGHT_STEP = 3;
 export const GRID_PIVOT = {
   x: (COLUMNS * TILE_WIDTH) / 2,
@@ -152,7 +159,13 @@ export function createWorldGrid(): WorldGrid {
         y: (row + 0.5) * TILE_HEIGHT
       };
       const terrain = terrainAt(base, col, row);
-      tiles.push({ col, row, ...terrain });
+      tiles.push({
+        col, row, ...terrain,
+        naturalWalkable: terrain.walkable,
+        naturalBuildable: terrain.buildable,
+        structureId: null,
+        fortificationId: null
+      });
     }
   }
   return {

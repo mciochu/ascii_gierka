@@ -16,10 +16,10 @@ import {
 
 test('siatka z góry ma stały rozmiar i mapuje komórki na świat', () => {
   const grid = createWorldGrid();
-  assert.equal(grid.columns, 100);
-  assert.equal(grid.rows, 100);
-  assert.equal(grid.tiles.length, 10000);
-  for (const [col, row] of [[0, 41], [40, 0], [58, 99], [98, 58], [37, 45]]) {
+  assert.equal(grid.columns, 104);
+  assert.equal(grid.rows, 72);
+  assert.equal(grid.tiles.length, 7488);
+  for (const [col, row] of [[0, 41], [40, 0], [58, 71], [102, 58], [37, 45]]) {
     const world = worldPositionForCell(grid, col, row);
     assert.ok(world);
     const cell = worldToCell(grid, world);
@@ -28,7 +28,7 @@ test('siatka z góry ma stały rozmiar i mapuje komórki na świat', () => {
   }
 });
 
-test('wszystkie 10 000 pól mieszczą się w mapie i mają dokładne mapowanie w obie strony', () => {
+test('wszystkie 7488 pól mieszczą się w mapie i mają dokładne mapowanie w obie strony', () => {
   const grid = createWorldGrid();
   for (const tile of grid.tiles) {
     const point = worldPositionForCell(grid, tile.col, tile.row);

@@ -24,8 +24,9 @@ export function fortificationBlocks(kind: FortificationKind, gateOpen = false): 
 
 export function canPlaceFortification(grid: WorldGrid, col: number, row: number, kind?: FortificationKind): boolean {
   const tile = tileAt(grid, col, row);
-  if (kind === "bridge") return !!tile && tile.terrain === "moat" && !tile.walkable;
-  return !!tile && tile.walkable && tile.buildable && tile.terrain !== "water" && tile.terrain !== "cliff" && tile.terrain !== "moat";
+  if (kind === "bridge") return !!tile && tile.terrain === "moat" && !tile.walkable && !tile.structureId;
+  return !!tile && tile.walkable && tile.buildable && !tile.structureId && !tile.fortificationId &&
+    tile.terrain !== "water" && tile.terrain !== "cliff" && tile.terrain !== "moat";
 }
 
 /** Apply a wall/gate/moat while remembering the natural terrain for demolition and loading. */
@@ -35,7 +36,8 @@ export function applyFortificationToTile(
 ): boolean {
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
-  if (!tile) return false;
+  if (!tile || tile.structureId) return false;
+  if (tile.fortificationId && entity.fortificationKind !== "bridge") return false;
   if (entity.underlyingTerrain === undefined) entity.underlyingTerrain = tile.terrain;
   if (entity.underlyingWalkable === undefined) entity.underlyingWalkable = tile.walkable;
   if (entity.underlyingBuildable === undefined) entity.underlyingBuildable = tile.buildable;
@@ -43,6 +45,7 @@ export function applyFortificationToTile(
     ? (entity.underlyingWalkable ?? true)
     : !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
   tile.buildable = false;
+  tile.fortificationId = (entity as { id?: string }).id ?? tile.fortificationId ?? "fortification";
   if (entity.fortificationKind === "moat-plan") tile.terrain = "moat-plan";
   else if (entity.fortificationKind === "moat") tile.terrain = "moat";
   return true;
@@ -67,8 +70,10 @@ export function removeFortificationFromTile(grid: WorldGrid, entity: GameEntity)
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
   if (!tile) return false;
+  if (tile.fortificationId && (entity as { id?: string }).id && tile.fortificationId !== (entity as { id?: string }).id) return false;
   if (entity.underlyingTerrain !== undefined) tile.terrain = entity.underlyingTerrain;
   if (entity.underlyingWalkable !== undefined) tile.walkable = entity.underlyingWalkable;
+  tile.fortificationId = null;
   if (entity.underlyingBuildable !== undefined) tile.buildable = entity.underlyingBuildable;
   return true;
 }

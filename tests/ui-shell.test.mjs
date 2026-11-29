@@ -192,6 +192,9 @@ test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy"
   assert.match(html, /class="bottom-hud mobile-sheet-closed" data-mobile-panel="build"/);
   assert.match(html, /class="mobile-sheet-header"[\s\S]*id="mobile-sheet-close"/);
   assert.match(main, /function setMobilePanel\(/);
+  assert.match(main, /if \(panel === "selected"\) renderSelectionPanel\(\)/);
+  assert.match(main, /BRAK ZAZNACZENIA/);
+  assert.match(main, /Nic nie zaznaczono/);
   assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed", String\(mobilePanMode\)\)/);
   assert.match(main, /event\.pointerType === "touch" && mobilePanMode/);
   assert.match(css, /@media \(max-width: 760px\)/);

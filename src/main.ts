@@ -1237,24 +1237,39 @@ function expandSelectedStorage(storageId: string): void {
     .map(([id]) => entities.find((entity) => entity.id === id))
     .filter((entity): entity is GameEntity => !!entity);
   const anchors = [storageEntity, ...attachedModules];
-  const candidatePoints: { x: number; y: number; distance: number }[] = [];
+  const candidatePoints: { footprint: FootprintPlacement; distance: number }[] = [];
+  const moduleSize = buildingFootprintForId(storage.type + "-module");
   for (const anchorEntity of anchors) {
-    const anchorTile = worldToCell(world.grid, anchorEntity);
-    if (!anchorTile) continue;
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-      const col = anchorTile.col + dc;
-      const row = anchorTile.row + dr;
-      if (col < 0 || row < 0 || col >= world.grid.columns || row >= world.grid.rows) continue;
-      const tile = world.grid.tiles[row * world.grid.columns + col];
-      if (!tile || !tile.walkable || !tile.buildable) continue;
-      const point = worldPositionForCell(world.grid, tile.col, tile.row);
-      if (!point) continue;
-      if (entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < 8)) continue;
-      candidatePoints.push({ ...point, distance: Math.hypot(point.x - anchorEntity.x, point.y - anchorEntity.y) });
+    const anchorCol = anchorEntity.footprintCol ?? worldToCell(world.grid, anchorEntity)?.col;
+    const anchorRow = anchorEntity.footprintRow ?? worldToCell(world.grid, anchorEntity)?.row;
+    const anchorWidth = anchorEntity.footprintWidth ?? buildingFootprintForId(anchorEntity.id).width;
+    const anchorHeight = anchorEntity.footprintHeight ?? buildingFootprintForId(anchorEntity.id).height;
+    if (anchorCol === undefined || anchorRow === undefined) continue;
+    const candidates: { col: number; row: number }[] = [];
+    for (let offset = 0; offset <= anchorWidth - moduleSize.width; offset += 1) {
+      candidates.push(
+        { col: anchorCol + offset, row: anchorRow - moduleSize.height },
+        { col: anchorCol + offset, row: anchorRow + anchorHeight }
+      );
+    }
+    for (let offset = 0; offset <= anchorHeight - moduleSize.height; offset += 1) {
+      candidates.push(
+        { col: anchorCol - moduleSize.width, row: anchorRow + offset },
+        { col: anchorCol + anchorWidth, row: anchorRow + offset }
+      );
+    }
+    for (const candidate of candidates) {
+      const footprint = resolveFootprintPlacement(world.grid, candidate.col, candidate.row, moduleSize);
+      if (!footprint || hasUnitInsideFootprint(footprint)) continue;
+      candidatePoints.push({
+        footprint,
+        distance: Math.hypot(footprint.center.x - anchorEntity.x, footprint.center.y - anchorEntity.y)
+      });
     }
   }
   candidatePoints.sort((a, b) => a.distance - b.distance);
-  const point = candidatePoints[0] ? { x: candidatePoints[0].x, y: candidatePoints[0].y } : undefined;
+  const candidate = candidatePoints[0];
+  const point = candidate?.footprint.center;
   if (!point) { setStatus("Brak wolnego pola bezpośrednio obok magazynu. Oczyść teren przed rozbudową."); return; }
   if (totalResource(simulation, "wood") < STORAGE_MODULE_COST.wood || totalResource(simulation, "stone") < STORAGE_MODULE_COST.stone) {
     setStatus("Rozbudowa wymaga obu surowców w Składzie.");
@@ -1264,6 +1279,14 @@ function expandSelectedStorage(storageId: string): void {
   spendStoredResource(simulation, "stone", STORAGE_MODULE_COST.stone);
   stage4BuildingCounter += 1;
   const module = createStorageBuilding(world.layers.structures, storage.type, stage4BuildingCounter, point.x, point.y, true);
+  if (!candidate || !registerBuildingFootprint(module, candidate.footprint)) {
+    module.group.destroy({ children: true });
+    depositStoredResource(simulation, "stockpile", "wood", STORAGE_MODULE_COST.wood);
+    depositStoredResource(simulation, "stockpile", "stone", STORAGE_MODULE_COST.stone);
+    setResources();
+    setStatus("Nie udało się dołączyć modułu do wolnej krawędzi magazynu.");
+    return;
+  }
   expandStorage(storage, STORAGE_MODULE_CAPACITY);
   entities.push(module);
   placedStructures.set(module.id, { wood: STORAGE_MODULE_COST.wood, stone: STORAGE_MODULE_COST.stone, gold: 0, storageModuleId: storage.id, storageModuleSlots: STORAGE_MODULE_CAPACITY });

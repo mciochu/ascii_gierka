@@ -35,7 +35,7 @@ const LARGE: BuildingFootprint = { width: 4, height: 4 };
 const HUGE: BuildingFootprint = { width: 5, height: 5 };
 
 function buildingStem(id: string): string {
-  return id.replace(/-\\d+$/, "");
+  return id.replace(/-\d+$/, "");
 }
 
 /** Central Stronghold-style footprints, measured in 25-unit map cells. */
@@ -44,7 +44,7 @@ export function buildingFootprintForId(id: string): BuildingFootprint {
   if (stem === "keep" || stem === "enemy-keep" || stem === "cathedral") return { ...HUGE };
   if (stem === "barracks" || stem === "enemy-barracks" || stem === "church" ||
       stem === "stockpile" || stem === "granary" || stem === "armory" || stem === "enemy-stockpile") return { ...LARGE };
-  if (stem.endsWith("-module")) return { ...SMALL };
+  if (stem.endsWith("-module")) return { width: 2, height: 2 };
   if (stem.startsWith("watchtower") || stem.startsWith("bot-watchtower") ||
       stem === "hovel" || stem === "fear-good" || stem === "fear-bad") return { ...SMALL };
   if (stem === "chapel" || stem === "inn" || stem === "mercenary-camp" ||

@@ -97,8 +97,9 @@ test("terrain draws all simulation cells as individual glyphs without macro-cell
   const world = await readSource("../src/engine/world.ts");
   const grid = await readSource("../src/engine/grid.ts");
   assert.match(world, /for \(const tile of grid\.tiles\)/);
-  assert.match(world, /featureMarks/);
-  assert.match(world, /sandChars/);
+  assert.match(world, /terrainStyles: Record<TerrainKind/);
+  assert.match(world, /brightnessLevels/);
+  assert.match(world, /char: style\.glyph/);
   assert.doesNotMatch(world, /createTerrainOverview|overviewSymbols|minScreenCells|strategicGlyph|lod:/);
   assert.doesNotMatch(grid, /TerrainOverviewCell|createTerrainOverview/);
 });

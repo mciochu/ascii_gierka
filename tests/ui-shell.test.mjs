@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("HUD ma wszystkie cztery bloki, księgę, narzędzia i minimapę", () => {
   for (const id of [
@@ -65,7 +65,7 @@ test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => 
 test("skróty klasycznego sterowania i kamery są podłączone do zdarzeń", () => {
   for (const expression of [
     /event\.shiftKey/, /event\.ctrlKey/, /event\.metaKey/,
-    /key === " "/, /key === "v"/, /key === "x"/, /key === "c"/,
+    /key === " "/, /key === "v"/, /key === "tab"/,
     /key === "z"/, /key === "p"/, /saveCameraBookmark\(/, /jumpCameraBookmark\(/,
     /keysDown\.has\("arrowleft"\)/, /edgePointer/
   ]) {
@@ -142,11 +142,11 @@ test("panel budynku pozwala wstrzymać i wznowić pracę oraz odsyła mieszkańc
   assert.match(main, /if \(returnedToCampfire\) assignAvailableWorkers\(simulation\)/);
 });
 
-test("interfejs nie przypisuje klawisza X do burzenia, a kompas obraca się z mapą", () => {
+test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje północ u góry", () => {
   assert.doesNotMatch(html, /Burzenie \(X\)/);
   assert.match(html, /class="map-compass"[\s\S]*?<b>↑<\/b>/);
-  assert.match(main, /function updateCompass\(\)[\s\S]*?map-compass b[\s\S]*?style\.transform/);
-  assert.match(main, /updateCompass\(\);[\s\S]*?function rotateMap/);
+  assert.match(main, /const MAP_PIVOT = GRID_PIVOT/);
+  assert.doesNotMatch(main, /function updateCompass\(|function rotateMap\(/);
 });
 
 test("dwuklik wybiera oddziały tego samego typu tylko wewnątrz viewportu", () => {

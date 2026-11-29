@@ -34,6 +34,12 @@ export interface WorldPoint {
   y: number;
 }
 
+export interface MapCameraTransform {
+  position: WorldPoint;
+  pivot: WorldPoint;
+  zoom: number;
+}
+
 const COLUMNS = 100;
 const ROWS = 100;
 const TILE_WIDTH = 26;
@@ -290,6 +296,24 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   }
   reversed.reverse();
   return reversed;
+}
+
+/** Convert world coordinates to canvas-local screen coordinates for the north-up camera. */
+export function worldToViewport(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
+  const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+  return {
+    x: camera.position.x + (point.x - camera.pivot.x) * zoom,
+    y: camera.position.y + (point.y - camera.pivot.y) * zoom
+  };
+}
+
+/** Inverse of worldToViewport; used for hit testing, selection and world-space commands. */
+export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
+  const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+  return {
+    x: camera.pivot.x + (point.x - camera.position.x) / zoom,
+    y: camera.pivot.y + (point.y - camera.position.y) / zoom
+  };
 }
 
 export function isWorldPointInViewport(

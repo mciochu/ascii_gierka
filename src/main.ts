@@ -164,6 +164,10 @@ const contextSubtitle = document.querySelector<HTMLElement>("#context-subtitle")
 const selectionRect = document.querySelector<HTMLDivElement>("#selection-rect")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudReveal = document.querySelector<HTMLButtonElement>("#hud-reveal")!;
+const mobileDock = document.querySelector<HTMLElement>("#mobile-dock")!;
+const mobileSheetTitle = document.querySelector<HTMLElement>("#mobile-sheet-title")!;
+const mobileSheetClose = document.querySelector<HTMLButtonElement>("#mobile-sheet-close")!;
+const mobilePanToggle = document.querySelector<HTMLButtonElement>("#mobile-pan-toggle")!;
 const minimap = document.querySelector<HTMLDivElement>("#minimap")!;
 const minimapGrid = document.querySelector<HTMLDivElement>("#minimap-grid")!;
 const minimapCamera = document.querySelector<HTMLDivElement>("#minimap-camera")!;
@@ -176,9 +180,14 @@ const demolishButton = document.querySelector<HTMLButtonElement>("#demolish-butt
 
 if (!viewport || !statusMessage || !zoomLabel || !modeLabel || !mapHint ||
     !selectedCountLabel || !contextContent || !contextTitle || !contextSubtitle || !selectionRect ||
-    !hud || !hudReveal || !minimap || !minimapGrid || !minimapCamera || !gestureMenu ||
+    !hud || !hudReveal || !mobileDock || !mobileSheetTitle || !mobileSheetClose || !mobilePanToggle ||
+    !minimap || !minimapGrid || !minimapCamera || !gestureMenu ||
     !dialogOverlay || !dialogTitle || !dialogKicker || !dialogContent || !demolishButton) {
   throw new Error("DOMINIUM game interface is incomplete.");
+}
+
+if (window.matchMedia("(max-width: 760px)").matches) {
+  mapHint.textContent = "DOTKNIJ: WYBIERZ / ROZKAZ · PRZESUŃ: ZAZNACZ · PRZESUŃ: RUCH MAPY";
 }
 
 const goldValue = document.querySelector<HTMLElement>("#gold-value");
@@ -266,6 +275,7 @@ const keysDown = new Set<string>();
 let activeCategoryId = "castle";
 let selectedBuildItemId: string | null = null;
 let hudVisible = true;
+let mobilePanMode = false;
 let flattenLatched = false;
 let temporaryFlatten = false;
 let edgePointer: { x: number; y: number } | null = null;
@@ -2213,7 +2223,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     return;
   }
   if (event.button !== 0 && event.button !== 1) return;
-  const pan = event.button === 1;
+  const pan = event.button === 1 || (event.pointerType === "touch" && mobilePanMode);
   pointerSession = {
     pointerId: event.pointerId,
     kind: pan ? "pan" : "select",
@@ -2375,6 +2385,22 @@ function centerCameraOnPoint(point: { x: number; y: number }): void {
     zoom,
   });
   worldRoot.position.set(viewport.clientWidth / 2 - offset.x, viewport.clientHeight / 2 - offset.y);
+}
+
+function setMobilePanel(panel: "build" | "selected" | "manage" | "map" | null): void {
+  hud.hidden = false;
+  hudVisible = true;
+  const activePanel = panel ?? "build";
+  hud.dataset.mobilePanel = activePanel;
+  hud.classList.toggle("mobile-sheet-closed", panel === null);
+  const labels = { build: "BUDOWANIE", selected: "ZAZNACZONE OBIEKTY", manage: "ZARZĄDZANIE", map: "MINIMAPA" };
+  mobileSheetTitle.textContent = labels[activePanel];
+  mobileDock.querySelectorAll<HTMLButtonElement>("[data-mobile-panel]").forEach((button) => {
+    const active = panel !== null && button.dataset.mobilePanel === panel;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-expanded", String(active));
+  });
+  renderMinimap();
 }
 
 function toggleHud(): void {
@@ -2761,6 +2787,27 @@ function selectControlGroup(number: number): void {
     setStatus("Wybrano grupę " + number + ": " + group.length + " obiektów. Dwukrotne naciśnięcie wyśrodkuje kamerę.");
   }
 }
+
+mobileDock.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const panButton = target.closest<HTMLButtonElement>("#mobile-pan-toggle");
+  if (panButton) {
+    mobilePanMode = !mobilePanMode;
+    mobilePanToggle.setAttribute("aria-pressed", String(mobilePanMode));
+    mobilePanToggle.classList.toggle("active", mobilePanMode);
+    setStatus(mobilePanMode
+      ? "Tryb przesuwania mapy: przeciągnij palcem po mapie. Dotknij ponownie PRZESUŃ, aby wrócić do zaznaczania."
+      : "Tryb zaznaczania: dotknij obiekt lub przeciągnij, aby zaznaczyć obszar.");
+    return;
+  }
+  const panelButton = target.closest<HTMLButtonElement>("[data-mobile-panel]");
+  const panel = panelButton?.dataset.mobilePanel;
+  if (panel === "build" || panel === "selected" || panel === "manage" || panel === "map") {
+    const alreadyOpen = !hud.classList.contains("mobile-sheet-closed") && hud.dataset.mobilePanel === panel;
+    setMobilePanel(alreadyOpen ? null : panel);
+  }
+});
+mobileSheetClose.addEventListener("click", () => setMobilePanel(null));
 
 document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((button) => {
   button.addEventListener("click", () => {

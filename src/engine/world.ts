@@ -3,8 +3,8 @@ import { addGlyph, addWord, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
-import { createWorldGrid, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
-import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint } from "./placement";
+import { createWorldGrid, DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
+import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint, type FootprintPlacement } from "./placement";
 
 export type EntityKind = "building" | "unit";
 export type Faction = "player" | "enemy" | "neutral";
@@ -68,8 +68,8 @@ export interface WorldState {
   setFlattened(flattened: boolean): void;
 }
 
-const WORLD_WIDTH = 2600;
-const WORLD_HEIGHT = 1800;
+const WORLD_WIDTH = DEFAULT_MAP_SIDE * TILE_WIDTH;
+const WORLD_HEIGHT = DEFAULT_MAP_SIDE * TILE_HEIGHT;
 
 function insideWorldBounds(x: number, y: number): boolean {
   return x >= 0 && x <= WORLD_WIDTH && y >= 0 && y <= WORLD_HEIGHT;
@@ -356,6 +356,81 @@ export function createCombatSquad(
   return entity(group, id, label.name, "unit", label.description, label.role, x, y, 100, count, team, unitClass);
 }
 
+
+export interface FootprintOutlineOptions {
+  color?: string;
+  alpha?: number;
+  origin?: { x: number; y: number };
+  label?: string;
+}
+
+/** Draw a fine perimeter around one reserved footprint; it never draws cell fills or a second grid. */
+export function drawFootprintOutline(
+  parent: Container,
+  grid: WorldGrid,
+  placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height">,
+  options: FootprintOutlineOptions = {}
+): GlyphDisplay[] {
+  const origin = options.origin ?? { x: 0, y: 0 };
+  const left = placement.col * grid.tileWidth - origin.x;
+  const top = placement.row * grid.tileHeight - origin.y;
+  const right = (placement.col + placement.width) * grid.tileWidth - origin.x;
+  const bottom = (placement.row + placement.height) * grid.tileHeight - origin.y;
+  const size = Math.min(26, Math.min(grid.tileWidth, grid.tileHeight) * 1.04);
+  const color = options.color ?? "#cbb98e";
+  const alpha = Math.max(0, Math.min(1, options.alpha ?? 0.28));
+  const marks: GlyphDisplay[] = [];
+  const add = (char: string, x: number, y: number): void => {
+    const mark = addGlyph(parent, { char, x, y, size, color, alpha, weight: "normal", material: "selection" });
+    if (options.label) mark.label = options.label;
+    marks.push(mark);
+  };
+
+  add("┌", left, top);
+  add("┐", right, top);
+  add("└", left, bottom);
+  add("┘", right, bottom);
+  for (let col = 0; col < placement.width; col += 1) {
+    const x = left + (col + 0.5) * grid.tileWidth;
+    add("─", x, top);
+    add("─", x, bottom);
+  }
+  for (let row = 0; row < placement.height; row += 1) {
+    const y = top + (row + 0.5) * grid.tileHeight;
+    add("│", left, y);
+    add("│", right, y);
+  }
+  return marks;
+}
+
+/** Attach the low-contrast footprint to its structure so it follows and is destroyed with it. */
+export function addBuildingFootprintOutline(
+  target: GameEntity,
+  grid: WorldGrid,
+  placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height">
+): void {
+  const outlineLabel = "footprint-outline:" + target.id;
+  for (const child of [...target.group.children]) {
+    if (child.label === outlineLabel) child.destroy({ children: true });
+  }
+  drawFootprintOutline(target.group, grid, placement, {
+    origin: { x: target.x, y: target.y },
+    color: target.team === "enemy" ? "#a9796d" : "#c7b58c",
+    alpha: 0.24,
+    label: outlineLabel
+  });
+}
+
+export function addRestoredBuildingFootprintOutline(target: GameEntity, grid: WorldGrid): void {
+  if (target.kind !== "building" || target.fortificationKind ||
+      target.footprintCol === undefined || target.footprintRow === undefined ||
+      !target.footprintWidth || !target.footprintHeight) return;
+  addBuildingFootprintOutline(target, grid, {
+    col: target.footprintCol, row: target.footprintRow,
+    width: target.footprintWidth, height: target.footprintHeight
+  });
+}
+
 export function createWorld(root: Container): WorldState {
   const layers: WorldLayers = {
     terrain: new Container(),
@@ -460,7 +535,9 @@ export function createWorld(root: Container): WorldState {
     const anchor = worldToCell(grid, structure);
     if (!anchor) continue;
     const footprint = resolveFootprintPlacement(grid, anchor.col, anchor.row, buildingFootprintForId(structure.id));
-    if (footprint) reserveBuildingFootprint(grid, structure, footprint);
+    if (footprint && reserveBuildingFootprint(grid, structure, footprint)) {
+      addBuildingFootprintOutline(structure, grid, footprint);
+    }
   }
 
   return { entities, layers, grid, setFlattened };

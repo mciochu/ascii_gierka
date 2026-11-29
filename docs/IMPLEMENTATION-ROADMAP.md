@@ -449,3 +449,10 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Bramy fortyfikacji mogą samoczynnie się zamykać, gdy przeciwnik zbliży się na sześć pól. Brama zaczeka, jeśli wrogie oddziały nadal zajmują jej kafelek.
 - W panelu bramy można wyłączyć lub ponownie włączyć automatykę. Ustawienie przechowuje się w zapisie; wcześniejsze zapisy zachowują domyślne włączone zachowanie.
 - Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.
+
+
+### Pociski wież strażniczych — uzupełnienie
+
+- Wieże wysyłają teraz widoczne strzały ASCII, a obrażenia są naliczane po dotarciu pocisku do celu.
+- Wieża wybiera kolejny cel z uwzględnieniem obrażeń, które już lecą w jego kierunku. Ogranicza to marnowanie ognia kilku wież na tę samą jednostkę.
+- Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.

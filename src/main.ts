@@ -3637,6 +3637,12 @@ function updateCombat(deltaSeconds: number): void {
     renderMinimap();
     if ([...selectedIds].some((id) => entities.find((entity) => entity.id === id)?.fortificationKind?.includes("gate"))) updateSelection();
   }
+  // Avoid duplicate tower fire while an earlier projectile is already
+  // certain to defeat the same target.
+  const pendingProjectileDamage = new Map<string, number>();
+  for (const projectile of combatProjectiles) {
+    pendingProjectileDamage.set(projectile.targetId, (pendingProjectileDamage.get(projectile.targetId) ?? 0) + projectile.damage);
+  }
   // Watchtowers automatically defend nearby friendly territory. Fortification
   // and terrain cells participate in the same path/line-of-sight grid.
   for (const tower of entities) {
@@ -3648,12 +3654,13 @@ function updateCombat(deltaSeconds: number): void {
     const target = entities
       .filter((candidate) => candidate.team === enemyTeam && candidate.health > 0)
       .map((candidate) => ({ candidate, distance: Math.hypot(candidate.x - tower.x, candidate.y - tower.y) }))
-      .filter((entry) => entry.distance <= 280 && findGridPath(world.grid, tower, entry.candidate) !== null)
+      .filter((entry) => entry.candidate.health > (pendingProjectileDamage.get(entry.candidate.id) ?? 0) &&
+        entry.distance <= 280 && findGridPath(world.grid, tower, entry.candidate) !== null)
       .sort((left, right) => left.distance - right.distance)[0]?.candidate;
     if (!target) continue;
-    target.health -= 12;
+    launchRangedProjectile(tower, target, 12);
+    pendingProjectileDamage.set(target.id, (pendingProjectileDamage.get(target.id) ?? 0) + 12);
     tower.attackCooldown = 1.2;
-    if (target.health <= 0) defeated.push(target);
   }
 
   advanceCombatProjectiles(deltaSeconds, defeated);

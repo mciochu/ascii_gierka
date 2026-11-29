@@ -47,15 +47,13 @@ export interface MapCameraTransform {
   zoom: number;
 }
 
-const COLUMNS = 104;
-const ROWS = 72;
-const TILE_WIDTH = 25;
-const TILE_HEIGHT = 25;
+export const DEFAULT_MAP_SIDE = 200;
+export const MAP_SIDE_OPTIONS = [200, 400, 800] as const;
+export const TILE_WIDTH = 25;
+export const TILE_HEIGHT = 25;
 const HEIGHT_STEP = 3;
-export const GRID_PIVOT = {
-  x: (COLUMNS * TILE_WIDTH) / 2,
-  y: (ROWS * TILE_HEIGHT) / 2
-};
+// Keep the camera home over the established starting settlement as future map sizes expand.
+export const GRID_PIVOT = { x: 1300, y: 900 };
 
 const WATER_PATH: WorldPoint[] = [
   { x: 1350, y: 180 },
@@ -150,10 +148,13 @@ function terrainAt(point: WorldPoint, col: number, row: number): Pick<GridTile, 
   };
 }
 
-export function createWorldGrid(): WorldGrid {
+export function createWorldGrid(side = DEFAULT_MAP_SIDE): WorldGrid {
+  if (!Number.isSafeInteger(side) || side < 1 || side > 2048) {
+    throw new RangeError("Rozmiar mapy musi być liczbą całkowitą z zakresu 1–2048 pól na bok.");
+  }
   const tiles: GridTile[] = [];
-  for (let row = 0; row < ROWS; row += 1) {
-    for (let col = 0; col < COLUMNS; col += 1) {
+  for (let row = 0; row < side; row += 1) {
+    for (let col = 0; col < side; col += 1) {
       const base = {
         x: (col + 0.5) * TILE_WIDTH,
         y: (row + 0.5) * TILE_HEIGHT
@@ -169,8 +170,8 @@ export function createWorldGrid(): WorldGrid {
     }
   }
   return {
-    columns: COLUMNS,
-    rows: ROWS,
+    columns: side,
+    rows: side,
     tileWidth: TILE_WIDTH,
     tileHeight: TILE_HEIGHT,
     heightStep: HEIGHT_STEP,

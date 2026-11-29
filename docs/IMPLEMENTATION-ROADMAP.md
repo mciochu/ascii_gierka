@@ -442,3 +442,10 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Stan zasobów, termin następnej budowy i liczba wież zapisują się z rozgrywką. Stare zapisy otrzymują nowy stan przeciwnika bez usuwania pozostałych budowli.
 - To uproszczony fundusz AI. Bot nadal nie ma własnych chłopów, fizycznych transportów, produkcji ani pełnej kolejki budowania zamku.
 - Weryfikacja: nie wykonano testów ani buildu dla gospodarki bota.
+
+
+### Automatyczne domykanie bram — uzupełnienie
+
+- Bramy fortyfikacji mogą samoczynnie się zamykać, gdy przeciwnik zbliży się na sześć pól. Brama zaczeka, jeśli wrogie oddziały nadal zajmują jej kafelek.
+- W panelu bramy można wyłączyć lub ponownie włączyć automatykę. Ustawienie przechowuje się w zapisie; wcześniejsze zapisy zachowują domyślne włączone zachowanie.
+- Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.

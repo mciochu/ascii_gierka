@@ -38,6 +38,7 @@ export interface GameEntity {
   gridCol?: number;
   gridRow?: number;
   gateOpen?: boolean;
+  gateAutoClose?: boolean;
   workProgress?: number;
   moatWorkTargetId?: string;
   moatWorkMode?: "dig" | "fill";
@@ -289,6 +290,7 @@ export function createFortification(
   created.gridCol = col;
   created.gridRow = row;
   created.gateOpen = false;
+  created.gateAutoClose = kind === "gate-small" || kind === "gate-large";
   created.underlyingTerrain = tile.terrain;
   created.underlyingWalkable = tile.walkable;
   created.underlyingBuildable = tile.buildable;

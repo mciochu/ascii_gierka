@@ -1073,8 +1073,9 @@ function renderSelectionPanel(): void {
       : '';
     const gateMarkup = entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large"
       ? '<div class="worksite-controls"><div class="selection-meta">BRAMA · KONTROLA PRZEJŚCIA</div><button type="button" data-gate-toggle="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
-        (entity.gateOpen ? 'ZAMKNIJ BRAMĘ' : 'OTWÓRZ BRAMĘ') + '</button><p class="dialog-note">' +
-        (entity.gateOpen ? 'Brama jest otwarta i przepuszcza ruch.' : 'Brama jest zamknięta i blokuje ruch.') + '</p></div>'
+        (entity.gateOpen ? 'ZAMKNIJ BRAMĘ' : 'OTWÓRZ BRAMĘ') + '</button><button type="button" data-gate-auto="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
+        (entity.gateAutoClose === false ? 'WŁĄCZ AUTOZAMYKANIE' : 'WYŁĄCZ AUTOZAMYKANIE') + '</button><p class="dialog-note">' +
+        (entity.gateAutoClose === false ? 'Automatyczne zamykanie jest wyłączone.' : 'Brama zamknie się, gdy zbliży się wrogi oddział.') + '</p></div>'
       : '';
 
     contextContent.innerHTML =
@@ -1150,6 +1151,16 @@ function renderSelectionPanel(): void {
         updateSelection();
         setStatus(gate.gateOpen ? "Brama otwarta — jednostki mogą przejść." : "Brama zamknięta — przejście zablokowane.");
       }
+    });
+  });
+  contextContent.querySelectorAll<HTMLButtonElement>("[data-gate-auto]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (paused) return;
+      const gate = entities.find((candidate) => candidate.id === button.dataset.gateAuto);
+      if (!gate || (gate.fortificationKind !== "gate-small" && gate.fortificationKind !== "gate-large")) return;
+      gate.gateAutoClose = gate.gateAutoClose === false;
+      updateSelection();
+      setStatus(gate.gateAutoClose ? "Automatyczne zamykanie bramy włączone." : "Automatyczne zamykanie bramy wyłączone.");
     });
   });
   contextContent.querySelectorAll<HTMLButtonElement>("[data-recruit-unit]").forEach((button) => {
@@ -3074,9 +3085,9 @@ function loadGame(): void {
       ? record.stance : undefined;
     entity.stanceReturnTarget = safeSavedPoint(record.stanceReturnTarget);
     if (record.lordSide === "player" || record.lordSide === "enemy") entity.lordSide = record.lordSide;
-    if (entity.fortificationKind && typeof record.gateOpen === "boolean" &&
-        (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large")) {
-      setFortificationGate(freshWorld.grid, entity, record.gateOpen);
+    if (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large") {
+      if (typeof record.gateAutoClose === "boolean") entity.gateAutoClose = record.gateAutoClose;
+      if (typeof record.gateOpen === "boolean") setFortificationGate(freshWorld.grid, entity, record.gateOpen);
     }
     restoredEntities.push(entity);
   }
@@ -3601,6 +3612,31 @@ function syncFireVisuals(): void {
 
 function updateCombat(deltaSeconds: number): void {
   const defeated: GameEntity[] = [];
+  // Keep an open gate passable until hostile units have cleared its tile.
+  // Close it once an opposing unit enters the six-cell approach area.
+  let gateClosed = false;
+  for (const gate of entities) {
+    if ((gate.fortificationKind !== "gate-small" && gate.fortificationKind !== "gate-large") ||
+        gate.gateOpen !== true || gate.gateAutoClose === false) continue;
+    const gateTile = worldToCell(world.grid, gate);
+    if (!gateTile) continue;
+    const opposingTeam = gate.team === "player" ? "enemy" : "player";
+    const opposingUnits = entities.filter((unit) => unit.kind === "unit" && unit.team === opposingTeam && unit.health > 0);
+    const hostileOnGate = opposingUnits.some((unit) => {
+      const tile = worldToCell(world.grid, unit);
+      return tile?.col === gateTile.col && tile?.row === gateTile.row;
+    });
+    if (hostileOnGate) continue;
+    const hostileApproaching = opposingUnits.some((unit) => {
+      const tile = worldToCell(world.grid, unit);
+      return !!tile && Math.abs(tile.col - gateTile.col) <= 6 && Math.abs(tile.row - gateTile.row) <= 6;
+    });
+    if (hostileApproaching && setFortificationGate(world.grid, gate, false)) gateClosed = true;
+  }
+  if (gateClosed) {
+    renderMinimap();
+    if ([...selectedIds].some((id) => entities.find((entity) => entity.id === id)?.fortificationKind?.includes("gate"))) updateSelection();
+  }
   // Watchtowers automatically defend nearby friendly territory. Fortification
   // and terrain cells participate in the same path/line-of-sight grid.
   for (const tower of entities) {

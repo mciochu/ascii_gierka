@@ -12,6 +12,10 @@ import { addGlyph, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
 import { advanceBotLord, createBotLordState, type BotLordAction, type BotLordState } from "./engine/bot-lord";
 import {
+  advanceBotLordEconomy, createBotLordEconomyState, restoreBotLordEconomyState, spendBotResources, refundBotResources,
+  BOT_WATCHTOWER_COST, type BotLordBuildAction, type BotLordEconomyState
+} from "./engine/bot-economy";
+import {
   advanceFireSystem, canCatchFire, createFireSystemState, fireCells, igniteFire, restoreFireSystem, serializeFireSystem,
   type FireCellSave, type FireSystemState
 } from "./engine/fire-system";
@@ -110,6 +114,7 @@ interface GameSave {
   entities: SavedEntity[];
   fires?: FireCellSave[];
   botBaseInitialized?: boolean;
+  botEconomy?: BotLordEconomyState;
   selectedIds: string[];
   controlGroups: [number, string[]][];
   placedStructures: [string, PlacedStructureCost][];
@@ -232,6 +237,7 @@ interface CombatProjectile {
 const combatProjectiles: CombatProjectile[] = [];
 const simulation = createSimulation();
 let botLordState: BotLordState = createBotLordState(simulation.elapsedSeconds);
+let botEconomy: BotLordEconomyState = createBotLordEconomyState(simulation.elapsedSeconds);
 let fireSystem: FireSystemState = createFireSystemState();
 const fireVisuals = new Map<string, GlyphDisplay>();
 let botRaidCounter = 0;
@@ -858,8 +864,12 @@ function launchBotRaid(raid: BotLordAction): void {
   const playerLord = entities.find((entity) => entity.lordSide === "player" && entity.health > 0);
   const spawn = recruitmentSpawnPoint("enemy-lord");
   if (!playerLord || !spawn) return;
-  botRaidCounter += 1;
   const unitClass = raid.wave % 3 === 0 ? "slaves" : "raiders";
+  if (!spendBotResources(botEconomy, { gold: raid.unitCount * 5, wood: 0, stone: 0 })) {
+    setStatus("Wroga fala została opóźniona: skład przeciwnika nie ma złota na rekrutację.");
+    return;
+  }
+  botRaidCounter += 1;
   const squad = createCombatSquad(
     world.layers.actors,
     "bot-" + unitClass + "-" + botRaidCounter,
@@ -875,6 +885,28 @@ function launchBotRaid(raid: BotLordAction): void {
   entities.push(squad);
   renderMinimap();
   setStatus("Zwiadowca donosi: wroga fala " + raid.wave + " rusza na Siedzibę.");
+}
+
+function buildBotWatchtower(action: BotLordBuildAction): boolean {
+  const sites = [
+    { x: 2160, y: 400 }, { x: 2330, y: 380 },
+    { x: 2050, y: 620 }, { x: 2270, y: 690 },
+    { x: 2400, y: 420 }, { x: 2020, y: 500 }
+  ];
+  for (const site of sites) {
+    const tile = worldToCell(world.grid, site);
+    const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
+    if (!tile?.walkable || !tile.buildable || !point) continue;
+    const occupied = entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) <
+      (entity.kind === "building" ? 112 : 48));
+    if (occupied) continue;
+    const tower = createWatchtower(world.layers.structures, point.x, point.y, action.index, "enemy");
+    entities.push(tower);
+    renderMinimap();
+    setStatus("BotLord umacnia zamek. Wzniesiono wieżę obronną przeciwnika.");
+    return true;
+  }
+  return false;
 }
 
 function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): void {
@@ -1029,6 +1061,11 @@ function renderSelectionPanel(): void {
         }).join("") +
         '<p class="dialog-note">Najemnicy pojawiają się od razu. Nie zużywają bezrobotnych mieszkańców ani wyposażenia.</p></div>'
       : '';
+    const botEconomyMarkup = entity.id === "enemy-stockpile"
+      ? '<div class="selection-meta">ZAPASY BOTLORDA <b>' +
+        Math.floor(botEconomy.gold) + ' ZŁ · ' + Math.floor(botEconomy.wood) + ' DREWNA · ' +
+        Math.floor(botEconomy.stone) + ' KAMIENIA · ' + Math.floor(botEconomy.population) + ' LUDZI</b></div>'
+      : '';
     const moatWorkMarkup = entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat"
       ? '<div class="selection-meta">' + (entity.fortificationKind === "moat-plan" ? 'KOPANIE FOSY' : 'ZASYPUWANIE FOSY') +
         ' <b>' + Math.floor(entity.workProgress ?? 0) + '% · ' +
@@ -1048,7 +1085,7 @@ function renderSelectionPanel(): void {
       '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
       '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + Math.ceil(health) + '%</b></div>' +
       (entity.kind === "unit" ? '<div class="selection-meta">LICZEBNOŚĆ <b>' + (entity.count ?? 1) + '</b></div>' : '') +
-      storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + moatWorkMarkup + gateMarkup +
+      storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + botEconomyMarkup + moatWorkMarkup + gateMarkup +
       (entity.kind === "unit" && entity.team === "player" ?
         '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
         '</small><div><button type="button" data-stance="stand-ground">▣ UTRZYMAĆ POZYCJĘ</button>' +
@@ -2721,6 +2758,7 @@ function saveGame(): void {
       entities: savedEntities,
       fires: serializeFireSystem(fireSystem),
       botBaseInitialized: true,
+      botEconomy: { ...botEconomy },
       selectedIds: [...selectedIds],
       controlGroups: [...controlGroups.entries()].map(([number, ids]) => [number, [...ids]]),
       placedStructures: [...placedStructures.entries()].map(([id, cost]) => [id, { ...cost }]),
@@ -2922,6 +2960,7 @@ function loadGame(): void {
   recruitedUnitCounter = 0;
   botRaidCounter = 0;
   botLordState = createBotLordState(0);
+  botEconomy = restoreBotLordEconomyState(parsed.botEconomy, Number(savedSimulation.elapsedSeconds) || 0);
   fortificationCounter = 0;
 
   const baseById = new Map(freshWorld.entities.map((entity) => [entity.id, entity]));
@@ -2977,6 +3016,12 @@ function loadGame(): void {
         }
         fortificationCounter = Math.max(fortificationCounter, Number(fortificationMatch[2]));
       }
+    }
+    const botTowerMatch = id.match(/^bot-watchtower-(\d+)$/);
+    if (!entity && botTowerMatch) {
+      const suffix = Number(botTowerMatch[1]);
+      entity = createWatchtower(freshWorld.layers.structures, Number(record.x), Number(record.y), suffix, "enemy");
+      botEconomy.towerCount = Math.max(botEconomy.towerCount, suffix);
     }
     if (!entity && id.startsWith("watchtower-")) {
       const suffix = Number(id.slice("watchtower-".length));
@@ -3559,11 +3604,13 @@ function updateCombat(deltaSeconds: number): void {
   // Watchtowers automatically defend nearby friendly territory. Fortification
   // and terrain cells participate in the same path/line-of-sight grid.
   for (const tower of entities) {
-    if (!tower.id.startsWith("watchtower-") || tower.health <= 0) continue;
+    const isTower = tower.id.startsWith("watchtower-") || tower.id.startsWith("bot-watchtower-");
+    if (!isTower || tower.health <= 0) continue;
     tower.attackCooldown = Math.max(0, (tower.attackCooldown ?? 0) - deltaSeconds);
     if (tower.attackCooldown > 0) continue;
+    const enemyTeam = tower.team === "player" ? "enemy" : "player";
     const target = entities
-      .filter((candidate) => candidate.team === "enemy" && candidate.health > 0)
+      .filter((candidate) => candidate.team === enemyTeam && candidate.health > 0)
       .map((candidate) => ({ candidate, distance: Math.hypot(candidate.x - tower.x, candidate.y - tower.y) }))
       .filter((entry) => entry.distance <= 280 && findGridPath(world.grid, tower, entry.candidate) !== null)
       .sort((left, right) => left.distance - right.distance)[0]?.candidate;
@@ -3751,6 +3798,13 @@ app.ticker.add((ticker) => {
   }
   const populationBeforeTick = simulation.population;
   const reports = advanceSimulation(simulation, deltaSeconds);
+  const botBuilds = advanceBotLordEconomy(botEconomy, simulation.elapsedSeconds);
+  for (const build of botBuilds) {
+    if (build.kind === "watchtower" && !buildBotWatchtower(build)) {
+      refundBotResources(botEconomy, BOT_WATCHTOWER_COST);
+      botEconomy.towerCount = Math.max(0, botEconomy.towerCount - 1);
+    }
+  }
   const botRaid = advanceBotLord(botLordState, simulation.elapsedSeconds);
   if (botRaid) launchBotRaid(botRaid);
   updateVillagerVisuals(deltaSeconds);
@@ -3779,9 +3833,10 @@ app.ticker.add((ticker) => {
   moatUiRefresh += deltaSeconds;
   if (moatUiRefresh >= 0.4) {
     moatUiRefresh = 0;
-    if (allSelected().some((entity) => entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat")) {
-      renderSelectionPanel();
-    }
+    if (allSelected().some((entity) =>
+      entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat" ||
+      entity.id === "enemy-stockpile"
+    )) renderSelectionPanel();
   }
   effulgence.update(performance.now() / 1000);
   effulgence.render();

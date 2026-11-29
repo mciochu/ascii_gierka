@@ -843,7 +843,7 @@ const B: Record<string, Pattern> = {
       "      |##o####o##|      ",
       "      |##########|      ",
       "      |##o####o##|      ",
-      |##########|      ",
+      "      |##########|      ",
       "      |##o####o##|      ",
       "      +==========+      ",
       "      |###t####t###|      ",
@@ -851,7 +851,7 @@ const B: Record<string, Pattern> = {
       "      |###|@@@@|###|      ",
       "  o===+############+===o  ",
       "  o  tttttttttttttt  o   ",
-      "       tttttttttt       
+      "       tttttttttt       "
     ]
   },
   bridge: {

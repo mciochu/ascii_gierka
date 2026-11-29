@@ -33,7 +33,7 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "drawbridge", name: "Most zwodzony", glyph: "╫", note: unavailable },
       { id: "towers", name: "Wieże (5 rozmiarów)", glyph: "♜", note: unavailable },
       { id: "barracks", name: "Koszary", glyph: "▤", note: unavailable },
-      { id: "mercenary-post", name: "Obóz najemników", glyph: "⚑", note: unavailable },
+      { id: "mercenary-post", name: "Obóz najemników", glyph: "⚑", cost: "150 złota", implemented: true, note: "Wynajmuje łuczników arabskich, niewolników, asasynów i konnych łuczników natychmiast za złoto." },
       { id: "engineer-guild", name: "Gildia inżynierów", glyph: "⚒", note: unavailable },
       { id: "diggers-guild", name: "Gildia kopaczy", glyph: "⚒", note: unavailable },
       { id: "stables", name: "Stajnie", glyph: "♞", note: unavailable },
@@ -43,7 +43,8 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "wolf-pit", name: "Wilcze doły", glyph: "⌄", note: unavailable },
       { id: "braizer", name: "Koksownik", glyph: "♨", note: unavailable },
       { id: "oil-cauldron", name: "Kocioł z olejem", glyph: "♨", note: unavailable },
-      { id: "moat-plan", name: "Wyznaczenie fosy (prototyp)", glyph: "⌁", cost: "0 surowców", implemented: true, note: "Natychmiast oznacza pole jako nieprzechodnie. Nie symuluje jeszcze pracy kopaczy ani zasypywania." }
+      { id: "moat-plan", name: "Wyznaczenie fosy", glyph: "░", cost: "0 surowców", implemented: true, note: "Wyznacz pole piasku, a potem skieruj włóczników, pałkarzy lub niewolników do kopania; wroga piechota może zasypywać wykop." },
+      { id: "bridge", name: "Most drewniany", glyph: "╪", cost: "25 drewna", implemented: true, note: "Połóż na wykopanej fosie, aby przywrócić przejście. Usunięcie mostu ponownie zamyka pole." }
     ]
   },
   {

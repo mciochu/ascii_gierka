@@ -1,6 +1,6 @@
 # DOMINIUM — realizacja specyfikacji Twierdzy: Krzyżowiec
 
-Źródło wymagań: przekazany plik „Specyfikacja systemu gry: Twierdza: Krzyżowiec (Stronghold Crusader, 2002 / HD)” z 2026-11-27.
+Źródło wymagań: nowa specyfikacja RTS ASCII z 2026-11-28. Jej ortogonalny widok z góry zastępuje wcześniejszy izometryczny plan mapy.
 
 ## Zasady projektu
 
@@ -12,15 +12,16 @@
 
 ## Podział całej specyfikacji na 6 etapów
 
-### Etap 1 — fundament mapy i świata
-Zakres: przestrzeń i fizyka mapy z sekcji 1 oraz podstawy geometrii potrzebne do dalszych systemów.
-- Izometryczna siatka logiczna, mapowanie komórka ↔ współrzędne świata i ustalone rozmiary pól.
-- Cztery orientacje mapy, obrót co 90° bez rozjeżdżania obiektów, zaznaczeń i kamery.
-- Typy terenu: pustynia/piasek, oaza, las, wzgórza, klify, woda, złoża kamienia, żelaza i smoły.
-- Wysokość terenu oraz przeszkody nieprzechodnie.
-- Wyznaczanie tras po siatce z omijaniem wody i klifów; walidacja miejsca budowy.
-- Przygotowanie siatki pod późniejsze fosy, mury, bramy i fizyczne zasoby.
-**Status: ukończony w zakresie fundamentu mapy; audyt techniczny PASS.** Nie oznacza to ukończenia całej sekcji 1 pierwotnego dokumentu — fizyczne magazyny są w etapie 4, a Lord i warunek porażki w etapie 5.
+### Etap 1 — ortogonalna mapa ASCII i kamera
+Zakres: siatka kafelków, generator mapy, widok z góry, kamera i warstwy podstawowego HUD.
+- Prostokątna siatka 100×100 z mapowaniem komórka ↔ współrzędne świata.
+- Stała orientacja północą do góry; obrót mapy jest wyłączony.
+- Teren ma jedną literę lub znak na pole, z trzema poziomami jasności: pustynia, oaza, las, woda, wzgórza, klify, kamień, żelazo i smoła.
+- Różna wysokość i nieprzechodnie przeszkody pozostają w danych siatki.
+- Trasy omijają wodę i klify; stawianie budowli sprawdza teren siatki.
+- Kamera obsługuje płynne przesuwanie i zoom, a minimapa pokazuje ten sam układ świata.
+- Spacja przełącza czytelną nakładkę murów i jednopolowych luk.
+**Status: wdrożony w kodzie tej gałęzi. Testy i kompilacja nie zostały uruchomione.**
 
 ### Etap 2 — HUD i klasyczne sterowanie (częściowa implementacja)
 Zakres: sekcje 2 i 3 specyfikacji.
@@ -70,7 +71,7 @@ Zakres: sekcje 6 i 7 oraz Lord/warunki zwycięstwa i porażki z sekcji 1.
 - Jednostki europejskie, arabskie i specjaliści; wymagania rekrutacji, brak regeneracji HP.
 - Machiny oblężnicze, artyleria wieżowa, trzy postawy, patrole, ostrzał punktu i friendly fire.
 - Lord jako pojedynczy władca na Siedzibie, samoobrona i natychmiastowa porażka po jego śmierci.
-**Status: istnieje tylko prototyp podstawowych oddziałów i uproszczonej walki; etap nie jest rozpoczęty.**
+**Status: częściowo wdrożony.** Działają podstawowa walka, Lordowie i warunki zwycięstwa, pięć typów fortyfikacji, wieże strzelające oraz trzy postawy. Ta iteracja dodaje sześć klas koszarowych, cztery klasy najemników oraz wykopywanie wyznaczonych pól fosy i zasypywanie ich przez wrogie fale. Nadal brakuje warstwy murów, mostów, wysokości bojowej, ognia i zdolności specjalnych wymienionych niżej.
 
 ### Etap 6 — symulacja czasu rzeczywistego, cywile i AI
 Zakres: sekcja 8 oraz końcowa integracja wszystkich systemów.
@@ -374,16 +375,23 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - Stare zapisy formatu v1 bez pól Lordów otrzymują domyślnych Lordów podczas migracji. Zapis nadal ma wersję 1, a nowe właściwości są opcjonalne.
 
 **Rekrutacja**
-- Panel Koszar oferuje pikinierów, łuczników, kuszników i szermierzy.
-- Każda klasa wymaga jednej sztuki odpowiedniej, gotowej broni w fizycznej Zbrojowni oraz jednego bezrobotnego mieszkańca.
-- Rekrutacja tworzy jednostkę w wolnym, osiągalnym polu w pobliżu Koszar i zużywa odpowiedni zapas. Nie wprowadza ceny złota, ponieważ nie ma jej zdefiniowanej w tabeli projektu.
+- Koszary oferują łuczników, kuszników, włóczników, pałkarzy, zbrojnych i rycerzy. Rekrutacja pobiera ceny złota z tabeli specyfikacji, jednego bezrobotnego oraz wymagane wyposażenie fizycznie ze Zbrojowni.
+- Obóz najemników oferuje łuczników arabskich, niewolników, asasynów i konnych łuczników; pobiera wyłącznie wskazane złoto i nie zużywa mieszkańców ani uzbrojenia.
+- Oddziały pojawiają się na wolnym, osiągalnym polu obok właściwego budynku, otrzymują statystyki z receptury i są zapisywane razem z partią.
+- Koszt budowy Obozu Najemników (150 złota) jest tymczasowym parametrem balansu; źródłowa specyfikacja podaje ceny oddziałów, ale nie cenę budynku.
+- Ograniczenie: koń dla rycerza nie jest jeszcze osobnym zasobem w magazynie ani wymogiem rekrutacji; szybkość rycerza jest już odrębna. Zdolności specjalne rosteru pozostają do zrobienia.
 
 **Fortyfikacje**
-- Wysokie/niskie mury, małe/duże bramy i fosa mogą być umieszczane na wolnych polach siatki.
+- Wysokie/niskie mury i małe/duże bramy blokują pola. Fosa zaczyna jako przechodni plan; wskazana piechota kopie ją do 100%, a wrogie fale zasypują gotowy wykop do piasku.
 - Zajęte pole blokuje ruch i nowe trasy; zamknięta brama blokuje, a otwarta przywraca przejście. Usunięcie/zniszczenie obiektu przywraca zapamiętany naturalny typ terenu i jego przechodniość.
 - Odcinki murów mogą przylegać do siebie. Koszty drewna/kamienia pozostają prototypowymi parametrami strojenia w module fortifications, nie wartościami potwierdzonymi przez źródłową specyfikację.
 - Wieża strażnicza ostrzeliwuje najbliższy osiągalny cel w promieniu 280 jednostek świata, zadając 12 obrażeń co 1,2 s. To automatyczna obrona bez osobnego wizualnego pocisku.
 - Łucznicy i kusznicy wysyłają widoczne pociski ASCII (strzała/bełt) z czasem lotu zależnym od dystansu; obrażenia są naliczane po dotarciu, a pocisk znika po śmierci celu.
+
+**Prosty przeciwnik AI**
+- Nowy moduł `src/engine/bot-lord.ts` prowadzi licznik fal w czasie gry. Co 120 sekund wysyła rosnący oddział rozbójników bezpośrednio na Lorda gracza; jednostki korzystają z istniejących tras siatkowych i walki.
+- Identyfikatory, pozycje, liczebność, zdrowie i rozkazy aktywnych fal trafiają do zwykłego zapisu świata. Przy wczytaniu harmonogram ustawia następną falę po bieżącym przedziale.
+- To zalążek ataku AI, bez osobnej gospodarki, budowania zamku, handlu ani kosztów rekrutacji po stronie bota.
 
 **Raporty i wynik**
 - Księga przechowuje dwanaście ostatnich rzeczywistych rozliczeń miesięcznych: zmianę popularności, żywność, podatki/łapówkę oraz populację i bezrobotnych.
@@ -396,11 +404,55 @@ Ta notatka aktualizuje status etapów 2, 5 i 6 po dalszej implementacji. Nie zas
 - **Etap 2:** nadal częściowy. Dwanaście rozliczeń miesięcznych jest dostępnych, lecz pełny ranking wielu Lordów, dyplomacja, alerty Skryby i komplet skrótów/menu kontekstowych pozostają nieukończone.
 - **Etap 3:** populacja, pracownicy, bilans popularności, religia i strach działają; dokładne koszty łapówek pozostają wyłączone, dopóki nie zostaną zdefiniowane.
 - **Etap 4:** fizyczne magazyny, dostawy, produkcja i handel ręczny są wdrożone i testowane.
-- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, cztery klasy rekrutacji, pięć typów fortyfikacji i podstawowy ostrzał wież. Nadal brakuje m.in. fos kopanych przez pracowników, zasypywania, schodów, mostów zwodzonych, przejmowania bram, smoły/pożarów/gaszenia/oleju/zarazy, pełnych klas jednostek, machin oblężniczych, pocisków artyleryjskich/ogniowych, friendly fire i patroli.
-- **Etap 6:** **nadal nieukończony**. Działają cywile, kolejki dostaw i podstawowy agresywny oddział najeźdźców, ale przeciwnik nie ma własnej ekonomii/populacji/planów zamku/handlu/rekrutacji, systemu dyplomacji i sojuszników. Pełne alerty tekstowe/głosowe oraz końcowa integracja AI pozostają do wykonania.
+- **Etap 5:** **częściowo wdrożony, nieukończony**. Działają Lordowie jako cele rozstrzygnięcia, sześć klas koszarowych i cztery typy najemników, mury wysokie i niskie, małe i duże bramy, kopanie oraz zasypywanie fosy, drewniany most nad wykopem, ostrzał wież i podstawowy ogień z ataków niewolników z obrażeniami sojuszniczymi. Nadal brakuje m.in. osobnego wymogu konia dla rycerza i większości zdolności klas, dwuwarstwowego pathfindingu po murach, schodów, mostów zwodzonych, przejmowania bram, pełnej obsługi warstwy murów dla premii wysokości, dołów ze smołą, gaszenia, oleju, zarazy, machin oblężniczych, pocisków artyleryjskich i patroli.
+- **Etap 6:** **nadal nieukończony**. Mapa ma wrogą siedzibę, skład i koszary. BotLord gromadzi własne zasoby, opłaca nimi fale co 120 sekund i stawia wieże obronne; co trzecia fala zawiera niewolników. Ta gospodarka jest jeszcze pulą czasową, niezwiązaną z fizycznymi dostawami i pracownikami; nie ma też dynamicznej rozbudowy zamku, systemu dyplomacji i sojuszników ani pełnych alertów.
 
 ### Testy tej iteracji
 - Automatyczny zestaw testów: 113/113 PASS.
 - TypeScript tsc --noEmit: PASS.
 - Produkcyjny build Vite: PASS.
 - Nie wykonano testu wizualnego w przeglądarce ani pomiaru FPS. Brak libatk-1.0.so.0 nadal blokuje używany serwerowy headless Chromium; testy logiki i build nie są przedstawiane jako dowód jakości obrazu ani 60 FPS.
+
+
+### Most nad wykopaną fosą — uzupełnienie
+
+- Dodano drewniany most na pojedynczym polu wykopanej fosy. Most przywraca przejście dla tras siatkowych, zachowuje pod spodem wodę i może być usunięty osobno.
+- Pole mostu można wybrać i zburzyć mimo nakładającego się obiektu fosy. Gdy most stoi, zasypywanie tego odcinka jest wyłączone.
+- Weryfikacja: nie wykonano testów ani buildu dla tego uzupełnienia.
+
+
+### Ogień od ataków niewolników — uzupełnienie
+
+- Niewolnicy podpalają trafiony, łatwopalny budynek. Ogień jest widoczny jako animowany glif `*`, zadaje obrażenia wszystkim jednostkom i budowlom na polu oraz może przenieść się ortogonalnie na sąsiednie budynki drewniane i teren smołowy.
+- Kamienne mury, bramy, fosy, donżony i wieże nie zajmują się ogniem. Pożar wygasa sam; studnie, zbiorniki wodne, doły ze smołą i pełny system gaszenia pozostają do wykonania.
+- Weryfikacja: nie wykonano testów ani buildu dla ognia i wrogiej bazy.
+
+
+### Wysokość i pancerz w walce — uzupełnienie
+
+- Strzelec atakujący z wyżej położonego kafelka dostaje dodatkowe dwa kafelki zasięgu za poziom przewagi. Strzał pod górę zadaje połowę obrażeń.
+- Zwykłe strzały zadają zbrojnym 25% obrażeń, a kusze zadają im 70% obrażeń.
+- Modyfikatory dotyczą wysokości terenu i klasy zbrojnych. Osobna warstwa murów i wież nadal nie istnieje, więc nie ma jeszcze jej przewagi wysokości.
+- Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.
+
+
+### Gospodarka BotLorda — uzupełnienie
+
+- Wrogi skład pokazuje złoto, drewno, kamień i populację. Bot gromadzi je w czasie, płaci złotem za rekrutowane fale i z drewna oraz kamienia stawia wieże obronne wokół bazy.
+- Stan zasobów, termin następnej budowy i liczba wież zapisują się z rozgrywką. Stare zapisy otrzymują nowy stan przeciwnika bez usuwania pozostałych budowli.
+- To uproszczony fundusz AI. Bot nadal nie ma własnych chłopów, fizycznych transportów, produkcji ani pełnej kolejki budowania zamku.
+- Weryfikacja: nie wykonano testów ani buildu dla gospodarki bota.
+
+
+### Automatyczne domykanie bram — uzupełnienie
+
+- Bramy fortyfikacji mogą samoczynnie się zamykać, gdy przeciwnik zbliży się na sześć pól. Brama zaczeka, jeśli wrogie oddziały nadal zajmują jej kafelek.
+- W panelu bramy można wyłączyć lub ponownie włączyć automatykę. Ustawienie przechowuje się w zapisie; wcześniejsze zapisy zachowują domyślne włączone zachowanie.
+- Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.
+
+
+### Pociski wież strażniczych — uzupełnienie
+
+- Wieże wysyłają teraz widoczne strzały ASCII, a obrażenia są naliczane po dotarciu pocisku do celu.
+- Wieża wybiera kolejny cel z uwzględnieniem obrażeń, które już lecą w jego kierunku. Ogranicza to marnowanie ognia kilku wież na tę samą jednostkę.
+- Weryfikacja: nie wykonano testów ani buildu dla tej zmiany.

@@ -8,7 +8,8 @@ export type TerrainKind =
   | "stone"
   | "iron"
   | "tar"
-  | "moat";
+  | "moat"
+  | "moat-plan";
 
 export interface GridTile {
   col: number;
@@ -38,12 +39,9 @@ const ROWS = 100;
 const TILE_WIDTH = 26;
 const TILE_HEIGHT = 18;
 const HEIGHT_STEP = 3;
-const ROW_ORIGIN = ROWS - 1;
-const HALF_TILE_X = TILE_WIDTH / 2;
-const HALF_TILE_Y = TILE_HEIGHT / 2;
 export const GRID_PIVOT = {
-  x: HALF_TILE_X * (COLUMNS - 1),
-  y: HALF_TILE_Y * (ROWS - 1)
+  x: (COLUMNS * TILE_WIDTH) / 2,
+  y: (ROWS * TILE_HEIGHT) / 2
 };
 
 const WATER_PATH: WorldPoint[] = [
@@ -144,8 +142,8 @@ export function createWorldGrid(): WorldGrid {
   for (let row = 0; row < ROWS; row += 1) {
     for (let col = 0; col < COLUMNS; col += 1) {
       const base = {
-        x: HALF_TILE_X * (col - row + ROW_ORIGIN),
-        y: HALF_TILE_Y * (col + row)
+        x: (col + 0.5) * TILE_WIDTH,
+        y: (row + 0.5) * TILE_HEIGHT
       };
       const terrain = terrainAt(base, col, row);
       tiles.push({ col, row, ...terrain });
@@ -170,28 +168,31 @@ export function worldPositionForCell(grid: WorldGrid, col: number, row: number):
   const tile = tileAt(grid, col, row);
   if (!tile) return null;
   return {
-    x: (grid.tileWidth / 2) * (col - row + ROW_ORIGIN),
-    y: (grid.tileHeight / 2) * (col + row) - tile.elevation * grid.heightStep
+    x: (col + 0.5) * grid.tileWidth,
+    y: (row + 0.5) * grid.tileHeight - tile.elevation * grid.heightStep
   };
 }
 
 export function worldToCell(grid: WorldGrid, point: WorldPoint): GridTile | null {
+  if (point.x < 0 || point.y < 0 || point.x >= grid.columns * grid.tileWidth ||
+      point.y >= grid.rows * grid.tileHeight) return null;
+  const roughCol = Math.floor(point.x / grid.tileWidth);
+  const roughRow = Math.floor(point.y / grid.tileHeight);
   const halfWidth = grid.tileWidth / 2;
   const halfHeight = grid.tileHeight / 2;
-  const roughCol = Math.round(((point.x / halfWidth - ROW_ORIGIN) + point.y / halfHeight) / 2);
-  const roughRow = Math.round((point.y / halfHeight - (point.x / halfWidth - ROW_ORIGIN)) / 2);
   let nearest: GridTile | null = null;
   let nearestDistance = Infinity;
-  for (let row = roughRow - 4; row <= roughRow + 4; row += 1) {
-    for (let col = roughCol - 4; col <= roughCol + 4; col += 1) {
+
+  // Search nearby rows because elevation moves a tile's visible center upward.
+  for (let row = roughRow - 2; row <= roughRow + 2; row += 1) {
+    for (let col = roughCol - 1; col <= roughCol + 1; col += 1) {
       const tile = tileAt(grid, col, row);
       if (!tile) continue;
       const center = worldPositionForCell(grid, col, row);
       if (!center) continue;
       const dx = Math.abs(center.x - point.x);
       const dy = Math.abs(center.y - point.y);
-      // A point belongs to a diamond tile only while inside its projected footprint.
-      if (dx / halfWidth + dy / halfHeight > 1) continue;
+      if (dx > halfWidth || dy > halfHeight) continue;
       const distance = dx * dx + dy * dy;
       if (distance < nearestDistance ||
           (distance === nearestDistance && tile.elevation > (nearest?.elevation ?? -Infinity))) {
@@ -291,42 +292,6 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   return reversed;
 }
 
-/** Positive quarter-turns rotate the map clockwise, matching the screen's downward Y axis. */
-export function rotateOffset(point: WorldPoint, quarterTurns: number): WorldPoint {
-  const turns = ((quarterTurns % 4) + 4) % 4;
-  if (turns === 1) return { x: -point.y, y: point.x };
-  if (turns === 2) return { x: -point.x, y: -point.y };
-  if (turns === 3) return { x: point.y, y: -point.x };
-  return { x: point.x, y: point.y };
-}
-
-
-export interface MapCameraTransform {
-  position: WorldPoint;
-  pivot: WorldPoint;
-  zoom: number;
-  quarterTurns: number;
-}
-
-/** Convert world coordinates to canvas-local screen coordinates for a rotated map camera. */
-export function worldToViewport(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
-  const offset = rotateOffset({
-    x: (point.x - camera.pivot.x) * camera.zoom,
-    y: (point.y - camera.pivot.y) * camera.zoom
-  }, camera.quarterTurns);
-  return { x: camera.position.x + offset.x, y: camera.position.y + offset.y };
-}
-
-/** Inverse of worldToViewport; used for hit testing, selection and world-space commands. */
-export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
-  const offset = rotateOffset({
-    x: (point.x - camera.position.x) / camera.zoom,
-    y: (point.y - camera.position.y) / camera.zoom
-  }, -camera.quarterTurns);
-  return { x: camera.pivot.x + offset.x, y: camera.pivot.y + offset.y };
-}
-
-/** True only when a world point lands inside the actual screen rectangle. */
 export function isWorldPointInViewport(
   point: WorldPoint,
   camera: MapCameraTransform,

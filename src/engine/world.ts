@@ -3,7 +3,7 @@ import { addGlyph, addWord, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
-import { createWorldGrid, GRID_PIVOT, worldPositionForCell, type WorldGrid, type TerrainKind } from "./grid";
+import { createWorldGrid, worldPositionForCell, type WorldGrid, type TerrainKind } from "./grid";
 
 export type EntityKind = "building" | "unit";
 export type Faction = "player" | "enemy" | "neutral";
@@ -38,6 +38,10 @@ export interface GameEntity {
   gridCol?: number;
   gridRow?: number;
   gateOpen?: boolean;
+  gateAutoClose?: boolean;
+  workProgress?: number;
+  moatWorkTargetId?: string;
+  moatWorkMode?: "dig" | "fill";
   underlyingTerrain?: TerrainKind;
   underlyingWalkable?: boolean;
   underlyingBuildable?: boolean;
@@ -60,281 +64,52 @@ export interface WorldState {
 }
 
 const WORLD_WIDTH = 2600;
-const WORLD_HEIGHT = 1850;
+const WORLD_HEIGHT = 1800;
 
-function random(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
-
-function insideWorldDiamond(x: number, y: number): boolean {
-  return Math.abs(x - GRID_PIVOT.x) / GRID_PIVOT.x + Math.abs(y - GRID_PIVOT.y) / GRID_PIVOT.y <= 1;
-}
-
-function addTree(parent: Container, x: number, y: number, scale: number, seed: number): void {
-  const type = Math.abs(seed) % 5;
-  const drawings: readonly (readonly [string, number, number, number, string])[][] = [
-    [
-      ["♣", -9, -8, 21, "#638651"], ["♧", 8, -10, 19, "#81985c"],
-      ["♣", 0, 2, 20, "#466a58"], ["│", 1, 16, 14, "#79553a"]
-    ],
-    [
-      ["▲", 0, -13, 21, "#638651"], ["▲", -8, -4, 19, "#47734a"],
-      ["▲", 8, -4, 19, "#81985c"], ["╫", 0, 13, 15, "#6d563e"]
-    ],
-    [
-      ["♧", -8, -9, 18, "#81985c"], ["♧", 8, -8, 18, "#9aa66a"],
-      ["♧", 0, 2, 19, "#638651"], ["│", 0, 16, 15, "#b9b8a4"]
-    ],
-    [
-      ["❧", -10, -9, 18, "#6f865a"], ["♧", 0, -13, 19, "#a0a56a"],
-      ["❧", 10, -8, 18, "#466a58"], ["❧", 0, 4, 17, "#81985c"],
-      ["│", 0, 17, 14, "#79553a"]
-    ],
-    [
-      ["♧", -8, -8, 18, "#638651"], ["♧", 8, -9, 18, "#9aa66a"],
-      ["♧", 0, 3, 19, "#466a58"], ["│", 0, 16, 14, "#79553a"],
-      ["●", -6, 1, 7, "#d0b16d"]
-    ]
-  ];
-  for (const [char, ox, oy, size, color] of drawings[type] ?? drawings[0]!) {
-    const px = x + ox * scale;
-    const py = y + oy * scale;
-    if (!insideWorldDiamond(px, py)) continue;
-    addGlyph(parent, {
-      char, x: px, y: py, size: size * scale, color,
-      alpha: 0.94, weight: "bold", material: "terrain", height: 0.16,
-      brightness: oy < 0 ? 1.18 : 0.94
-    });
-  }
-}
-
-function addForest(parent: Container, centerX: number, centerY: number, radiusX: number, radiusY: number, seed: number): void {
-  const placements = [
-    [-0.62, -0.18], [0, -0.55], [0.62, -0.2],
-    [-0.42, 0.30], [0.22, 0.16], [0.70, 0.34], [-0.08, 0.66]
-  ] as const;
-  placements.forEach(([offsetX, offsetY], index) => {
-    const x = centerX + offsetX * radiusX;
-    const y = centerY + offsetY * radiusY;
-    if (!insideWorldDiamond(x, y)) return;
-    addTree(parent, x, y, 0.82 + ((seed + index * 3) % 4) * 0.035, seed + index * 31);
-  });
-}
-
-function addQuadraticPath(parent: Container, start: { x: number; y: number }, control: { x: number; y: number }, end: { x: number; y: number }, count: number, seed: number): void {
-  for (let i = 0; i <= count; i += 1) {
-    const t = i / count;
-    const inverse = 1 - t;
-    const x = inverse * inverse * start.x + 2 * inverse * t * control.x + t * t * end.x;
-    const y = inverse * inverse * start.y + 2 * inverse * t * control.y + t * t * end.y;
-    const phase = (seed % 11) * 0.21;
-    const pointX = x + Math.sin(t * Math.PI * 8 + phase) * 2.5;
-    const pointY = y + Math.cos(t * Math.PI * 7 + phase) * 1.8;
-    if (!insideWorldDiamond(pointX, pointY)) continue;
-    const milestone = i % 5 === 0;
-    addGlyph(parent, {
-      char: milestone ? "╱" : "·",
-      x: pointX, y: pointY, size: milestone ? 11 : 7,
-      color: milestone ? "#897653" : "#71664f",
-      alpha: milestone ? 0.72 : 0.48,
-      material: "terrain"
-    });
-  }
-}
-
-function addRiver(parent: Container): void {
-  const course = [
-    { x: 1350, y: 180 }, { x: 1450, y: 300 }, { x: 1580, y: 430 },
-    { x: 1720, y: 580 }, { x: 1840, y: 760 }, { x: 1920, y: 930 },
-    { x: 1850, y: 1110 }, { x: 1710, y: 1270 }
-  ];
-  const pointAt = (progress: number): { x: number; y: number } => {
-    const position = progress * (course.length - 1);
-    const segment = Math.min(course.length - 2, Math.floor(position));
-    const local = position - segment;
-    const start = course[segment]!;
-    const end = course[segment + 1]!;
-    return {
-      x: start.x + (end.x - start.x) * local,
-      y: start.y + (end.y - start.y) * local
-    };
-  };
-
-  for (let i = 0; i <= 72; i += 1) {
-    const center = pointAt(i / 72);
-    const bend = Math.sin(i * 0.31) * 3;
-    addGlyph(parent, {
-      char: i % 4 === 0 ? "≈" : "~",
-      x: center.x + bend,
-      y: center.y,
-      size: i % 4 === 0 ? 18 : 15,
-      color: i % 4 === 0 ? "#77b6c5" : "#43839b",
-      alpha: 0.82,
-      rotation: -0.18,
-      material: "terrain", height: 0.03, animated: true, entityId: "terrain:water"
-    });
-  }
-
-  for (let i = 6; i < 72; i += 9) {
-    const center = pointAt(i / 72);
-    const side = i % 2 === 0 ? -1 : 1;
-    addGlyph(parent, {
-      char: "❧",
-      x: center.x + side * 48,
-      y: center.y + side * 7,
-      size: 14,
-      color: "#70895f",
-      alpha: 0.76,
-      material: "terrain"
-    });
-  }
-}
-
-function addTerrain(layers: WorldLayers): void {
-  const rand = random(1204);
-  addRiver(layers.details);
-  addQuadraticPath(layers.details, { x: 100, y: 1015 }, { x: 630, y: 1080 }, { x: 1190, y: 930 }, 54, 91);
-  addQuadraticPath(layers.details, { x: 1190, y: 930 }, { x: 1370, y: 1190 }, { x: 1510, y: 1660 }, 40, 92);
-  addQuadraticPath(layers.details, { x: 1190, y: 930 }, { x: 1280, y: 630 }, { x: 1610, y: 480 }, 34, 93);
-
-  addForest(layers.details, 900, 500, 140, 105, 33);
-  addForest(layers.details, 1900, 930, 155, 110, 39);
-  addForest(layers.details, 1180, 1160, 125, 95, 45);
-  addForest(layers.details, 1700, 1410, 145, 115, 51);
-
-  const rockOutcrops = [
-    { x: 1320, y: 1380, rx: 175, ry: 115, count: 10 },
-    { x: 670, y: 770, rx: 110, ry: 76, count: 7 },
-    { x: 2040, y: 760, rx: 115, ry: 70, count: 7 }
-  ];
-  for (const patch of rockOutcrops) {
-    for (let i = 0; i < patch.count; i += 1) {
-      const angle = rand() * Math.PI * 2;
-      const distance = Math.sqrt(rand());
-      const x = patch.x + Math.cos(angle) * patch.rx * distance;
-      const y = patch.y + Math.sin(angle) * patch.ry * distance;
-      if (!insideWorldDiamond(x, y)) continue;
-      const color = ["#8d9792", "#b5b5a6", "#9d8c75"][i % 3]!;
-      addGlyph(layers.details, {
-        char: i % 3 === 0 ? "▲" : i % 3 === 1 ? "◆" : "◈",
-        x, y, size: 17 + (i % 3) * 2.5, color,
-        alpha: 0.82, rotation: 0.18,
-        material: "terrain", height: 0.08
-      });
-    }
-  }
-
-  const meadows = [
-    { x: 600, y: 530 }, { x: 1040, y: 1450 },
-    { x: 1570, y: 650 }, { x: 2050, y: 1160 }
-  ];
-  const flowers = ["✿", "✿", "❧", "·"] as const;
-  const flowerColors = ["#d9c27f", "#c77e67", "#89a46c"] as const;
-  meadows.forEach((meadow, patchIndex) => {
-    for (let row = 0; row < 2; row += 1) {
-      for (let col = 0; col < 4; col += 1) {
-        const index = row * 4 + col;
-        const x = meadow.x + (col - 1.5) * 18;
-        const y = meadow.y + (row - 0.5) * 17;
-        if (!insideWorldDiamond(x, y)) continue;
-        addGlyph(layers.details, {
-          char: flowers[(index + patchIndex) % flowers.length]!, x, y,
-          size: 10 + (index % 3) * 2,
-          color: flowerColors[(index + patchIndex) % flowerColors.length]!,
-          alpha: 0.84,
-          material: "terrain"
-        });
-      }
-    }
-  });
-
-  for (let row = 0; row < 4; row += 1) {
-    for (let col = 0; col < 9; col += 1) {
-      const x = 480 + col * 24 + row * 2;
-      const y = 1130 + row * 17 + Math.sin(col * 0.55) * 4;
-      if (!insideWorldDiamond(x, y)) continue;
-      addGlyph(layers.details, {
-        char: col % 2 === 0 ? "╱" : "╲",
-        x, y, size: 15,
-        color: "#806c48", alpha: 0.62, material: "terrain"
-      });
-    }
-  }
+function insideWorldBounds(x: number, y: number): boolean {
+  return x >= 0 && x <= WORLD_WIDTH && y >= 0 && y <= WORLD_HEIGHT;
 }
 
 function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDisplay; rise: number }[] {
   const elevationMarks: { glyph: GlyphDisplay; rise: number }[] = [];
-  const featureMarks: Record<Exclude<TerrainKind, "sand">, { chars: readonly string[]; colors: readonly string[]; size: number; alpha: number }> = {
-    oasis: { chars: ["♧", "❧"], colors: ["#91ae70", "#b0bf7c"], size: 13, alpha: 0.84 },
-    forest: { chars: ["♣", "♧"], colors: ["#638651", "#81985c"], size: 13, alpha: 0.86 },
-    water: { chars: ["≈", "~"], colors: ["#63a8bd", "#8ac4cb"], size: 14, alpha: 0.88 },
-    hill: { chars: ["⌃", "∧"], colors: ["#a28d61", "#b39a69"], size: 12, alpha: 0.82 },
-    cliff: { chars: ["▲", "▴"], colors: ["#a4a59a", "#c2baa7"], size: 15, alpha: 0.9 },
-    stone: { chars: ["◈", "◇"], colors: ["#b4b8ad", "#d0d0c1"], size: 14, alpha: 0.9 },
-    iron: { chars: ["◆", "♦"], colors: ["#bb744f", "#d18a61"], size: 14, alpha: 0.92 },
-    tar: { chars: ["◉", "●"], colors: ["#71636d", "#88737c"], size: 13, alpha: 0.86 },
-    moat: { chars: ["≈", "~"], colors: ["#63a8bd", "#8ac4cb"], size: 14, alpha: 0.88 }
+  const terrainStyles: Record<TerrainKind, { glyph: string; colors: readonly string[]; size: number; alpha: number }> = {
+    sand: { glyph: ".", colors: ["#111923", "#1a2230", "#263245"], size: 10, alpha: 0.82 },
+    oasis: { glyph: ",", colors: ["#12634e", "#1b8a6b", "#46b995"], size: 12, alpha: 0.92 },
+    forest: { glyph: "T", colors: ["#164c3a", "#1f7d5d", "#2ec4b6"], size: 13, alpha: 0.94 },
+    water: { glyph: "~", colors: ["#006f91", "#0096c7", "#54c3de"], size: 13, alpha: 0.94 },
+    hill: { glyph: "^", colors: ["#66553b", "#9a8054", "#c0a272"], size: 12, alpha: 0.9 },
+    cliff: { glyph: "▲", colors: ["#68737a", "#8e9eab", "#c8d6e5"], size: 14, alpha: 0.96 },
+    stone: { glyph: "^", colors: ["#6e7b84", "#8e9eab", "#c8d6e5"], size: 14, alpha: 0.96 },
+    iron: { glyph: "%", colors: ["#873c25", "#d95d2b", "#f28b50"], size: 14, alpha: 0.96 },
+    tar: { glyph: "o", colors: ["#351b43", "#6a2c91", "#ad68cf"], size: 13, alpha: 0.94 },
+    moat: { glyph: "~", colors: ["#006f91", "#0096c7", "#54c3de"], size: 13, alpha: 0.94 },
+    "moat-plan": { glyph: ".", colors: ["#00404e", "#005f73", "#178ca0"], size: 13, alpha: 0.9 }
   };
-  const sandColors = ["#4b563d", "#566044", "#625d43"] as const;
+  const brightnessLevels = [0.78, 1, 1.2] as const;
 
   for (const tile of grid.tiles) {
     const point = worldPositionForCell(grid, tile.col, tile.row);
-    if (!point || point.x < 0 || point.x > WORLD_WIDTH || point.y < 0 || point.y > WORLD_HEIGHT) continue;
+    if (!point || !insideWorldBounds(point.x, point.y)) continue;
     const seed = (tile.col * 73856093 ^ tile.row * 19349663) >>> 0;
-    const rise = tile.elevation * grid.heightStep;
-    const isSand = tile.terrain === "sand";
-    const variation = seed % 3;
-    let char: string;
-    let color: string;
-    let size: number;
-    let alpha: number;
-    let height: number;
-
-    if (isSand) {
-      if (seed % 6 !== 0) continue;
-      char = variation === 0 ? "·" : variation === 1 ? "˙" : "'";
-      color = sandColors[variation]!;
-      size = 8.5 + variation * 0.8;
-      alpha = 0.38 + variation * 0.035;
-      height = Math.max(0, Math.min(1, tile.elevation / 4));
-    } else {
-      const stride =
-        tile.terrain === "forest" ? 8 :
-        tile.terrain === "water" || tile.terrain === "moat" ? 3 :
-        tile.terrain === "hill" ? 5 :
-        tile.terrain === "cliff" ? 4 :
-        tile.terrain === "stone" || tile.terrain === "iron" ? 5 : 6;
-      if (seed % stride !== 0) continue;
-      const mark = featureMarks[tile.terrain as Exclude<TerrainKind, "sand">];
-      char = mark.chars[variation % mark.chars.length]!;
-      color = mark.colors[variation % mark.colors.length]!;
-      size = mark.size + (variation === 0 ? 0 : 1.2);
-      alpha = mark.alpha;
-      height = Math.max(0, Math.min(1, tile.elevation / 4));
-    }
-
+    const shade = seed % 3;
+    const style = terrainStyles[tile.terrain];
+    const rise = Math.max(0, tile.elevation) * grid.heightStep;
     const glyph = addGlyph(layers.terrain, {
-      char, x: point.x, y: point.y, size, color, alpha,
-      material: "terrain", height,
+      char: style.glyph,
+      x: point.x,
+      y: point.y,
+      size: style.size,
+      color: style.colors[shade]!,
+      alpha: style.alpha,
+      brightness: brightnessLevels[shade],
+      weight: tile.terrain === "iron" || tile.terrain === "stone" || tile.terrain === "cliff" ? "bold" : "normal",
+      material: "terrain",
+      height: Math.max(0, Math.min(1, tile.elevation / 4)),
       normal: tile.terrain === "cliff" ? [0.0, 0.82, 0.57] : tile.terrain === "hill" ? [0.18, 0.34, 0.92] : [0.0, 0.0, 1.0],
       entityId: "terrain:" + tile.terrain,
-      animated: tile.terrain === "water" || tile.terrain === "oasis" || tile.terrain === "tar"
+      animated: tile.terrain === "water"
     });
     elevationMarks.push({ glyph, rise });
-
-    if (tile.terrain === "cliff" && seed % 9 === 0) {
-      const lowerGlyph = addGlyph(layers.terrain, {
-        char: "▓", x: point.x + 2, y: point.y + 6, size: 11,
-        color: "#777d79", alpha: 0.7, material: "terrain",
-        height: height * 0.75, normal: [0.0, 0.78, 0.62],
-        entityId: "terrain:cliff"
-      });
-      elevationMarks.push({ glyph: lowerGlyph, rise });
-    }
   }
   return elevationMarks;
 }
@@ -343,6 +118,24 @@ function makeKeep(parent: Container, x: number, y: number): Container {
   const group = new Container();
   parent.addChild(group);
   drawTeutonicAsset(group, "keep", 0, -4, { scale: 1.0, faction: "order", label: "DONŻON" });
+  group.position.set(x, y);
+  return group;
+}
+
+function makeEnemyStructure(
+  parent: Container,
+  kind: "keep" | "stockpile" | "barracks",
+  x: number,
+  y: number,
+  label: string
+): Container {
+  const group = new Container();
+  parent.addChild(group);
+  drawTeutonicAsset(group, kind, 0, -4, {
+    scale: kind === "keep" ? 0.94 : 0.82,
+    faction: "enemy",
+    label
+  });
   group.position.set(x, y);
   return group;
 }
@@ -390,8 +183,10 @@ function makeUnit(
   ).slice(0, Math.max(1, Math.min(4, count)));
   const role = unitClass ?? (variant === 1 ? "archers" : variant === 2 ? "cavalry" : variant === 3 ? "raiders" : "pikemen");
   const unitArt: Record<string, TeutonicAssetKind> = {
-    archers: "archer", crossbowmen: "crossbowman", pikemen: "spearman",
-    swordsmen: "knight", cavalry: "cavalry", raiders: "sergeant", lord: "lord"
+    archers: "archer", "arab-archers": "archer", crossbowmen: "crossbowman",
+    pikemen: "spearman", slaves: "spearman", macemen: "sergeant",
+    swordsmen: "knight", assassins: "knight", cavalry: "cavalry",
+    knights: "cavalry", "horse-archers": "cavalry", raiders: "sergeant", lord: "lord"
   };
   const faction = team === "enemy" || variant === 3 ? "enemy" : "order";
   offsets.forEach(([ox, oy]) => {
@@ -436,7 +231,7 @@ export function createFortification(
   col: number,
   row: number
 ): GameEntity | null {
-  if (!canPlaceFortification(grid, col, row)) return null;
+  if (!canPlaceFortification(grid, col, row, kind)) return null;
   const point = worldPositionForCell(grid, col, row);
   const tile = grid.tiles[row * grid.columns + col];
   if (!point || !tile) return null;
@@ -447,13 +242,21 @@ export function createFortification(
     "wall-low": { name: "Mur niski", glyph: "▥", color: "#9daeb7", size: 29, health: 240 },
     "gate-small": { name: "Brama mała", glyph: "╫", color: "#c5a36d", size: 36, health: 320 },
     "gate-large": { name: "Brama duża", glyph: "╬", color: "#d2ae72", size: 44, health: 420 },
-    moat: { name: "Fosa", glyph: "≈", color: "#577f89", size: 37, health: 200 }
+    "moat-plan": { name: "Plan fosy", glyph: "░", color: "#08758b", size: 30, health: 100 },
+    moat: { name: "Fosa", glyph: "≈", color: "#577f89", size: 37, health: 200 },
+    bridge: { name: "Most drewniany", glyph: "╪", color: "#d2ae72", size: 34, health: 240 }
   };
   const visual = visuals[kind];
   if (kind === "moat") {
     addGlyph(group, { char: "≈", x: -9, y: 1, size: 26, color: "#416f7b", alpha: 0.9, material: "terrain" });
     addGlyph(group, { char: "≈", x: 9, y: -3, size: 26, color: "#628b93", alpha: 0.86, material: "terrain" });
     addGlyph(group, { char: "·", x: 0, y: 8, size: 12, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
+  } else if (kind === "moat-plan") {
+    addGlyph(group, { char: "░", x: 0, y: 0, size: 30, color: "#08758b", alpha: 0.92, material: "terrain" });
+    addGlyph(group, { char: "·", x: 0, y: 9, size: 10, color: "#75cddd", alpha: 0.65, material: "terrain" });
+  } else if (kind === "bridge") {
+    addGlyph(group, { char: "╪", x: 0, y: 0, size: 31, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
+    addGlyph(group, { char: "═", x: 0, y: 7, size: 25, color: "#936b45", alpha: 0.92, material: "building" });
   } else {
     const isGate = kind === "gate-small" || kind === "gate-large";
     drawTeutonicAsset(group, isGate ? "gate" : "wall", 0, 0, {
@@ -472,16 +275,22 @@ export function createFortification(
   const created = entity(
     group, id, visual.name, "building",
     kind === "moat" ? "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia." :
-      kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
-        "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
-    kind === "moat" ? "OBRONA · FOSA" : kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
+      kind === "moat-plan" ? "Wyznaczone pole fosy. Zaznacz włóczników, pałkarzy lub niewolników i kliknij plan, aby go wykopać." :
+        kind === "bridge" ? "Drewniany most nad wykopaną fosą. Przywraca przejście; można go zburzyć niezależnie od fosy." :
+          kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
+            "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
+    kind === "moat" ? "OBRONA · FOSA" : kind === "moat-plan" ? "OBRONA · PLAN FOSY" :
+      kind === "bridge" ? "OBRONA · MOST" :
+        kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
     point.x, point.y, visual.health, undefined, "player", kind
   );
   created.maxHealth = visual.health;
   created.fortificationKind = kind;
+  if (kind === "moat-plan" || kind === "moat") created.workProgress = 0;
   created.gridCol = col;
   created.gridRow = row;
   created.gateOpen = false;
+  created.gateAutoClose = kind === "gate-small" || kind === "gate-large";
   created.underlyingTerrain = tile.terrain;
   created.underlyingWalkable = tile.walkable;
   created.underlyingBuildable = tile.buildable;
@@ -490,6 +299,22 @@ export function createFortification(
     return null;
   }
   return created;
+}
+
+export function completeMoatPlan(grid: WorldGrid, entity: GameEntity): boolean {
+  if (entity.fortificationKind !== "moat-plan") return false;
+  entity.fortificationKind = "moat";
+  entity.name = "Fosa";
+  entity.role = "OBRONA · FOSA";
+  entity.description = "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia.";
+  entity.maxHealth = 200;
+  entity.health = 200;
+  entity.workProgress = 0;
+  entity.group.removeChildren().forEach((child) => child.destroy({ children: true }));
+  addGlyph(entity.group, { char: "≈", x: -9, y: 1, size: 26, color: "#416f7b", alpha: 0.9, material: "terrain" });
+  addGlyph(entity.group, { char: "≈", x: 9, y: -3, size: 26, color: "#628b93", alpha: 0.86, material: "terrain" });
+  addGlyph(entity.group, { char: "·", x: 0, y: 8, size: 12, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
+  return applyFortificationToTile(grid, entity);
 }
 
 export function createCombatSquad(
@@ -502,13 +327,21 @@ export function createCombatSquad(
   team: Faction = "player"
 ): GameEntity {
   const variants: Record<string, number> = {
-    pikemen: 0, archers: 1, cavalry: 2, raiders: 3, crossbowmen: 4, swordsmen: 5, lord: 0
+    pikemen: 0, slaves: 0, archers: 1, "arab-archers": 1, cavalry: 2, knights: 2,
+    "horse-archers": 2, raiders: 3, crossbowmen: 4, swordsmen: 5, macemen: 5,
+    assassins: 5, lord: 0
   };
   const labels: Record<string, { name: string; role: string; description: string }> = {
-    pikemen: { name: "Pikinierzy", role: "PIKINIERZY · ODDZIAŁ", description: "Piechota z pikami. Broń pochodzi ze Zbrojowni." },
+    pikemen: { name: "Włócznicy", role: "WŁÓCZNICY · ODDZIAŁ", description: "Piechota z długą bronią; może walczyć w zwarciu i kopie fosy." },
     archers: { name: "Łucznicy", role: "ŁUCZNICY · ODDZIAŁ", description: "Piechota dystansowa uzbrojona w łuki." },
+    "arab-archers": { name: "Łucznicy arabscy", role: "ŁUCZNICY ARABSCY · NAJEMNICY", description: "Łucznicy wynajmowani za złoto bez pobierania broni ze Zbrojowni." },
     crossbowmen: { name: "Kusznicy", role: "KUSZNICY · ODDZIAŁ", description: "Cięższa piechota dystansowa uzbrojona w kusze." },
-    swordsmen: { name: "Szermierze", role: "SZERMIERZE · ODDZIAŁ", description: "Piechota walcząca mieczami." },
+    macemen: { name: "Pałkarze", role: "PAŁKARZE · ODDZIAŁ", description: "Szybka piechota do walki wręcz." },
+    swordsmen: { name: "Zbrojni", role: "ZBROJNI · ODDZIAŁ", description: "Ciężka piechota walcząca mieczami i chroniona pancerzem." },
+    knights: { name: "Rycerze", role: "RYCERZE · KAWALERIA", description: "Szybki oddział konny, który nie wchodzi na korony murów." },
+    slaves: { name: "Niewolnicy", role: "NIEWOLNICY · NAJEMNICY", description: "Tani oddział najemny; ataki mogą podpalać budynki." },
+    assassins: { name: "Asasyni", role: "ASASYN · NAJEMNICY", description: "Szybka piechota najemna do walki w zwarciu." },
+    "horse-archers": { name: "Konna łucznicy", role: "KONNI ŁUCZNICY · NAJEMNICY", description: "Ruchliwi strzelcy mogący utrzymywać dystans podczas ruchu." },
     cavalry: { name: "Kawaleria", role: "KAWALERIA · ODDZIAŁ", description: "Ruchliwy oddział konny." },
     raiders: { name: "Rozbójnicy", role: "ROZBÓJNICY · ODDZIAŁ", description: "Wrogi oddział najeźdźców." },
     lord: { name: team === "enemy" ? "Wrogi Lord" : "Lord Castellum", role: "WŁADCA · WARUNEK ZWYCIĘSTWA", description: "Pojedynczy władca. Jego śmierć kończy rozgrywkę." }
@@ -529,7 +362,6 @@ export function createWorld(root: Container): WorldState {
   root.addChild(layers.terrain, layers.details, layers.structures, layers.actors, layers.effects);
 
   const grid = createWorldGrid();
-  addTerrain(layers);
   const elevationMarks = addGridTerrain(layers, grid);
   let isFlattened = false;
   const setFlattened = (flattened: boolean): void => {
@@ -560,6 +392,26 @@ export function createWorld(root: Container): WorldState {
   entities.push(entity(store, "storehouse", "Spichlerz", "building", "Centralny magazyn żywności. Produkty trafiają tu pieszo z gospodarstw.", "GOSPODARKA · SPICHLERZ", storeX, storeY, 100));
   const stockpile = createStorageBuilding(layers.structures, "stockpile", 0, 715, 1080);
   entities.push(stockpile);
+
+  const enemyKeepX = 2250;
+  const enemyKeepY = 520;
+  const enemyKeep = makeEnemyStructure(layers.structures, "keep", enemyKeepX, enemyKeepY, "WROGI DONŻON");
+  entities.push(entity(enemyKeep, "enemy-keep", "Donżon przeciwnika", "building",
+    "Główna siedziba wrogiego Lorda. Można ją zniszczyć, aby przełamać obronę.",
+    "TWIERDZA · SIEDZIBA WROGA", enemyKeepX, enemyKeepY, 100, undefined, "enemy"));
+  const enemyStockpileX = 2400;
+  const enemyStockpileY = 650;
+  const enemyStockpile = makeEnemyStructure(layers.structures, "stockpile", enemyStockpileX, enemyStockpileY, "SKŁAD WROGA");
+  entities.push(entity(enemyStockpile, "enemy-stockpile", "Skład przeciwnika", "building",
+    "Wrogie zaplecze zaopatrzenia. Drewniana zabudowa może zająć się ogniem.",
+    "GOSPODARKA · WRÓG", enemyStockpileX, enemyStockpileY, 100, undefined, "enemy"));
+  const enemyBarracksX = 2135;
+  const enemyBarracksY = 700;
+  const enemyBarracks = makeEnemyStructure(layers.structures, "barracks", enemyBarracksX, enemyBarracksY, "KOSZARY WROGA");
+  entities.push(entity(enemyBarracks, "enemy-barracks", "Koszary przeciwnika", "building",
+    "Wrogie koszary. Stanowią cel dla piechoty oraz źródło kolejnych fal.",
+    "WOJSKO · WRÓG", enemyBarracksX, enemyBarracksY, 100, undefined, "enemy"));
+
   for (const [index, node] of HUNTING_NODES.entries()) {
     addGlyph(layers.details, { char: "♞", x: node.x, y: node.y, size: 23, color: "#c2ad83", alpha: 0.88, stroke: "#10140f", strokeWidth: 1 });
     addWord(layers.details, "JELENIE " + (index + 1), node.x, node.y + 20, 7, "#c2ad83", 0.72);
@@ -600,18 +452,34 @@ export function createWorld(root: Container): WorldState {
   return { entities, layers, grid, setFlattened };
 }
 
-export function createWatchtower(parent: Container, x: number, y: number, index: number): GameEntity {
+export function createWatchtower(
+  parent: Container,
+  x: number,
+  y: number,
+  index: number,
+  team: "player" | "enemy" = "player"
+): GameEntity {
   const group = new Container();
   parent.addChild(group);
-  drawTeutonicAsset(group, "watchtower", 0, -4, { scale: 1.12, faction: "order", label: "WIEŻA" });
+  const botTower = team === "enemy";
+  drawTeutonicAsset(group, "watchtower", 0, -4, {
+    scale: 1.12,
+    faction: botTower ? "enemy" : "order",
+    label: botTower ? "WIEŻA WROGA" : "WIEŻA"
+  });
   group.position.set(x, y);
-  return entity(group, `watchtower-${index}`, "Wieża strażnicza", "building", "Posterunek obserwacyjny nad traktem. Zwiększa kontrolę nad okolicą i ostrzega przed zagrożeniem.", "OBRONA · POSTERUNEK", x, y, 100);
+  const id = botTower ? `bot-watchtower-${index}` : `watchtower-${index}`;
+  return entity(
+    group, id, botTower ? "Wieża strażnicza wroga" : "Wieża strażnicza", "building",
+    "Posterunek obserwacyjny nad traktem. Zwiększa kontrolę nad okolicą i ostrzega przed zagrożeniem.",
+    botTower ? "OBRONA · WRÓG" : "OBRONA · POSTERUNEK", x, y, 100, undefined, team
+  );
 }
 
 export const WORLD_SIZE = { width: WORLD_WIDTH, height: WORLD_HEIGHT };
 
 
-export type TownBuildingType = "hovel" | "chapel" | "church" | "cathedral" | "inn" | "good" | "bad";
+export type TownBuildingType = "hovel" | "chapel" | "church" | "cathedral" | "inn" | "good" | "bad" | "mercenary-camp";
 
 export function createTownBuilding(
   parent: Container,
@@ -629,12 +497,13 @@ export function createTownBuilding(
     cathedral: { glyph: "♜", name: "Katedra", role: "RELIGIA · +2 POPULARNOŚCI", color: "#e3d3a4", label: "KATEDRA" },
     inn: { glyph: "♨", name: "Gospoda", role: "GOSPODA · 1 KARCZMARZ", color: "#d4ab69", label: "GOSPODA" },
     good: { glyph: "✿", name: "Ogród", role: "DOBRA RZECZ · STRACH", color: "#79c77e", label: "OGRÓD" },
-    bad: { glyph: "†", name: "Szubienica", role: "ZŁA RZECZ · STRACH", color: "#d16d65", label: "SZUBIENICA" }
+    bad: { glyph: "†", name: "Szubienica", role: "ZŁA RZECZ · STRACH", color: "#d16d65", label: "SZUBIENICA" },
+    "mercenary-camp": { glyph: "⚑", name: "Obóz najemników", role: "NAJEMNICY · ZŁOTO", color: "#d49b62", label: "OBÓZ NAJEMNIKÓW" }
   };
   const visual = visuals[type];
   const townArt: Record<TownBuildingType, TeutonicAssetKind> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral",
-    inn: "inn", good: "garden", bad: "gallows"
+    inn: "inn", good: "garden", bad: "gallows", "mercenary-camp": "barracks"
   };
   drawTeutonicAsset(group, townArt[type], 0, -4, {
     scale: type === "cathedral" ? 1.0 : 0.95,
@@ -650,7 +519,8 @@ export function createTownBuilding(
     cathedral: "Kapłan błogosławi mieszkańców; katedra daje +2 popularności.",
     inn: "Karczmarz obsługuje do trzydziestu mieszkańców; bonus wymaga piwa dostarczonego ze Składu.",
     good: "Obiekt Dobrych Rzeczy podnosi współczynnik strachu, popularność i obrażenia, ale obniża wydajność pracy.",
-    bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy."
+    bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy.",
+    "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy nie zabierają chłopów ani broni ze Zbrojowni."
   };
   return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100);
 }

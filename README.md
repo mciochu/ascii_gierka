@@ -2,11 +2,11 @@
 
 ![DOMINIUM — ASCII RTS, średniowieczna twierdza na pograniczu](assets/dominium-cover.svg)
 
-A browser-based medieval real-time strategy game built entirely from individually positioned Unicode glyphs.
+A browser-based medieval real-time strategy game built entirely from Unicode glyphs aligned to a clear map grid.
 
 ## Visual direction
 
-The world uses a top-down camera and a freeform typographic renderer. It is not a terminal grid or a screenshot made from text rows: every visible terrain mark, tree, wall, building detail, soldier and effect is a text glyph with its own world position, size, full colour, brightness, opacity, rotation, material, surface height and animation state. Directional shading and offset glyph shadows give those characters readable silhouettes and a stronger sense of depth.
+The world uses a fixed orthogonal tile grid viewed from above. Every terrain cell is a single readable character (`.`, `,`, `T`, `~`, `^`, `%`, `o`), shaded in a restrained multi-level palette. Buildings, walls, troops and effects remain distinct Unicode glyph drawings above that grid, so the battlefield reads as a map instead of scattered marks.
 
 The visual direction is a northern-European medieval world inspired by the Teutonic Order and the Polish–Teutonic frontier: brick-and-limestone castles, timber villages, white mantles with black crosses, red heraldic details, guild workshops, abbeys, banners and medieval field armies. The game keeps its Stronghold-style economy and siege-strategy systems, but the art identity is now distinctly Teutonic rather than generic Crusader desert fantasy.
 
@@ -42,18 +42,19 @@ Production output is generated in `dist/`.
 - **S** stops selected units; **H** makes them hold position.
 - **Ctrl + 1–9** saves a control group; **1–9** selects it.
 - **B** enters watchtower placement; click free ground to build.
+- **Space** opens the tactical blueprint overlay; **V** flattens elevation temporarily.
 - **Middle mouse drag** pans the map; the mouse wheel zooms.
 - **Arrow keys** move the camera; **Esc** returns to selection mode.
 
-The map is rendered on a pure black field. Terrain, water, wood, stone, buildings, friendly troops and enemies use differently coloured Unicode glyphs. Glyph positions are continuous world coordinates and are not restricted to terminal rows or a tile grid.
+The map is rendered on a deep black field, with north fixed at the top and no map rotation. Terrain features use the palette from the Stronghold-inspired ASCII specification; buildings and armies keep their stronger colour and brightness contrast.
 
 ## Design principles
 
-1. Freeform glyph placement, not fixed text rows.
-2. Gameplay coordinates are separate from visual glyph coordinates.
-3. Rendering and simulation remain separate systems.
-4. Glyph density is budgeted and can use level-of-detail rules as the world grows.
-5. The game remains readable at multiple zoom levels.
+1. A stable orthogonal tile grid anchors the battlefield.
+2. Terrain uses one readable glyph per cell; buildings and troops draw above it.
+3. Gameplay coordinates remain separate from decorative glyph details.
+4. The palette and brightness levels separate materials without adding visual noise.
+5. The map remains readable at multiple zoom levels.
 
 
 ## VPS deployment

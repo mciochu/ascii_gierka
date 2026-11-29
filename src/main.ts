@@ -22,7 +22,7 @@ import {
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {
-  createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatSquad, createFortification, completeMoatPlan, createWorld, WORLD_SIZE,
+  createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatSquad, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
 } from "./engine/world";
 import {
@@ -117,7 +117,7 @@ type PlacedStructureCost = {
 };
 
 interface GameSave {
-  version: 2;
+  version: 3;
   savedAt: string;
   simulation: ReturnType<typeof createSimulation>;
   entities: SavedEntity[];
@@ -348,7 +348,9 @@ function hasUnitInsideFootprint(placement: FootprintPlacement): boolean {
 }
 
 function registerBuildingFootprint(entity: GameEntity, placement: FootprintPlacement): boolean {
-  return reserveBuildingFootprint(world.grid, entity, placement);
+  if (!reserveBuildingFootprint(world.grid, entity, placement)) return false;
+  addBuildingFootprintOutline(entity, world.grid, placement);
+  return true;
 }
 
 function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
@@ -400,19 +402,14 @@ function syncBuildPreviewFootprint(
     buildPreviewFootprintMarks = [];
     buildPreviewFootprintKey = nextKey;
     if (footprint) {
-      for (const cell of footprint.cells) {
-        const point = worldPositionForCell(world.grid, cell.col, cell.row);
-        if (!point) continue;
-        buildPreviewFootprintMarks.push(addGlyph(buildPreviewLayer, {
-          char: "▒", x: point.x, y: point.y, size: 23, color, alpha: 0.48,
-          weight: "bold", material: "building"
-        }));
-      }
+      buildPreviewFootprintMarks = drawFootprintOutline(buildPreviewLayer, world.grid, footprint, {
+        color, alpha: 0.34
+      });
     }
   }
   for (const marker of buildPreviewFootprintMarks) {
     marker.style.fill = color;
-    marker.alpha = 0.48;
+    marker.alpha = 0.34;
   }
 }
 
@@ -453,7 +450,7 @@ function updateBuildPreview(clientX: number, clientY: number): void {
 
   if (!buildPreviewRing) {
     buildPreviewRing = addGlyph(buildPreviewLayer, {
-      char: "◇", x: anchor.x, y: anchor.y, size: 54, color, alpha: 0.76,
+      char: "◇", x: anchor.x, y: anchor.y, size: Math.min(32, world.grid.tileWidth * 2.5), color, alpha: 0.76,
       weight: "bold", stroke: "#090d0d", strokeWidth: 1
     });
   } else {
@@ -463,12 +460,12 @@ function updateBuildPreview(clientX: number, clientY: number): void {
   }
   if (!buildPreviewGlyph) {
     buildPreviewGlyph = addGlyph(buildPreviewLayer, {
-      char: glyph, x: anchor.x, y: anchor.y - 2, size: 30, color,
+      char: glyph, x: anchor.x, y: anchor.y - 1, size: Math.min(18, world.grid.tileWidth * 1.35), color,
       alpha: 0.98, weight: "bold", stroke: "#090d0d", strokeWidth: 1
     });
   } else {
     buildPreviewGlyph.text = glyph;
-    buildPreviewGlyph.position.set(anchor.x, anchor.y - 2);
+    buildPreviewGlyph.position.set(anchor.x, anchor.y - 1);
     buildPreviewGlyph.style.fill = color;
     buildPreviewGlyph.alpha = 0.98;
   }
@@ -579,7 +576,7 @@ function redrawSelectionMarkers(): void {
       char: entity.kind === "unit" ? "◎" : "⌜",
       x: entity.x,
       y: entity.y,
-      size: entity.kind === "unit" ? 43 : 102,
+      size: entity.kind === "unit" ? 43 : 20,
       color: entity.team === "enemy" ? "#96372f" : "#d1b16e",
       alpha: 0.94,
       weight: "bold",
@@ -2897,7 +2894,7 @@ function saveGame(): void {
       return saved;
     });
     const snapshot: GameSave = {
-      version: 2,
+      version: 3,
       savedAt: new Date().toISOString(),
       simulation: { ...simulation },
       entities: savedEntities,
@@ -2942,7 +2939,7 @@ function loadGame(): void {
     return;
   }
 
-  if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2) || !isRecord(parsed.simulation) ||
+  if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) || !isRecord(parsed.simulation) ||
       !Array.isArray(parsed.entities) || !isCameraState(parsed.camera) ||
       typeof parsed.flattenLatched !== "boolean" || typeof parsed.hudVisible !== "boolean") {
     closeDialog(); setStatus("Nieprawidłowy lub nieobsługiwany format zapisu.");
@@ -3145,7 +3142,7 @@ function loadGame(): void {
     }
     const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge)-(\d+)$/);
     if (!entity && fortificationMatch) {
-      const legacyGrid = parsed.version === 1;
+      const legacyGrid = parsed.version < 3;
       const savedCell = legacyGrid ? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) }) : null;
       const col = !legacyGrid && typeof record.gridCol === "number" ? Math.trunc(record.gridCol) : savedCell?.col ?? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.col;
       const row = !legacyGrid && typeof record.gridRow === "number" ? Math.trunc(record.gridRow) : savedCell?.row ?? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.row;
@@ -3200,8 +3197,8 @@ function loadGame(): void {
     if (!entity) continue;
     entity.x = Number(record.x);
     entity.y = Number(record.y);
-    if (typeof record.footprintCol === "number" && Number.isInteger(record.footprintCol)) entity.footprintCol = record.footprintCol;
-    if (typeof record.footprintRow === "number" && Number.isInteger(record.footprintRow)) entity.footprintRow = record.footprintRow;
+    if (parsed.version >= 3 && typeof record.footprintCol === "number" && Number.isInteger(record.footprintCol)) entity.footprintCol = record.footprintCol;
+    if (parsed.version >= 3 && typeof record.footprintRow === "number" && Number.isInteger(record.footprintRow)) entity.footprintRow = record.footprintRow;
     if (typeof record.footprintWidth === "number" && Number.isInteger(record.footprintWidth)) entity.footprintWidth = record.footprintWidth;
     if (typeof record.footprintHeight === "number" && Number.isInteger(record.footprintHeight)) entity.footprintHeight = record.footprintHeight;
     if (typeof record.maxHealth === "number" && Number.isFinite(record.maxHealth)) entity.maxHealth = Math.max(1, record.maxHealth);
@@ -3245,6 +3242,7 @@ function loadGame(): void {
   }
   entities.splice(0, entities.length, ...restoredEntities);
   rebuildBuildingFootprints(freshWorld.grid, entities);
+  for (const structure of entities) addRestoredBuildingFootprintOutline(structure, freshWorld.grid);
   fireSystem = createFireSystemState();
   restoreFireSystem(fireSystem, freshWorld.grid, parsed.fires);
   syncFireVisuals();

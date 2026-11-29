@@ -6,6 +6,7 @@ const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const world = readFileSync(new URL("../src/engine/world.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const grid = readFileSync(new URL("../src/engine/grid.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("HUD ma wszystkie cztery bloki, księgę, narzędzia i minimapę", () => {
   for (const id of [
@@ -20,7 +21,7 @@ test("HUD ma wszystkie cztery bloki, księgę, narzędzia i minimapę", () => {
 });
 
 test("Effulgence ma cztery bloki HUD w proporcjach 14/46/22/18 i osobną minimapę", () => {
-  assert.match(html, /class="bottom-hud"[\s\S]*class="build-categories"[\s\S]*class="context-panel"[\s\S]*class="scribe-panel"[\s\S]*class="minimap-panel"/);
+  assert.match(html, /class="bottom-hud[^"]*"[\s\S]*class="build-categories"[\s\S]*class="context-panel"[\s\S]*class="scribe-panel"[\s\S]*class="minimap-panel"/);
   assert.match(html, /id="minimap"/);
   const scribeStart = html.indexOf('class="scribe-panel"');
   const minimapStart = html.indexOf('class="minimap-panel"');
@@ -177,6 +178,35 @@ test("budynki mają delikatny obrys footprintu, a podgląd budowy nie wypełnia 
   assert.match(main, /drawFootprintOutline\(buildPreviewLayer, world\.grid, footprint/);
   assert.doesNotMatch(main, /char: \"▒\", x: point\.x, y: point\.y, size: 23/);
   assert.match(main, /addBuildingFootprintOutline\(entity, world\.grid, placement\)/);
+});
+
+
+test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy", () => {
+  assert.match(html, /viewport-fit=cover/);
+  assert.match(html, /id="mobile-dock"/);
+  for (const panel of ["build", "selected", "manage", "map"]) {
+    assert.match(html, new RegExp('data-mobile-panel="' + panel + '"'));
+  }
+  assert.match(html, /id="mobile-pan-toggle"/);
+  assert.match(html, /id="mobile-sheet-close"/);
+  assert.match(html, /class="bottom-hud mobile-sheet-closed" data-mobile-panel="build"/);
+  assert.match(html, /class="mobile-sheet-header"[\s\S]*id="mobile-sheet-close"/);
+  assert.match(main, /function setMobilePanel\(/);
+  assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed", String\(mobilePanMode\)\)/);
+  assert.match(main, /event\.pointerType === "touch" && mobilePanMode/);
+  assert.match(css, /@media \(max-width: 760px\)/);
+  assert.match(css, /--mobile-dock-height: 64px/);
+  assert.match(css, /min-height: 48px/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
+});
+
+test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzaniem i minimapą", () => {
+  for (const panel of ["build", "selected", "manage", "map"]) {
+    assert.match(css, new RegExp('data-mobile-panel="' + panel + '"'));
+  }
+  assert.match(css, /mobile-sheet-closed/);
+  assert.match(css, /grid-template-columns: repeat\(5,minmax\(0,1fr\)\)/);
+  assert.match(css, /@media \(max-height: 500px\) and \(max-width: 760px\)/);
 });
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {

@@ -460,7 +460,6 @@ function updateBuildPreview(clientX: number, clientY: number): void {
     buildPreviewRing.position.set(anchor.x, anchor.y);
     buildPreviewRing.style.fill = color;
     buildPreviewRing.alpha = 0.76;
-    buildPreviewRing.style.fontSize = 54;
   }
   if (!buildPreviewGlyph) {
     buildPreviewGlyph = addGlyph(buildPreviewLayer, {
@@ -471,7 +470,6 @@ function updateBuildPreview(clientX: number, clientY: number): void {
     buildPreviewGlyph.text = glyph;
     buildPreviewGlyph.position.set(anchor.x, anchor.y - 2);
     buildPreviewGlyph.style.fill = color;
-    buildPreviewGlyph.style.fontSize = 30;
     buildPreviewGlyph.alpha = 0.98;
   }
   buildPreviewLayer.visible = true;

@@ -18,7 +18,7 @@ import {
 test("the glyph atlas keeps its shading ramps and preloads keyboard characters", () => {
   assert.equal(LUMINANCE_RAMP.length, 16);
   assert.equal(EDGE_GLYPHS.length, 8);
-  assert.equal(SPECIAL_GLYPHS.length, 40);
+  assert.equal(SPECIAL_GLYPHS.length, 41);
   assert.ok(GLYPH_ATLAS_CHARS.length > 100);
   for (const character of ["A", "z", "9", "%", "♞", "⚔"]) {
     assert.ok(GLYPH_ATLAS_CHARS.includes(character), "missing glyph " + character);

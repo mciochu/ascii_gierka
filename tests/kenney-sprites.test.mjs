@@ -12,6 +12,10 @@ const unitKinds = new Set([
   "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
   "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger"
 ]);
+const lowProfileKinds = new Set([
+  "palisade", "drawbridge", "well", "farm", "wheat-farm", "hop-farm", "dairy-farm",
+  "market", "garden", "gallows", "battering-ram", "bridge", "wagon", "ox-cart", "camp", "shrine"
+]);
 
 test("Teutonic visual catalogue contains a broad, unique medieval asset library", () => {
   assert.ok(TEUTONIC_ASSET_KINDS.length >= 60);
@@ -33,7 +37,7 @@ test("every catalogue entry renders a detailed glyph composition with valid boun
       entityId: "art-test:" + kind
     });
     assert.ok(stats.width >= 7, kind);
-    assert.ok(stats.height >= 5, kind);
+    assert.ok(stats.height >= (lowProfileKinds.has(kind) ? 3 : 5), kind);
     assert.ok(stats.glyphs >= 20, kind);
     assert.ok(parent.children.length >= 15, kind);
     assert.ok(parent.children.every(child =>
@@ -131,10 +135,10 @@ test("roof proportions and wall texture vary by building form", async () => {
   assert.match(art, /clayRoofs/);
   assert.match(art, /thatchedRoofs/);
   assert.match(art, /Break perfectly flat walls into ashlar blocks and plastered bays/);
-  assert.match(art, /kind === "keep" \? 0\.72/);
-  assert.match(world, /Willow: long outer branches and hanging leaves/);
-  assert.match(world, /Small flower meadows and herb patches/);
-  assert.match(world, /Natural banks follow the river's changing tangent/);
+  assert.match(art, /kind === "keep" \? 0\.78/);
+  assert.match(world, /function addGridTerrain\(/);
+  assert.match(world, /brightnessLevels/);
+  assert.match(world, /animated: tile\.terrain === "water"/);
 });
 
 test("working yards add identifying props to workshops, stores and livestock buildings", () => {

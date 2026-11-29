@@ -16,10 +16,10 @@ import {
 
 test('siatka z góry ma stały rozmiar i mapuje komórki na świat', () => {
   const grid = createWorldGrid();
-  assert.equal(grid.columns, 104);
-  assert.equal(grid.rows, 72);
-  assert.equal(grid.tiles.length, 7488);
-  for (const [col, row] of [[0, 41], [40, 0], [58, 71], [102, 58], [37, 45]]) {
+  assert.equal(grid.columns, 200);
+  assert.equal(grid.rows, 200);
+  assert.equal(grid.tiles.length, 40000);
+  for (const [col, row] of [[0, 41], [40, 0], [58, 71], [199, 199], [37, 45]]) {
     const world = worldPositionForCell(grid, col, row);
     assert.ok(world);
     const cell = worldToCell(grid, world);
@@ -28,19 +28,20 @@ test('siatka z góry ma stały rozmiar i mapuje komórki na świat', () => {
   }
 });
 
-test('wszystkie 7488 pól mieszczą się w mapie i mają dokładne mapowanie w obie strony', () => {
+test('wszystkie 40 000 pól mieszczą się w kwadratowym świecie i mapują się w obie strony', () => {
   const grid = createWorldGrid();
   for (const tile of grid.tiles) {
     const point = worldPositionForCell(grid, tile.col, tile.row);
     assert.ok(point);
-    assert.ok(point.x >= 0 && point.x <= 2600, 'x poza mapą: ' + tile.col + ',' + tile.row);
-    assert.ok(point.y >= 0 && point.y <= 1800, 'y poza mapą: ' + tile.col + ',' + tile.row);
+    assert.ok(point.x >= 0 && point.x <= 5000, 'x poza mapą: ' + tile.col + ',' + tile.row);
+    assert.ok(point.y >= 0 && point.y <= 5000, 'y poza mapą: ' + tile.col + ',' + tile.row);
     const resolved = worldToCell(grid, point);
     assert.equal(resolved?.col, tile.col, 'kolumna ' + tile.col + ',' + tile.row);
     assert.equal(resolved?.row, tile.row, 'wiersz ' + tile.col + ',' + tile.row);
   }
   assert.equal(worldToCell(grid, { x: 0, y: 0 })?.col, 0);
-  assert.equal(worldToCell(grid, { x: 2590, y: 1820 }), null);
+  assert.equal(worldToCell(grid, { x: 4990, y: 4990 })?.row, 199);
+  assert.equal(worldToCell(grid, { x: 5000, y: 5000 }), null);
 });
 
 test('świat ma fizyczne typy terenu, zróżnicowaną wysokość i pola nieprzechodnie', () => {

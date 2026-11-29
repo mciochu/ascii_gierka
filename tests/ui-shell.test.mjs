@@ -170,7 +170,9 @@ test("etap 4 pokazuje fizyczne magazyny, pojemność i moduły obok magazynu", (
   assert.match(main, /storageUsedSlots\(storage\)/);
   assert.match(main, /storageFreeSlots\(storage\)/);
   assert.match(main, /function expandSelectedStorage\(/);
-  assert.match(main, /anchorTile\.col \+ dc/);
+  assert.match(main, /anchorEntity\.footprintCol/);
+  assert.match(main, /resolveFootprintPlacement\(world\.grid, candidate\.col, candidate\.row, moduleSize\)/);
+  assert.match(main, /candidatePoints\.push/);
   assert.match(main, /storageModuleId/);
   assert.match(main, /Nie można zburzyć magazynu, który zawiera towary/);
 });

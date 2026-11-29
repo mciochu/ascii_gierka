@@ -54,7 +54,8 @@ export const RESOURCE_DEFINITIONS: Record<ResourceId, ResourceDefinition> = {
 
 /** Static hunting spots placed on walkable forest cells of the current map. */
 export const HUNTING_NODES = [
-  { x: 1976, y: 834 }, { x: 897, y: 492 }, { x: 1196, y: 1248 }, { x: 1742, y: 1302 }
+  { x: 887.5, y: 509.5 }, { x: 1862.5, y: 934.5 },
+  { x: 1187.5, y: 1159.5 }, { x: 912.5, y: 534.5 }
 ] as const;
 
 export const DEFAULT_STORAGE_CAPACITY = 100;

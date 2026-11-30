@@ -410,21 +410,26 @@ function instanceValues(
   // This includes the true renderer quad dimensions, not the font-size estimate.
   const clipped = clipGlyphRecord(record);
   if (!clipped) return offset;
-  const rotation = transform.rotation;
+  // Counter-transform each glyph after projecting its anchor. This cancels the
+  // camera's dimetric shear/vertical compression for the glyph quad only, so
+  // map positions gain depth while letters stay upright and crisp on screen.
+  const glyphScaleX = transform.scaleX;
+  const glyphScaleY = transform.scaleY * 2;
+  const rotation = transform.rotation - Math.PI / 4;
   const cosine = Math.cos(rotation);
   const sine = Math.sin(rotation);
   const localCenterX = (clipped.left + clipped.right) * 0.5;
   const localCenterY = (clipped.top + clipped.bottom) * 0.5;
-  const centerX = localCenterX * transform.scaleX;
-  const centerY = localCenterY * transform.scaleY;
+  const centerX = localCenterX * glyphScaleX;
+  const centerY = localCenterY * glyphScaleY;
   const baseX = transform.x +
-    (record.offsetX * transform.scaleX + centerX) * cosine -
-    (record.offsetY * transform.scaleY + centerY) * sine;
+    (record.offsetX * glyphScaleX + centerX) * cosine -
+    (record.offsetY * glyphScaleY + centerY) * sine;
   const baseY = transform.y +
-    (record.offsetX * transform.scaleX + centerX) * sine +
-    (record.offsetY * transform.scaleY + centerY) * cosine;
-  const width = (clipped.right - clipped.left) * Math.abs(transform.scaleX);
-  const height = (clipped.bottom - clipped.top) * Math.abs(transform.scaleY);
+    (record.offsetX * glyphScaleX + centerX) * sine +
+    (record.offsetY * glyphScaleY + centerY) * cosine;
+  const width = (clipped.right - clipped.left) * Math.abs(glyphScaleX);
+  const height = (clipped.bottom - clipped.top) * Math.abs(glyphScaleY);
 
   const originalU0 = u0;
   const originalV0 = v0;

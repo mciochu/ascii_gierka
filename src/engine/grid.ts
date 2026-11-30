@@ -417,7 +417,7 @@ export const ISO_PROJECTION = Object.freeze({
   skew: -Math.atan(1 / 3),
   baseScale: Math.sqrt(5 / 8),
   xAxis: Math.SQRT1_2,
-  yAxis: Math.SQRT1_8
+  yAxis: Math.SQRT1_2 / 2
 });
 
 /** Convert world coordinates to canvas-local screen coordinates for the 2.5D camera. */

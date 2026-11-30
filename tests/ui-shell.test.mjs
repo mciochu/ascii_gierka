@@ -173,8 +173,10 @@ test("świat używa jednej kwadratowej siatki 200×200 i wspiera rozmiary 400/80
 
 test("budynki mają delikatny obrys footprintu, a podgląd budowy nie wypełnia każdej komórki", () => {
   assert.match(world, /function drawFootprintOutline\(/);
-  assert.match(world, /alpha: 0\.24/);
-  assert.match(world, /add\(\"┌\"/);
+  assert.match(world, /new Graphics\(\)/);
+  assert.match(world, /outline\.rect\(/);
+  assert.match(world, /width: 1/);
+  assert.doesNotMatch(world, /add\(\"┌\"/);
   assert.match(main, /drawFootprintOutline\(buildPreviewLayer, world\.grid, footprint/);
   assert.doesNotMatch(main, /char: \"▒\", x: point\.x, y: point\.y, size: 23/);
   assert.match(main, /addBuildingFootprintOutline\(entity, world\.grid, placement\)/);
@@ -260,3 +262,5 @@ test("zapis etapu 4 zachowuje stan magazynów, produkcję, ładunki i migruje da
   assert.match(main, /entry\.pendingOutputs/);
   assert.match(main, /stage4BuildingCounter/);
 });
+
+[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

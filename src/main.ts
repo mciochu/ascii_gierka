@@ -1,4 +1,4 @@
-import { Application, Container } from "pixi.js";
+import { Application, Container, Graphics } from "pixi.js";
 import { initRustEngine } from "./engine/rust-engine.ts";
 import "./style.css";
 import {
@@ -238,7 +238,7 @@ worldRoot.addChild(buildPreviewLayer);
 effulgence.setLayers(world.layers, buildPreviewLayer);
 let buildPreviewRing: GlyphDisplay | null = null;
 let buildPreviewGlyph: GlyphDisplay | null = null;
-let buildPreviewFootprintMarks: GlyphDisplay[] = [];
+let buildPreviewFootprintMarks: Graphics[] = [];
 let buildPreviewFootprintKey = "";
 let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
@@ -408,7 +408,7 @@ function syncBuildPreviewFootprint(
   color: string
 ): void {
   const nextKey = footprint
-    ? [footprint.col, footprint.row, footprint.width, footprint.height].join(":")
+    ? [footprint.col, footprint.row, footprint.width, footprint.height, color].join(":")
     : "";
   if (nextKey !== buildPreviewFootprintKey) {
     for (const marker of buildPreviewFootprintMarks) marker.destroy();
@@ -419,10 +419,6 @@ function syncBuildPreviewFootprint(
         color, alpha: 0.34
       });
     }
-  }
-  for (const marker of buildPreviewFootprintMarks) {
-    marker.style.fill = color;
-    marker.alpha = 0.34;
   }
 }
 
@@ -4103,3 +4099,5 @@ window.addEventListener("resize", () => {
   preserveCameraCenter({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 });
   renderMinimap();
 });
+
+[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

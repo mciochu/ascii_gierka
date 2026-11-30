@@ -1,4 +1,4 @@
-import { Container } from "pixi.js";
+import { Container, Graphics } from "pixi.js";
 import { addGlyph, addWord, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
@@ -180,12 +180,6 @@ function makeUnit(
 ): Container {
   const group = new Container();
   parent.addChild(group);
-  const offsets = (variant === 0
-    ? [[-17, 7], [0, -5], [16, 8], [2, 17]]
-    : variant === 1 || variant === 4
-      ? [[-12, -9], [9, -12], [-2, 10], [16, 13]]
-      : [[-18, 0], [0, -10], [18, 3], [5, 18]]
-  ).slice(0, Math.max(1, Math.min(4, count)));
   const role = unitClass ?? (variant === 1 ? "archers" : variant === 2 ? "cavalry" : variant === 3 ? "raiders" : "pikemen");
   const unitArt: Record<string, TeutonicAssetKind> = {
     archers: "archer", "arab-archers": "archer", crossbowmen: "crossbowman",
@@ -194,11 +188,23 @@ function makeUnit(
     knights: "cavalry", "horse-archers": "cavalry", raiders: "sergeant", lord: "lord"
   };
   const faction = team === "enemy" || variant === 3 ? "enemy" : "order";
-  offsets.forEach(([ox, oy]) => {
+  // A squad is a compact formation of individual, instantly readable tokens.
+  // Show up to sixteen soldiers; the actual squad count remains in game state.
+  const visibleCount = Math.max(1, Math.min(16, Math.round(count)));
+  const columns = Math.min(4, Math.ceil(Math.sqrt(visibleCount)));
+  const rows = Math.ceil(visibleCount / columns);
+  const gapX = 14.5;
+  const gapY = 15.5;
+  for (let index = 0; index < visibleCount; index += 1) {
+    const col = index % columns;
+    const row = Math.floor(index / columns);
+    const stagger = row % 2 === 0 ? 0 : gapX * 0.12;
+    const ox = (col - (columns - 1) / 2) * gapX + stagger;
+    const oy = (row - (rows - 1) / 2) * gapY;
     drawTeutonicAsset(group, unitArt[role] ?? "sergeant", ox, oy, {
-      scale: 0.44, faction
+      scale: 0.78, faction
     });
-  });
+  }
   group.position.set(x, y);
   return group;
 }
@@ -364,43 +370,28 @@ export interface FootprintOutlineOptions {
   label?: string;
 }
 
-/** Draw a fine perimeter around one reserved footprint; it never draws cell fills or a second grid. */
+/** Draw the building footprint as one restrained vector stroke, not a border made from text glyphs. */
 export function drawFootprintOutline(
   parent: Container,
   grid: WorldGrid,
   placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height">,
   options: FootprintOutlineOptions = {}
-): GlyphDisplay[] {
+): Graphics[] {
   const origin = options.origin ?? { x: 0, y: 0 };
   const left = placement.col * grid.tileWidth - origin.x;
   const top = placement.row * grid.tileHeight - origin.y;
-  const right = (placement.col + placement.width) * grid.tileWidth - origin.x;
-  const bottom = (placement.row + placement.height) * grid.tileHeight - origin.y;
-  const size = Math.min(26, Math.min(grid.tileWidth, grid.tileHeight) * 1.04);
-  const color = options.color ?? "#cbb98e";
-  const alpha = Math.max(0, Math.min(1, options.alpha ?? 0.28));
-  const marks: GlyphDisplay[] = [];
-  const add = (char: string, x: number, y: number): void => {
-    const mark = addGlyph(parent, { char, x, y, size, color, alpha, weight: "normal", material: "selection" });
-    if (options.label) mark.label = options.label;
-    marks.push(mark);
-  };
-
-  add("┌", left, top);
-  add("┐", right, top);
-  add("└", left, bottom);
-  add("┘", right, bottom);
-  for (let col = 0; col < placement.width; col += 1) {
-    const x = left + (col + 0.5) * grid.tileWidth;
-    add("─", x, top);
-    add("─", x, bottom);
-  }
-  for (let row = 0; row < placement.height; row += 1) {
-    const y = top + (row + 0.5) * grid.tileHeight;
-    add("│", left, y);
-    add("│", right, y);
-  }
-  return marks;
+  const width = placement.width * grid.tileWidth;
+  const height = placement.height * grid.tileHeight;
+  const outline = new Graphics();
+  outline.rect(left + 0.5, top + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+  outline.stroke({
+    color: options.color ?? "#cbb98e",
+    alpha: Math.max(0, Math.min(1, options.alpha ?? 0.32)),
+    width: 1
+  });
+  if (options.label) outline.label = options.label;
+  parent.addChild(outline);
+  return [outline];
 }
 
 /** Attach the low-contrast footprint to its structure so it follows and is destroyed with it. */
@@ -694,3 +685,5 @@ export function createProductionBuilding(
   group.position.set(x, y);
   return entity(group, `${type}-${index}`, visual.name, "building", "Pracownicy wykonują cykl produkcyjny i pieszo dostarczają towary do właściwego magazynu.", visual.role, x, y, 100);
 }
+
+[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

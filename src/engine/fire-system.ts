@@ -119,7 +119,7 @@ export function advanceFireSystem(
   entities: readonly GameEntity[],
   deltaSeconds: number
 ): GameEntity[] {
-  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return [];
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0 || state.cells.size === 0) return [];
   const delta = Math.min(deltaSeconds, 0.25);
   const entityTiles = new Map<string, GameEntity[]>();
   for (const entity of entities) {

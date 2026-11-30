@@ -23,6 +23,7 @@ import {
   type GlyphMaterialKind,
   type GlyphInstanceRecord
 } from "./glyph";
+import { watchGlyphLayer } from "./glyph-invalidation";
 
 const ATLAS_COLUMNS = 32;
 const ATLAS_ROWS = 32;
@@ -155,7 +156,7 @@ export interface GlyphBatchRenderer {
   setRoots(roots: Array<Container | null> | null): void;
   update(): void;
   destroy(): void;
-  stats(): { layers: number; instances: number; uniqueGlyphs: number; capacity: number };
+  stats(): { layers: number; instances: number; uniqueGlyphs: number; capacity: number; dirtyLayerUpdates: number; skippedLayerUpdates: number };
   setView(density: GlyphDensity): void;
   setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void;
 }
@@ -191,6 +192,9 @@ interface LayerBatch {
   data: Float32Array;
   capacity: number;
   count: number;
+  dirty: boolean;
+  updates: number;
+  skipped: number;
 }
 
 function createAtlas(): AtlasData {
@@ -496,7 +500,7 @@ function createLayerBatch(input: GlyphBatchLayerInput, shader: Shader): LayerBat
   mesh.label = "Effulgence GPU batch · " + input.material;
   mesh.eventMode = "none";
   input.root?.addChild(mesh);
-  return { input, buffer, geometry, mesh, data, capacity, count: 0 };
+  return { input, buffer, geometry, mesh, data, capacity, count: 0, dirty: true, updates: 0, skipped: 0 };
 }
 
 function countGlyphInstances(node: Container): number {
@@ -590,6 +594,7 @@ export function createGlyphBatchRenderer(
   };
   const shader = createGlyphShader(atlas.texture, appearance);
   const batches = layers.map((layer) => createLayerBatch(layer, shader));
+  for (const batch of batches) if (batch.input.root) watchGlyphLayer(batch.input.root, () => { batch.dirty = true; });
 
   const identityTransform: Transform2D = {
     x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0,
@@ -601,6 +606,13 @@ export function createGlyphBatchRenderer(
     totalInstances = 0;
 
     for (const batch of batches) {
+      if (!batch.dirty) {
+        batch.skipped += 1;
+        totalInstances += batch.count;
+        continue;
+      }
+      batch.dirty = false;
+      batch.updates += 1;
       const root = batch.input.root;
       if (!root) { batch.count = 0; batch.geometry.instanceCount = 0; batch.mesh.visible = false; continue; }
       let required = 0;
@@ -647,7 +659,9 @@ export function createGlyphBatchRenderer(
   return {
     atlasTexture: atlas.texture,
     setView(density: GlyphDensity): void {
+      if (atlas.view.density === density) return;
       atlas.view = { density };
+      for (const batch of batches) batch.dirty = true;
     },
     setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void {
       appearance.uTerrainAmbient.value = Number.isFinite(terrainAmbient) ? Math.max(0.5, Math.min(1.5, terrainAmbient)) : 1;
@@ -663,8 +677,11 @@ export function createGlyphBatchRenderer(
           batch.input.root.removeChild(batch.mesh);
         }
         batch.input = { ...batch.input, root: nextRoot };
-        if (nextRoot) nextRoot.addChild(batch.mesh);
-        else batch.mesh.visible = false;
+        batch.dirty = true;
+        if (nextRoot) {
+          watchGlyphLayer(nextRoot, () => { batch.dirty = true; });
+          nextRoot.addChild(batch.mesh);
+        } else batch.mesh.visible = false;
       });
     },
     update,
@@ -683,7 +700,9 @@ export function createGlyphBatchRenderer(
       layers: batches.length,
       instances: totalInstances,
       uniqueGlyphs: atlas.nextSlot,
-      capacity: ATLAS_CAPACITY
+      capacity: ATLAS_CAPACITY,
+      dirtyLayerUpdates: batches.reduce((sum, batch) => sum + batch.updates, 0),
+      skippedLayerUpdates: batches.reduce((sum, batch) => sum + batch.skipped, 0)
     })
   };
 }

@@ -10,7 +10,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "verify": "npm run test && npm run typecheck && npm run build && node scripts/verify-wasm-path.mjs",
     "test": "npm run wasm:build && cargo test --manifest-path rust-engine/Cargo.toml && node --experimental-strip-types --test tests/*.test.mjs",
-    "wasm:build": "bash scripts/build-wasm.sh"
+    "wasm:build": "bash scripts/build-wasm.sh",
+    "perf": "node --experimental-strip-types scripts/perf-benchmark.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.0.0"

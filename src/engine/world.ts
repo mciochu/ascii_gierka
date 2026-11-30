@@ -28,6 +28,8 @@ export interface GameEntity {
   attackDamage?: number;
   attackRange?: number;
   attackCooldown?: number;
+  /** Throttle expensive A* retry checks for obstructed attack-move orders. */
+  pathRetryCooldown?: number;
   attackTargetId?: string;
   attackMoveTarget?: { x: number; y: number };
   moveTarget?: { x: number; y: number };

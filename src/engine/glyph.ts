@@ -66,6 +66,7 @@ export class GlyphDisplay extends Container {
   private readonly normal: readonly [number, number, number];
   private readonly explicitEntityId: string | number | null;
   private _records: GlyphInstanceRecord[] = [];
+  private recordsChanged: (() => void) | null = null;
   readonly style: { fill: string };
 
   constructor(parent: Container, spec: GlyphSpec) {
@@ -129,11 +130,15 @@ export class GlyphDisplay extends Container {
     return this.material;
   }
 
+  setRecordsChangedListener(listener: (() => void) | null): void {
+    this.recordsChanged = listener;
+  }
+
   setFill(color: string): void {
+    if (color === this.fillColor) return;
     this.fillColor = color;
     this.rebuildRecords();
   }
-
 
   private rebuildRecords(): void {
     const characters = splitGlyphText(this._text);
@@ -157,6 +162,7 @@ export class GlyphDisplay extends Container {
       entityId: this.explicitEntityId,
       normal: this.normal,
     }));
+    this.recordsChanged?.();
   }
 }
 

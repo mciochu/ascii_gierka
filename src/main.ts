@@ -23,6 +23,8 @@ import {
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
+import { buildMinimapTerrain } from "./engine/minimap";
+import { nearestCombatTarget } from "./engine/combat-targeting";
 import {
   createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
@@ -83,7 +85,8 @@ import {
   worldPositionForCell,
   tileAt,
   worldToCell,
-  worldToViewport
+  worldToViewport,
+  type WorldGrid
 } from "./engine/grid";
 import {
   buildingAllowedTerrainForId,
@@ -293,6 +296,7 @@ let townBuildingCounter = 0;
 let stage4BuildingCounter = 0;
 let minimapRefresh = 0;
 let moatUiRefresh = 0;
+let villagerUiRefreshAccumulator = 0;
 const villagerViews = new Map<string, GlyphDisplay>();
 let campfireRingGreen: GlyphDisplay;
 let campfireRingRed: GlyphDisplay;
@@ -642,8 +646,12 @@ function advanceVillagerRoute(villager: (typeof simulation.villagers)[number], g
   return false;
 }
 
-function updateVillagerVisuals(realDeltaSeconds: number): void {
-  const gameDelta = paused ? 0 : realDeltaSeconds * (simulation.speed / 40);
+function updateVillagerVisuals(realDeltaSeconds: number, forceUiRefresh = realDeltaSeconds === 0): void {
+  const safeDelta = Number.isFinite(realDeltaSeconds) ? Math.max(0, realDeltaSeconds) : 0;
+  villagerUiRefreshAccumulator += safeDelta;
+  const refreshUi = forceUiRefresh || villagerUiRefreshAccumulator >= 0.2;
+  if (refreshUi) villagerUiRefreshAccumulator %= 0.2;
+  const gameDelta = paused ? 0 : safeDelta * (simulation.speed / 40);
   if (gameDelta > 0) advanceProduction(simulation, gameDelta);
   const activeIds = new Set(simulation.villagers.map((villager) => villager.id));
   for (const [id, glyph] of villagerViews) {
@@ -829,23 +837,25 @@ function updateVillagerVisuals(realDeltaSeconds: number): void {
     if (view) view.position.set(priest.x, priest.y);
   }
 
-  syncPopulationCounters(simulation);
-  syncResourceCounters(simulation);
-  simulation.fear = calculateFearFactor(simulation.fearObjects, simulation.population);
-  updateBlessedShare(simulation);
-  const topPopulation = document.querySelector<HTMLElement>("#population-value");
-  if (topPopulation) topPopulation.textContent = simulation.population + "/" + simulation.housing;
-  const topPopularity = document.querySelector<HTMLElement>("#popularity-value");
-  if (topPopularity) topPopularity.textContent = String(simulation.popularity);
-  campfireRingGreen.alpha = simulation.popularity >= 50 ? 0.95 : 0.12;
-  campfireRingRed.alpha = simulation.popularity < 50 ? 0.95 : 0.12;
-  campfireLabel.text = simulation.unemployed + "/24 · " + Math.round(simulation.spawnProgress * 100) + "%";
-  campfireLabel.style.fill = simulation.unemployed >= 24 ? "#96372f" : "#9aa36d";
-  const ring = ["◔", "◑", "◕", "●"];
-  campfireProgressGlyph.text = ring[Math.min(3, Math.floor(simulation.spawnProgress * 4))] ?? "◔";
-  campfireProgressGlyph.alpha = simulation.popularity >= 50 && simulation.population < simulation.housing && simulation.unemployed < 24 ? 0.95 : 0.18;
-  campfireGlyph.alpha = simulation.unemployed >= 24 ? 0.55 : 0.96;
-  updateScribe();
+  if (refreshUi) {
+    syncPopulationCounters(simulation);
+    syncResourceCounters(simulation);
+    simulation.fear = calculateFearFactor(simulation.fearObjects, simulation.population);
+    updateBlessedShare(simulation);
+    const topPopulation = document.querySelector<HTMLElement>("#population-value");
+    if (topPopulation) topPopulation.textContent = simulation.population + "/" + simulation.housing;
+    const topPopularity = document.querySelector<HTMLElement>("#popularity-value");
+    if (topPopularity) topPopularity.textContent = String(simulation.popularity);
+    campfireRingGreen.alpha = simulation.popularity >= 50 ? 0.95 : 0.12;
+    campfireRingRed.alpha = simulation.popularity < 50 ? 0.95 : 0.12;
+    campfireLabel.text = simulation.unemployed + "/24 · " + Math.round(simulation.spawnProgress * 100) + "%";
+    campfireLabel.style.fill = simulation.unemployed >= 24 ? "#96372f" : "#9aa36d";
+    const ring = ["◔", "◑", "◕", "●"];
+    campfireProgressGlyph.text = ring[Math.min(3, Math.floor(simulation.spawnProgress * 4))] ?? "◔";
+    campfireProgressGlyph.alpha = simulation.popularity >= 50 && simulation.population < simulation.housing && simulation.unemployed < 24 ? 0.95 : 0.18;
+    campfireGlyph.alpha = simulation.unemployed >= 24 ? 0.55 : 0.96;
+    updateScribe();
+  }
 }
 
 const variantNamesForMain: Partial<Record<ResourceId, string>> = {
@@ -2669,26 +2679,20 @@ function runDialogAction(action: string): void {
 }
 
 
-function renderMinimap(): void {
+let minimapTerrainCache: { terrain: string; glyph: string }[] | null = null;
+let minimapTerrainGrid: WorldGrid | null = null;
+
+function renderMinimap(terrainChanged = false): void {
   const size = 25;
   const symbols: Record<string, string> = {
     sand: "·", oasis: "❧", forest: "♣", water: "≈", hill: "﹏",
     cliff: "▲", stone: "◈", iron: "◆", tar: "◉", moat: "⌁", "moat-plan": "░"
   };
-  const cells: { terrain: string; glyph: string; owner?: string }[] = [];
-  for (let miniRow = 0; miniRow < size; miniRow += 1) {
-    for (let miniCol = 0; miniCol < size; miniCol += 1) {
-      const counts = new Map<string, number>();
-      for (let row = miniRow * 4; row < miniRow * 4 + 4; row += 1) {
-        for (let col = miniCol * 4; col < miniCol * 4 + 4; col += 1) {
-          const tile = world.grid.tiles[row * world.grid.columns + col];
-          if (tile) counts.set(tile.terrain, (counts.get(tile.terrain) ?? 0) + 1);
-        }
-      }
-      const terrain = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "sand";
-      cells.push({ terrain, glyph: symbols[terrain] ?? "·" });
-    }
+  if (terrainChanged || minimapTerrainGrid !== world.grid || !minimapTerrainCache) {
+    minimapTerrainCache = buildMinimapTerrain(world.grid, symbols, size);
+    minimapTerrainGrid = world.grid;
   }
+  const cells: { terrain: string; glyph: string; owner?: string }[] = minimapTerrainCache.map((cell) => ({ ...cell }));
   for (const entity of entities) {
     if (entity.health <= 0) continue;
     const tile = worldToCell(world.grid, entity);
@@ -3544,10 +3548,6 @@ canvas.addEventListener("wheel", (event) => {
   zoomAt(zoom * (event.deltaY < 0 ? 1.1 : 0.91), event.clientX, event.clientY);
 }, { passive: false });
 
-function findTarget(id: string | undefined): GameEntity | undefined {
-  return id ? entities.find((entity) => entity.id === id && entity.health > 0) : undefined;
-}
-
 function moveUnit(unit: GameEntity, deltaSeconds: number): void {
   if (!unit.moveTarget) return;
   // A wall or closed gate may be built across an already queued route.
@@ -3689,7 +3689,7 @@ function updateMoatWork(deltaSeconds: number): void {
         finishMoatWork(target.id);
         setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");
         updateSelection();
-        renderMinimap();
+        renderMinimap(true);
       }
     } else if (target.fortificationKind === "moat" && target.workProgress >= 100) {
       removeFortificationFromTile(world.grid, target);
@@ -3709,7 +3709,7 @@ function updateMoatWork(deltaSeconds: number): void {
       finishMoatWork(target.id);
       setStatus("Zasypano fosę. Przejście przez teren jest ponownie otwarte.");
       updateSelection();
-      renderMinimap();
+      renderMinimap(true);
     }
   }
 }
@@ -3746,11 +3746,16 @@ function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: nu
   });
 }
 
-function advanceCombatProjectiles(deltaSeconds: number, defeated: GameEntity[]): void {
+function advanceCombatProjectiles(
+  deltaSeconds: number,
+  defeated: GameEntity[],
+  entityById: ReadonlyMap<string, GameEntity>
+): void {
   for (let index = combatProjectiles.length - 1; index >= 0; index -= 1) {
     const projectile = combatProjectiles[index]!;
-    const target = findTarget(projectile.targetId);
-    if (!target) {
+    const target = entityById.get(projectile.targetId);
+    if (target && target.health <= 0) projectile.targetId = "";
+    if (!target || !projectile.targetId) {
       projectile.glyph.destroy({ children: true });
       combatProjectiles.splice(index, 1);
       continue;
@@ -3768,6 +3773,7 @@ function advanceCombatProjectiles(deltaSeconds: number, defeated: GameEntity[]):
 }
 
 function syncFireVisuals(): void {
+  if (fireSystem.cells.size === 0 && fireVisuals.size === 0) return;
   const active = new Set<string>();
   for (const fire of fireCells(fireSystem)) {
     const key = fire.col + "," + fire.row;
@@ -3803,6 +3809,18 @@ function syncFireVisuals(): void {
 
 function updateCombat(deltaSeconds: number): void {
   const defeated: GameEntity[] = [];
+  const aliveEntities = entities.filter((entity) => entity.health > 0);
+  const alivePlayerUnits = aliveEntities.filter((entity) => entity.kind === "unit" && entity.team === "player");
+  const aliveEnemyUnits = aliveEntities.filter((entity) => entity.kind === "unit" && entity.team === "enemy");
+  const targetsByTeam: Record<"player" | "enemy" | "neutral", GameEntity[]> = {
+    player: aliveEntities.filter((entity) => entity.team !== "player"),
+    enemy: aliveEntities.filter((entity) => entity.team !== "enemy"),
+    neutral: aliveEntities.filter((entity) => entity.team !== "neutral")
+  };
+  const entityById = new Map(entities.map((entity) => [entity.id, entity]));
+  const nearestEnemy = (unit: GameEntity, maxRange: number): GameEntity | undefined =>
+    nearestCombatTarget(unit, targetsByTeam[unit.team], maxRange);
+  const moatTargets = entities.filter((entity) => entity.fortificationKind === "moat");
   // Keep an open gate passable until hostile units have cleared its tile.
   // Close it once an opposing unit enters the six-cell approach area.
   let gateClosed = false;
@@ -3811,8 +3829,7 @@ function updateCombat(deltaSeconds: number): void {
         gate.gateOpen !== true || gate.gateAutoClose === false) continue;
     const gateTile = worldToCell(world.grid, gate);
     if (!gateTile) continue;
-    const opposingTeam = gate.team === "player" ? "enemy" : "player";
-    const opposingUnits = entities.filter((unit) => unit.kind === "unit" && unit.team === opposingTeam && unit.health > 0);
+    const opposingUnits = gate.team === "player" ? aliveEnemyUnits : alivePlayerUnits;
     const hostileOnGate = opposingUnits.some((unit) => {
       const tile = worldToCell(world.grid, unit);
       return tile?.col === gateTile.col && tile?.row === gateTile.row;
@@ -3842,30 +3859,47 @@ function updateCombat(deltaSeconds: number): void {
     tower.attackCooldown = Math.max(0, (tower.attackCooldown ?? 0) - deltaSeconds);
     if (tower.attackCooldown > 0) continue;
     const enemyTeam = tower.team === "player" ? "enemy" : "player";
-    const target = entities
-      .filter((candidate) => candidate.team === enemyTeam && candidate.health > 0)
-      .map((candidate) => ({ candidate, distance: Math.hypot(candidate.x - tower.x, candidate.y - tower.y) }))
-      .filter((entry) => entry.candidate.health > (pendingProjectileDamage.get(entry.candidate.id) ?? 0) &&
-        entry.distance <= 280 && findGridPath(world.grid, tower, entry.candidate) !== null)
-      .sort((left, right) => left.distance - right.distance)[0]?.candidate;
+    const candidates = enemyTeam === "enemy" ? aliveEnemyUnits : alivePlayerUnits;
+    let target: GameEntity | undefined;
+    let bestDistanceSquared = 280 * 280;
+    for (const candidate of candidates) {
+      if (candidate.health <= (pendingProjectileDamage.get(candidate.id) ?? 0)) continue;
+      const dx = candidate.x - tower.x;
+      const dy = candidate.y - tower.y;
+      const distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared >= bestDistanceSquared) continue;
+      if (!findGridPath(world.grid, tower, candidate)) continue;
+      target = candidate;
+      bestDistanceSquared = distanceSquared;
+    }
     if (!target) continue;
     launchRangedProjectile(tower, target, 12);
     pendingProjectileDamage.set(target.id, (pendingProjectileDamage.get(target.id) ?? 0) + 12);
     tower.attackCooldown = 1.2;
   }
 
-  advanceCombatProjectiles(deltaSeconds, defeated);
+  advanceCombatProjectiles(deltaSeconds, defeated, entityById);
   defeated.push(...advanceFireSystem(fireSystem, world.grid, entities, deltaSeconds));
   syncFireVisuals();
 
   for (const unit of entities) {
     if (unit.kind !== "unit") continue;
-    if (unit.team === "enemy" && unit.attackMoveTarget && !unit.moatWorkTargetId &&
-        !findGridPath(world.grid, unit, unit.attackMoveTarget)) {
-      const nearestMoat = entities
-        .filter((candidate) => candidate.fortificationKind === "moat")
-        .sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0];
-      if (nearestMoat) assignMoatWork(unit, nearestMoat, "fill");
+    if (unit.team === "enemy" && unit.attackMoveTarget && !unit.moatWorkTargetId) {
+      unit.pathRetryCooldown = Math.max(0, (unit.pathRetryCooldown ?? 0) - deltaSeconds);
+      if (unit.pathRetryCooldown === 0) {
+        unit.pathRetryCooldown = 0.75;
+        if (!findGridPath(world.grid, unit, unit.attackMoveTarget)) {
+          let nearestMoat: GameEntity | undefined;
+          let bestDistanceSquared = Number.POSITIVE_INFINITY;
+          for (const moat of moatTargets) {
+            const dx = moat.x - unit.x;
+            const dy = moat.y - unit.y;
+            const distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < bestDistanceSquared) { bestDistanceSquared = distanceSquared; nearestMoat = moat; }
+          }
+          if (nearestMoat) assignMoatWork(unit, nearestMoat, "fill");
+        }
+      }
     }
     const standGround = unit.stance === "stand-ground" || unit.holdPosition === true;
 
@@ -3873,14 +3907,10 @@ function updateCombat(deltaSeconds: number): void {
       const acquireRange = unit.stance === "aggressive"
         ? Infinity
         : standGround ? (unit.attackRange ?? 52) : 180;
-      const nearestEnemy = entities
-        .filter((candidate) => candidate.team !== unit.team && candidate.health > 0)
-        .map((candidate) => ({ candidate, distance: Math.hypot(candidate.x - unit.x, candidate.y - unit.y) }))
-        .filter((entry) => entry.distance <= acquireRange)
-        .sort((left, right) => left.distance - right.distance)[0]?.candidate;
-      if (nearestEnemy) {
+      const nearestTarget = nearestEnemy(unit, acquireRange);
+      if (nearestTarget) {
         if (!standGround) unit.stanceReturnTarget ??= { x: unit.x, y: unit.y };
-        unit.attackTargetId = nearestEnemy.id;
+        unit.attackTargetId = nearestTarget.id;
         if (!standGround) {
           unit.moveTarget = undefined;
           unit.movementQueue = [];
@@ -3889,20 +3919,18 @@ function updateCombat(deltaSeconds: number): void {
     }
 
     if (unit.attackMoveTarget && !unit.attackTargetId) {
-      const nearestEnemy = entities
-        .filter((candidate) => candidate.team !== unit.team && candidate.health > 0)
-        .map((candidate) => ({ candidate, distance: Math.hypot(candidate.x - unit.x, candidate.y - unit.y) }))
-        .filter((entry) => entry.distance < 180)
-        .sort((left, right) => left.distance - right.distance)[0]?.candidate;
-      if (nearestEnemy) {
-        unit.attackTargetId = nearestEnemy.id;
+      const nearestTarget = nearestEnemy(unit, 180);
+      if (nearestTarget) {
+        unit.attackTargetId = nearestTarget.id;
         unit.moveTarget = undefined;
         unit.movementQueue = [];
       }
     }
 
     const rememberedTarget = unit.attackTargetId;
-    const target = findTarget(rememberedTarget);
+    const targetCandidate = rememberedTarget ? entityById.get(rememberedTarget) : undefined;
+    const target = targetCandidate && targetCandidate.health > 0 ? targetCandidate : undefined;
+    if (rememberedTarget && !target) unit.attackTargetId = undefined;
     if (!target) {
       if (rememberedTarget) unit.attackTargetId = undefined;
       if (unit.attackMoveTarget && !unit.moveTarget && (unit.movementQueue?.length ?? 0) === 0) {
@@ -4026,7 +4054,7 @@ app.ticker.add((ticker) => {
     renderMinimap();
   }
   if (paused) {
-    updateVillagerVisuals(0);
+    updateVillagerVisuals(0, false);
     effulgence.update(performance.now() / 1000);
     effulgence.render();
     return;

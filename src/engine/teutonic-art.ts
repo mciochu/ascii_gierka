@@ -126,9 +126,9 @@ type StructureStampId =
 const TOP_DOWN_STAMPS: Record<StructureStampId, readonly string[]> = {
   keep: ["  ▓▓▓  ", " ▓▒▒▒▓ ", "▓▒▒▒▒▒▓", "▓▒✠▒▒▒▓", "▓▒▒▒▒▒▓", " ▓▒▒▒▓ ", "  ▓▓▓  "],
   tower: [" ▓▓▓ ", "▓▒▒▒▓", "▓▒✠▒▓", "▓▒▒▒▓", " ▓▓▓ "],
-  wall: ["▓▓▓▓▓▓▓", "▒▒▒▒▒▒▒"],
+  wall: ["▓▓▓▓▓▓▓", "▒▒▒▒▒▒▒", "▓▓▓▓▓▓▓"],
   gate: ["▓▓▓   ▓▓▓", "▓▒▓   ▓▒▓", "▓▒▓ttt▓▒▓", "▓▓▓ttt▓▓▓"],
-  palisade: ["tTtTtTtT", "TTTTTTTT"],
+  palisade: ["tTtTtTtT", "TTTTTTTT", "tTtTtTtT"],
   barracks: [" ▓▓▓▓▓ ", "qQqQqQq", "qQ⚔QqQq", "qQqQqQq", " ▓▓▓▓▓ "],
   stables: [" eEeEe ", "eEeEeEe", "e♞eEeEe", "eEeEeEe", " eEeEe "],
   armory: [" qQqQq ", "qQ▣QqQq", "qQqQqQq", "qQ⚔QqQq", " qQqQq "],
@@ -144,7 +144,7 @@ const TOP_DOWN_STAMPS: Record<StructureStampId, readonly string[]> = {
   sawmill: [" tTtTt ", "tTtTtTt", "tT⚒tTtT", " tTtTt "],
   hunter: [" fFf ", "fFfFf", "f†fFf", " fFf "],
   farm: [" f f f f ", "f F f F f", " f f f f ", "  fFfFf  "],
-  orchard: [" ♣   ♣ ", "   ♣   ", " ♣   ♣ ", "   ♣   ", " ♣   ♣ "],
+  orchard: [" ♣   ♣ ", "  ♣ ♣  ", "♣  ♣  ♣", "  ♣ ♣  ", " ♣   ♣ "],
   quarry: [" ▓◆▓◆▓ ", "▓▒▓▒▓▒▓", " ▓◆▓◆▓ "],
   mine: [" ▓▓▓▓▓ ", "▓▒▓▒▓▒▓", "▓▒◆▒◆▒▓", " ▓▓▓▓▓ "],
   pitch: [" ▓▓▓▓▓ ", "▓≈≈≈≈≈▓", "▓≈◉≈≈≈▓", "▓≈≈≈≈≈▓", " ▓▓▓▓▓ "],
@@ -161,7 +161,7 @@ const TOP_DOWN_STAMPS: Record<StructureStampId, readonly string[]> = {
   camp: [" fFf ", "fF⚑Ff", "fFfFf", " fFf "],
   garden: ["♣  ✿  ♣", "  ♣✿♣  ", "✿  ♣  ✿", "  ♣✿♣  ", "♣  ✿  ♣"],
   gallows: [" tTt ", "t   t", "t † t", "t   t", " tTt "],
-  cart: [" tTt ", "t o t", " tTt "]
+  cart: [" tTt ", "t o t", " tTt ", " o   o "]
 };
 
 const STRUCTURE_STAMPS: Partial<Record<TeutonicAssetKind, StructureStampId>> = {

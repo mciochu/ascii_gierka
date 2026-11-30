@@ -248,6 +248,15 @@ let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
 const MAP_PIVOT = GRID_PIVOT;
+const ISO_CAMERA_SKEW = -Math.atan(1 / 3);
+const ISO_CAMERA_BASE_SCALE = Math.sqrt(5 / 8);
+
+/** Apply projection only to the visual scene; simulation coordinates stay untouched. */
+function applyIsometricCameraTransform(): void {
+  worldRoot.rotation = Math.PI / 4;
+  worldRoot.skew.set(ISO_CAMERA_SKEW, ISO_CAMERA_SKEW);
+  worldRoot.scale.set(zoom * ISO_CAMERA_BASE_SCALE);
+}
 let mode: ToolMode = "select";
 let paused = false;
 let gameOutcome: GameOutcome = "playing";
@@ -2378,7 +2387,7 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
     zoom: clamped,
   });
   zoom = clamped;
-  worldRoot.scale.set(zoom);
+  applyIsometricCameraTransform();
   worldRoot.position.set(px - offset.x, py - offset.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
 }
@@ -2386,7 +2395,7 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
 function centerCamera(): void {
   zoom = 1.0;
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
-    worldRoot.scale.set(zoom);
+    applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
   worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
@@ -2916,7 +2925,7 @@ function captureCamera(): { x: number; y: number; zoom: number; rotation: number
 
 function restoreCamera(bookmark: { x: number; y: number; zoom: number; rotation: number }): void {
   zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, bookmark.zoom));
-  worldRoot.scale.set(zoom);
+  applyIsometricCameraTransform();
   worldRoot.position.set(bookmark.x, bookmark.y);
   zoomLabel.textContent = Math.round(zoom * 100) + "%";
   renderMinimap();

@@ -78,6 +78,7 @@ import {
 import {
   findGridPath,
   GRID_PIVOT,
+  ISO_PROJECTION,
   isBuildableAtWorld,
   isWalkableAtWorld,
   isWorldPointInViewport,
@@ -248,14 +249,11 @@ let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
 const MAP_PIVOT = GRID_PIVOT;
-const ISO_CAMERA_SKEW = -Math.atan(1 / 3);
-const ISO_CAMERA_BASE_SCALE = Math.sqrt(5 / 8);
-
 /** Apply projection only to the visual scene; simulation coordinates stay untouched. */
 function applyIsometricCameraTransform(): void {
-  worldRoot.rotation = Math.PI / 4;
-  worldRoot.skew.set(ISO_CAMERA_SKEW, ISO_CAMERA_SKEW);
-  worldRoot.scale.set(zoom * ISO_CAMERA_BASE_SCALE);
+  worldRoot.rotation = ISO_PROJECTION.rotation;
+  worldRoot.skew.set(ISO_PROJECTION.skew, ISO_PROJECTION.skew);
+  worldRoot.scale.set(zoom * ISO_PROJECTION.baseScale);
 }
 let mode: ToolMode = "select";
 let paused = false;

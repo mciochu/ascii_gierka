@@ -45,5 +45,3 @@ test("building footprint is a thin vector rectangle, not text border glyphs", as
   assert.match(source, /width: 1/);
   assert.doesNotMatch(source, /add\("┌"|add\("─"|add\("│"/);
 });
-
-[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

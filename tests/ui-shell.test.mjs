@@ -262,5 +262,3 @@ test("zapis etapu 4 zachowuje stan magazynów, produkcję, ładunki i migruje da
   assert.match(main, /entry\.pendingOutputs/);
   assert.match(main, /stage4BuildingCounter/);
 });
-
-[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

@@ -132,5 +132,3 @@ test("interface styling remains in the same restrained medieval material palette
   assert.ok(html.includes("POGRANICZE PRUSKIE"));
   assert.ok(html.includes("ROK PAŃSKI 1320"));
 });
-
-[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

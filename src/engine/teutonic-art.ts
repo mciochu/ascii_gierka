@@ -754,5 +754,3 @@ function shade(hex: string, factor: number): string {
 
 export const TEUTONIC_PALETTE = C;
 export const TEUTONIC_ASSET_KINDS = Object.freeze(Object.keys(ASSET_CATEGORIES) as TeutonicAssetKind[]);
-
-[executed on device: vps-d5543227 (f98401a2-4f25-449c-a7ff-f53738afd282)]

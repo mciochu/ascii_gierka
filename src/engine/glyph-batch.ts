@@ -20,6 +20,7 @@ import {
 } from "./effulgence";
 import {
   GlyphDisplay,
+  clipGlyphRecord,
   type GlyphMaterialKind,
   type GlyphInstanceRecord
 } from "./glyph";
@@ -400,18 +401,41 @@ function instanceValues(
   const row = Math.floor(slot / ATLAS_COLUMNS);
   const [activeWidth, activeHeight] = microGlyphActiveSize(atlas.view.density);
 
-  const u0 = (column * ATLAS_CELL_WIDTH + 0.5) / ATLAS_WIDTH;
-  const v0 = (row * ATLAS_CELL_HEIGHT + 0.5) / ATLAS_HEIGHT;
-  const u1 = (column * ATLAS_CELL_WIDTH + activeWidth - 0.5) / ATLAS_WIDTH;
-  const v1 = (row * ATLAS_CELL_HEIGHT + activeHeight - 0.5) / ATLAS_HEIGHT;
+  let u0 = (column * ATLAS_CELL_WIDTH + 0.5) / ATLAS_WIDTH;
+  let v0 = (row * ATLAS_CELL_HEIGHT + 0.5) / ATLAS_HEIGHT;
+  let u1 = (column * ATLAS_CELL_WIDTH + activeWidth - 0.5) / ATLAS_WIDTH;
+  let v1 = (row * ATLAS_CELL_HEIGHT + activeHeight - 0.5) / ATLAS_HEIGHT;
 
+  // Clip against the building's real footprint before writing the GPU quad.
+  // This includes the true renderer quad dimensions, not the font-size estimate.
+  const clipped = clipGlyphRecord(record);
+  if (!clipped) return offset;
   const rotation = transform.rotation;
   const cosine = Math.cos(rotation);
   const sine = Math.sin(rotation);
-  const baseX = transform.x + record.offsetX * transform.scaleX * cosine - record.offsetY * transform.scaleY * sine;
-  const baseY = transform.y + record.offsetX * transform.scaleX * sine + record.offsetY * transform.scaleY * cosine;
-  const width = Math.abs(record.size * 0.80 * transform.scaleX);
-  const height = Math.abs(record.size * 1.15 * transform.scaleY);
+  const localCenterX = (clipped.left + clipped.right) * 0.5;
+  const localCenterY = (clipped.top + clipped.bottom) * 0.5;
+  const centerX = localCenterX * transform.scaleX;
+  const centerY = localCenterY * transform.scaleY;
+  const baseX = transform.x +
+    (record.offsetX * transform.scaleX + centerX) * cosine -
+    (record.offsetY * transform.scaleY + centerY) * sine;
+  const baseY = transform.y +
+    (record.offsetX * transform.scaleX + centerX) * sine +
+    (record.offsetY * transform.scaleY + centerY) * cosine;
+  const width = (clipped.right - clipped.left) * Math.abs(transform.scaleX);
+  const height = (clipped.bottom - clipped.top) * Math.abs(transform.scaleY);
+
+  const fullWidth = Math.max(1e-9, record.size * 0.80);
+  const fullHeight = Math.max(1e-9, record.size * 1.15);
+  const originalU0 = u0;
+  const originalV0 = v0;
+  const originalU1 = u1;
+  const originalV1 = v1;
+  u0 = originalU0 + (originalU1 - originalU0) * clipped.u0;
+  v0 = originalV0 + (originalV1 - originalV0) * clipped.v0;
+  u1 = originalU0 + (originalU1 - originalU0) * clipped.u1;
+  v1 = originalV0 + (originalV1 - originalV0) * clipped.v1;
   const alpha = Math.max(0, Math.min(1, transform.alpha));
   const materialLayerByte = materialId | (record.animated ? 128 : 0);
   const normal = record.normal;

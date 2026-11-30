@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { Container, Graphics } from "pixi.js";
 import { drawTeutonicAsset, TEUTONIC_ASSET_KINDS, UNIT_SYMBOLS } from "../src/engine/teutonic-art.ts";
+import { applyGlyphClipBounds, clipGlyphRecord } from "../src/engine/glyph.ts";
 import { unitSpawnPosition } from "../src/engine/unit-spawn.ts";
 import { expandLegacyUnitRecords } from "../src/engine/unit-save-migration.ts";
 
@@ -161,4 +162,64 @@ test("building labels no longer add glyphs outside the footprint", () => {
   assert.equal(plain.children.length, labelled.children.length);
   plain.destroy({ children: true });
   labelled.destroy({ children: true });
+});
+
+
+test("GPU quads are hard-clipped to each exact footprint, including legacy vertical offsets", () => {
+  const footprintOptions = [
+    { width: 1, height: 1 }, { width: 2, height: 2 }, { width: 3, height: 3 },
+    { width: 4, height: 3 }, { width: 4, height: 4 }, { width: 5, height: 5 }
+  ];
+  const unitKinds = new Set([
+    "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
+    "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
+    "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer"
+  ]);
+
+  for (const kind of TEUTONIC_ASSET_KINDS.filter(kind => !unitKinds.has(kind))) {
+    for (const footprint of footprintOptions) {
+      const parent = new Container();
+      // Negative y reproduces the old world.ts draw calls that previously leaked outside.
+      drawTeutonicAsset(parent, kind, 0, -4, { scale: 0.94, footprint });
+      const clip = {
+        left: -footprint.width * 12.5 + 1.5,
+        top: -footprint.height * 12.5 + 1.5,
+        right: footprint.width * 12.5 - 1.5,
+        bottom: footprint.height * 12.5 - 1.5
+      };
+      applyGlyphClipBounds(parent, clip);
+      for (const child of parent.children) {
+        if (!child.glyphRecords) continue;
+        for (const record of child.glyphRecords) {
+          const geometry = clipGlyphRecord(record);
+          assert.ok(geometry, kind + " glyph remains visible after clipping");
+          const centerX = child.position.x + record.offsetX;
+          const centerY = child.position.y + record.offsetY;
+          assert.ok(centerX + geometry.left >= clip.left - 1e-6, kind + " left edge is inside");
+          assert.ok(centerX + geometry.right <= clip.right + 1e-6, kind + " right edge is inside");
+          assert.ok(centerY + geometry.top >= clip.top - 1e-6, kind + " top edge is inside");
+          assert.ok(centerY + geometry.bottom <= clip.bottom + 1e-6, kind + " bottom edge is inside");
+        }
+      }
+      parent.destroy({ children: true });
+    }
+  }
+});
+
+test("footprint clipping handles extra glyphs added after the main building stamp", () => {
+  const parent = new Container();
+  drawTeutonicAsset(parent, "keep", 0, -4, { scale: 1, footprint: { width: 5, height: 5 } });
+  // An add-on deliberately placed outside the building must be cropped by the same footprint.
+  const addon = addGlyph(parent, {
+    char: "⚑", x: 64, y: -70, size: 30, color: "#96372f", material: "building"
+  });
+  const clip = { left: -61, top: -61, right: 61, bottom: 61 };
+  applyGlyphClipBounds(parent, clip);
+  const geometry = clipGlyphRecord(addon.glyphRecords[0]);
+  assert.ok(geometry);
+  assert.ok(addon.position.x + geometry.left >= clip.left - 1e-6);
+  assert.ok(addon.position.x + geometry.right <= clip.right + 1e-6);
+  assert.ok(addon.position.y + geometry.top >= clip.top - 1e-6);
+  assert.ok(addon.position.y + geometry.bottom <= clip.bottom + 1e-6);
+  parent.destroy({ children: true });
 });

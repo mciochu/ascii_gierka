@@ -1,5 +1,5 @@
 import { Container, Graphics } from "pixi.js";
-import { addGlyph, addWord, GlyphDisplay } from "./glyph";
+import { addGlyph, addWord, applyGlyphClipBounds, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
@@ -275,6 +275,13 @@ export function createFortification(
     }
     if (kind === "wall-high") addGlyph(group, { char: "╥", x: 0, y: -5, size: 10, color: "#e0dfd0", alpha: 0.9, material: "building" });
   }
+  // Fortifications occupy one 25×25 map cell; clip all custom glyphs to that cell.
+  applyGlyphClipBounds(group, {
+    left: -TILE_WIDTH / 2 + 1.5,
+    top: -TILE_HEIGHT / 2 + 1.5,
+    right: TILE_WIDTH / 2 - 1.5,
+    bottom: TILE_HEIGHT / 2 - 1.5
+  });
   group.position.set(point.x, point.y);
   const created = entity(
     group, id, visual.name, "building",
@@ -416,6 +423,18 @@ export function addBuildingFootprintOutline(
   for (const child of [...target.group.children]) {
     if (child.label === outlineLabel) child.destroy({ children: true });
   }
+  // Clip every glyph quad to the exact footprint rectangle, inset past the one-pixel border.
+  // The rectangle is offset from the entity centre on uneven terrain and for legacy starting positions.
+  const footprintLeft = placement.col * grid.tileWidth - target.x;
+  const footprintTop = placement.row * grid.tileHeight - target.y;
+  const footprintRight = footprintLeft + placement.width * grid.tileWidth;
+  const footprintBottom = footprintTop + placement.height * grid.tileHeight;
+  applyGlyphClipBounds(target.group, {
+    left: footprintLeft + 1.5,
+    top: footprintTop + 1.5,
+    right: footprintRight - 1.5,
+    bottom: footprintBottom - 1.5
+  });
   drawFootprintOutline(target.group, grid, placement, {
     origin: { x: target.x, y: target.y },
     color: target.team === "enemy" ? "#a9796d" : "#c7b58c",

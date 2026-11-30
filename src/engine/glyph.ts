@@ -2,6 +2,25 @@ import { Container } from "pixi.js";
 
 export type GlyphMaterialKind = "terrain" | "building" | "unit" | "selection" | "vfx" | "utility";
 
+export interface GlyphClipBounds {
+  /** Clip edges relative to the glyph centre in its parent-local coordinate space. */
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface GlyphRecordClip {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+}
+
 export interface GlyphSpec {
   char: string;
   x: number;
@@ -22,6 +41,8 @@ export interface GlyphSpec {
   animated?: boolean;
   normal?: readonly [number, number, number];
   entityId?: string | number;
+  /** Optional hard clip rectangle relative to this glyph node. */
+  clipBounds?: GlyphClipBounds;
 }
 
 export interface GlyphInstanceRecord {
@@ -41,6 +62,7 @@ export interface GlyphInstanceRecord {
   material: GlyphMaterialKind | null;
   entityId: string | number | null;
   normal: readonly [number, number, number];
+  clipBounds?: GlyphClipBounds;
 }
 
 /**
@@ -65,6 +87,7 @@ export class GlyphDisplay extends Container {
   private readonly animated: boolean;
   private readonly normal: readonly [number, number, number];
   private readonly explicitEntityId: string | number | null;
+  private clipBounds: GlyphClipBounds | undefined;
   private _records: GlyphInstanceRecord[] = [];
   private recordsChanged: (() => void) | null = null;
   readonly style: { fill: string };
@@ -84,6 +107,7 @@ export class GlyphDisplay extends Container {
     this.animated = spec.animated ?? false;
     this.normal = spec.normal ?? [0, 0, 1];
     this.explicitEntityId = spec.entityId ?? null;
+    this.clipBounds = spec.clipBounds ? { ...spec.clipBounds } : undefined;
 
     const self = this;
     this.style = Object.defineProperty({}, "fill", {
@@ -140,6 +164,12 @@ export class GlyphDisplay extends Container {
     this.rebuildRecords();
   }
 
+  setClipBounds(bounds: GlyphClipBounds | undefined): void {
+    if (sameClipBounds(this.clipBounds, bounds)) return;
+    this.clipBounds = bounds ? { ...bounds } : undefined;
+    this.rebuildRecords();
+  }
+
   private rebuildRecords(): void {
     const characters = splitGlyphText(this._text);
     const advance = glyphAdvance(this.fontSize);
@@ -161,9 +191,78 @@ export class GlyphDisplay extends Container {
       material: this.material,
       entityId: this.explicitEntityId,
       normal: this.normal,
+      ...(this.clipBounds ? { clipBounds: this.clipBounds } : {})
     }));
     this.recordsChanged?.();
   }
+}
+
+function sameClipBounds(left: GlyphClipBounds | undefined, right: GlyphClipBounds | undefined): boolean {
+  if (!left || !right) return left === right;
+  return left.left === right.left && left.top === right.top &&
+    left.right === right.right && left.bottom === right.bottom;
+}
+
+/**
+ * Intersect the actual GPU glyph quad with an optional hard clip rectangle.
+ * The renderer's quad is size × 0.80 horizontally and size × 1.15 vertically.
+ * UV fractions are returned with the clipped geometry so glyphs are cropped,
+ * not merely hidden by a smaller transparent overlay.
+ */
+export function clipGlyphRecord(record: Pick<GlyphInstanceRecord, "size" | "offsetX" | "offsetY" | "clipBounds">): GlyphRecordClip | null {
+  const halfWidth = Math.max(0, record.size * 0.4);
+  const halfHeight = Math.max(0, record.size * 0.575);
+  const bounds = record.clipBounds;
+  const left = Math.max(-halfWidth, bounds ? bounds.left - record.offsetX : -halfWidth);
+  const right = Math.min(halfWidth, bounds ? bounds.right - record.offsetX : halfWidth);
+  const top = Math.max(-halfHeight, bounds ? bounds.top - record.offsetY : -halfHeight);
+  const bottom = Math.min(halfHeight, bounds ? bounds.bottom - record.offsetY : halfHeight);
+  if (!(right > left) || !(bottom > top)) return null;
+  return {
+    left, top, right, bottom,
+    u0: (left + halfWidth) / Math.max(1e-9, halfWidth * 2),
+    v0: (top + halfHeight) / Math.max(1e-9, halfHeight * 2),
+    u1: (right + halfWidth) / Math.max(1e-9, halfWidth * 2),
+    v1: (bottom + halfHeight) / Math.max(1e-9, halfHeight * 2)
+  };
+}
+
+/**
+ * Apply one parent-local clip rectangle to every glyph below a structure.
+ * This is intentionally applied after a building has its final footprint,
+ * so legacy starting structures and restored saves use their real outline too.
+ */
+export function applyGlyphClipBounds(root: Container, bounds: GlyphClipBounds): number {
+  if (![bounds.left, bounds.top, bounds.right, bounds.bottom].every(Number.isFinite) ||
+      bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
+    throw new RangeError("Glyph clip bounds must be a non-empty finite rectangle.");
+  }
+  let clipped = 0;
+  const visit = (node: Container, parentX: number, parentY: number, parentScaleX: number, parentScaleY: number): void => {
+    const x = parentX + node.position.x * parentScaleX;
+    const y = parentY + node.position.y * parentScaleY;
+    const scaleX = parentScaleX * node.scale.x;
+    const scaleY = parentScaleY * node.scale.y;
+    if (node instanceof GlyphDisplay) {
+      const safeScaleX = Math.abs(scaleX) > 1e-9 ? scaleX : 1;
+      const safeScaleY = Math.abs(scaleY) > 1e-9 ? scaleY : 1;
+      node.setClipBounds({
+        left: (bounds.left - x) / safeScaleX,
+        top: (bounds.top - y) / safeScaleY,
+        right: (bounds.right - x) / safeScaleX,
+        bottom: (bounds.bottom - y) / safeScaleY
+      });
+      clipped += 1;
+      return;
+    }
+    for (const child of node.children) {
+      if (child instanceof Container) visit(child, x, y, scaleX, scaleY);
+    }
+  };
+  for (const child of root.children) {
+    if (child instanceof Container) visit(child, 0, 0, 1, 1);
+  }
+  return clipped;
 }
 
 function clamp01(value: number): number {

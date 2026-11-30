@@ -426,8 +426,6 @@ function instanceValues(
   const width = (clipped.right - clipped.left) * Math.abs(transform.scaleX);
   const height = (clipped.bottom - clipped.top) * Math.abs(transform.scaleY);
 
-  const fullWidth = Math.max(1e-9, record.size * 0.80);
-  const fullHeight = Math.max(1e-9, record.size * 1.15);
   const originalU0 = u0;
   const originalV0 = v0;
   const originalU1 = u1;

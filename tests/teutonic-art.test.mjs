@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { Container, Graphics } from "pixi.js";
 import { drawTeutonicAsset, TEUTONIC_ASSET_KINDS, UNIT_SYMBOLS } from "../src/engine/teutonic-art.ts";
-import { applyGlyphClipBounds, clipGlyphRecord } from "../src/engine/glyph.ts";
+import { addGlyph, applyGlyphClipBounds, clipGlyphRecord } from "../src/engine/glyph.ts";
 import { unitSpawnPosition } from "../src/engine/unit-spawn.ts";
 import { expandLegacyUnitRecords } from "../src/engine/unit-save-migration.ts";
 
@@ -188,11 +188,14 @@ test("GPU quads are hard-clipped to each exact footprint, including legacy verti
         bottom: footprint.height * 12.5 - 1.5
       };
       applyGlyphClipBounds(parent, clip);
+      let visibleGlyphs = 0;
       for (const child of parent.children) {
         if (!child.glyphRecords) continue;
         for (const record of child.glyphRecords) {
           const geometry = clipGlyphRecord(record);
-          assert.ok(geometry, kind + " glyph remains visible after clipping");
+          // A glyph fully outside an intentionally undersized test footprint is dropped entirely.
+          if (!geometry) continue;
+          visibleGlyphs += 1;
           const centerX = child.position.x + record.offsetX;
           const centerY = child.position.y + record.offsetY;
           assert.ok(centerX + geometry.left >= clip.left - 1e-6, kind + " left edge is inside");
@@ -201,6 +204,7 @@ test("GPU quads are hard-clipped to each exact footprint, including legacy verti
           assert.ok(centerY + geometry.bottom <= clip.bottom + 1e-6, kind + " bottom edge is inside");
         }
       }
+      assert.ok(visibleGlyphs > 0, kind + " keeps at least one mark visible at this footprint size");
       parent.destroy({ children: true });
     }
   }

@@ -77,8 +77,11 @@ test("zoom changes only world geometry; glyph identity and local dimensions are 
   const glyph = await readSource("../src/engine/glyph.ts");
   const main = await readSource("../src/main.ts");
   assert.match(batch, /const character = record\.character/);
-  assert.match(batch, /const width = Math\.abs\(record\.size \* 0\.80 \* transform\.scaleX\)/);
-  assert.match(batch, /const height = Math\.abs\(record\.size \* 1\.15 \* transform\.scaleY\)/);
+  assert.match(batch, /clipGlyphRecord\(record\)/);
+  assert.match(batch, /const width = \(clipped\.right - clipped\.left\) \* Math\.abs\(transform\.scaleX\)/);
+  assert.match(batch, /const height = \(clipped\.bottom - clipped\.top\) \* Math\.abs\(transform\.scaleY\)/);
+  assert.match(glyph, /record\.size \* 0\.4/);
+  assert.match(glyph, /record\.size \* 0\.575/);
   assert.doesNotMatch(batch, /record\.lod|strategicGlyph|minScreenCells|screenSpaceGlyphMinimum|profile\.unitScale|lodTier/);
   assert.doesNotMatch(glyph, /GlyphLod|strategicGlyph|minScreenCells|setLod/);
   assert.match(main, /worldRoot\.scale\.set\(zoom\)/);

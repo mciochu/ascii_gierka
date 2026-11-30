@@ -164,7 +164,7 @@ test('wyznaczanie trasy nie przecina narożników dwóch zablokowanych pól', ()
   assert.ok(findGridPath(grid, startPoint, targetPoint));
 });
 
-test('kamera zachowuje dokładne mapowanie siatki północą do góry', () => {
+test('kamera zachowuje dokładne mapowanie dimetryczne i odwracalność projekcji 2.5D', () => {
   const camera = { position: { x: 640, y: 360 }, pivot: GRID_PIVOT, zoom: 0.62 };
   const points = [
     { x: 1300, y: 900 },
@@ -178,6 +178,19 @@ test('kamera zachowuje dokładne mapowanie siatki północą do góry', () => {
     assert.ok(Math.abs(restored.x - point.x) < 1e-9);
     assert.ok(Math.abs(restored.y - point.y) < 1e-9);
   }
+});
+
+test('projekcja 2.5D ustawia osie siatki po przekątnych, bez zmiany ich długości', () => {
+  const camera = { position: { x: 0, y: 0 }, pivot: { x: 0, y: 0 }, zoom: 1 };
+  const east = worldToViewport({ x: 100, y: 0 }, camera);
+  const south = worldToViewport({ x: 0, y: 100 }, camera);
+  assert.ok(east.x > 0 && east.y > 0);
+  assert.ok(south.x < 0 && south.y > 0);
+  assert.ok(Math.abs(east.x + south.x) < 1e-9);
+  assert.ok(Math.abs(east.y - south.y) < 1e-9);
+  const eastLength = Math.hypot(east.x, east.y);
+  const southLength = Math.hypot(south.x, south.y);
+  assert.ok(Math.abs(eastLength - southLength) < 1e-9);
 });
 
 test('obszary lasu, oazy i złóż mają osiągalne pola z centrum mapy', () => {

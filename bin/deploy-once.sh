@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Rust/WASM is built as part of the verified release; load the user's rustup toolchain.
+if [[ -f "$HOME/.cargo/env" ]]; then
+  # shellcheck disable=SC1091
+  source "$HOME/.cargo/env"
+fi
+
 BASE="/home/ubuntu/services/ascii_gierka"
 REPO_URL="https://github.com/mciochu/ascii_gierka.git"
 mkdir -p "$BASE"/{staging,releases,logs}

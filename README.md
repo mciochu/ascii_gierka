@@ -14,20 +14,24 @@ The visual direction is a northern-European medieval world inspired by the Teuto
 
 ## Technology
 
-- PixiJS 8 for GPU-accelerated rendering and camera transforms.
-- TypeScript for the simulation and game systems.
-- Vite for development and production builds.
-- Static browser output; no application server is required for the first playable prototype.
+- **Rust** is the authoritative runtime for the migrated economy and population simulation, compiled to WebAssembly (`wasm32-unknown-unknown`).
+- TypeScript is the browser integration layer and still hosts systems being migrated incrementally, including the grid, pathfinding, combat, production logistics and interface.
+- PixiJS 8 handles GPU-accelerated Unicode-glyph rendering and camera transforms.
+- Vite produces the static browser application. No separate game server or database is required.
+- The JSON bridge keeps the existing browser save format and lets Rust and the remaining TypeScript systems share the same world state.
 
 ## Development
 
+Requirements: Node.js 24+, Rust stable, the `wasm32-unknown-unknown` target and a native linker (`cc`/GCC on Linux).
+
 ```bash
-npm install
+npm ci
+rustup target add wasm32-unknown-unknown
 npm run dev
 npm run verify
 ```
 
-Production output is generated in `dist/`.
+`npm run verify` builds the Rust WASM module, runs Rust unit tests and the existing game test suite, type-checks TypeScript, and creates the production build. Production output is generated in `dist/`, including `wasm/dominium_engine.wasm`.
 
 ## Controls
 
@@ -68,7 +72,8 @@ The production service is isolated from other applications:
 - Public entry port: `4173` (shared with Karcianka using a dedicated `/dominium/` route)
 - Standalone diagnostic port: `4175` (may be filtered by the VPS provider firewall)
 - Watcher: checks public GitHub `main` every 60 seconds
-- Deployment: `npm ci`, `npm run verify`, then an atomic symlink switch
+- Rust toolchain: installed per-user with rustup; the deploy script loads `$HOME/.cargo/env` before building
+- Deployment: `npm ci`, Rust/WASM compilation, Rust and game tests, TypeScript checks and Vite build, then an atomic symlink switch
 - Autostart: per-user cron `@reboot` entry
 
 Manual deployment:

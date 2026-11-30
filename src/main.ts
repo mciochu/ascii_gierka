@@ -1,4 +1,5 @@
 import { Application, Container } from "pixi.js";
+import { initRustEngine } from "./engine/rust-engine.ts";
 import "./style.css";
 import {
   DEFAULT_EFFULGENCE_SETTINGS,
@@ -92,6 +93,8 @@ import {
   reserveBuildingFootprint,
   type FootprintPlacement
 } from "./engine/placement";
+
+await initRustEngine();
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
 const MIN_CAMERA_ZOOM = 0.15;

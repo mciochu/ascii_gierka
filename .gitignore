@@ -1,5 +1,7 @@
 node_modules/
 dist/
 .vite/
+rust-engine/target/
+public/wasm/*.wasm
 *.log
 .DS_Store

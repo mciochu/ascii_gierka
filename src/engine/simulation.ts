@@ -5,6 +5,52 @@ import {
   PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, withdrawResource,
   type LogisticsState, type ResourceId, type StorageBuilding, type ProductionType
 } from "./logistics.ts";
+import { rustCall } from "./rust-engine.ts";
+type RustStateResult<T> = { state: SimulationState; value: T };
+type JsonRecord = Record<string, unknown>;
+
+/** Reconcile Rust snapshots in place so the UI can safely keep entity references. */
+function reconcileRustValue(target: unknown, source: unknown): unknown {
+  if (Array.isArray(target) && Array.isArray(source)) {
+    const existing = target.slice();
+    const next = source.map((item, index) => {
+      const id = item && typeof item === "object" && "id" in item
+        ? (item as { id?: unknown }).id : undefined;
+      const previous = id !== undefined
+        ? existing.find((candidate) => candidate && typeof candidate === "object" &&
+            "id" in candidate && (candidate as { id?: unknown }).id === id)
+        : existing[index];
+      return reconcileRustValue(previous, item);
+    });
+    target.splice(0, target.length, ...next);
+    return target;
+  }
+  if (target && source && typeof target === "object" && typeof source === "object" &&
+      !Array.isArray(target) && !Array.isArray(source)) {
+    const targetRecord = target as JsonRecord;
+    const sourceRecord = source as JsonRecord;
+    for (const key of Object.keys(targetRecord)) {
+      if (!(key in sourceRecord)) delete targetRecord[key];
+    }
+    for (const [key, value] of Object.entries(sourceRecord)) {
+      targetRecord[key] = reconcileRustValue(targetRecord[key], value);
+    }
+    return targetRecord;
+  }
+  return source;
+}
+
+function applyRustState(target: SimulationState, source: SimulationState): void {
+  reconcileRustValue(target, source);
+}
+
+function updateFromRust<T>(operation: string, state: SimulationState, args: Record<string, unknown> = {}): T | null {
+  const result = rustCall<RustStateResult<T>>(operation, state, args);
+  if (!result) return null;
+  applyRustState(state, result.state);
+  return result.value;
+}
+
 export type RationLevel = 0 | 0.5 | 1 | 1.5 | 2;
 export type TaxLevel = "bribe-generous" | "bribe-large" | "bribe-small" | "none" | "low" | "medium" | "high" | "heavy" | "extortionate" | "cruel";
 export type WorksiteKind = "production" | "religion" | "inn";
@@ -123,6 +169,8 @@ export const TAX_RULES: Record<TaxLevel, { label: string; popularity: number; go
 };
 
 export function campfireIdlePosition(index: number): { x: number; y: number } {
+  const rustPosition = rustCall<{ x: number; y: number }>("campfire_idle_position", null, { index });
+  if (rustPosition) return rustPosition;
   const safeIndex = Math.max(0, Math.trunc(index));
   const angle = safeIndex * 2.399963229728653;
   const radius = 24 + Math.sqrt(safeIndex) * 15;
@@ -143,6 +191,8 @@ function makeVillager(id: string, index: number, x = CAMPFIRE.x, y = CAMPFIRE.y)
 }
 
 export function assignAvailableWorkers(state: SimulationState): number {
+  const rustValue = updateFromRust<number>("assign_available_workers", state);
+  if (rustValue !== null) return rustValue;
   let assigned = 0;
   for (const site of state.worksites) {
     if (site.enabled === false) continue;
@@ -165,6 +215,8 @@ export function assignAvailableWorkers(state: SimulationState): number {
 }
 
 export function syncPopulationCounters(state: SimulationState): void {
+  const rustState = rustCall<SimulationState>("sync_population_counters", state);
+  if (rustState) { applyRustState(state, rustState); return; }
   state.population = state.villagers.length;
   state.unemployed = state.villagers.filter((villager) => villager.status === "idle").length;
   state.churches = state.worksites.filter((site) => site.kind === "religion" && site.buildingType === "church").length;
@@ -173,6 +225,7 @@ export function syncPopulationCounters(state: SimulationState): void {
 }
 
 export function addWorksite(state: SimulationState, site: Worksite): void {
+  if (updateFromRust<number>("add_worksite", state, { site }) !== null) return;
   state.worksites.push({ ...site, enabled: site.enabled !== false, workerIds: [] });
   assignAvailableWorkers(state);
 }
@@ -194,6 +247,8 @@ function releaseWorksiteWorkers(state: SimulationState, worksiteId: string): voi
 
 /** Pause/resume a staffed building. Released workers walk back to the campfire. */
 export function setWorksiteEnabled(state: SimulationState, worksiteId: string, enabled: boolean): boolean {
+  const rustValue = updateFromRust<boolean>("set_worksite_enabled", state, { worksiteId, enabled });
+  if (rustValue !== null) return rustValue;
   const site = state.worksites.find((candidate) => candidate.id === worksiteId);
   if (!site || (site.enabled !== false) === enabled) return false;
   site.enabled = enabled;
@@ -209,6 +264,7 @@ export function setWorksiteEnabled(state: SimulationState, worksiteId: string, e
 }
 
 export function removeWorksite(state: SimulationState, worksiteId: string): void {
+  if (updateFromRust<boolean>("remove_worksite", state, { worksiteId }) !== null) return;
   const index = state.worksites.findIndex((site) => site.id === worksiteId);
   if (index < 0) return;
   state.worksites.splice(index, 1);
@@ -218,6 +274,8 @@ export function removeWorksite(state: SimulationState, worksiteId: string): void
 }
 
 export function createSimulation(): SimulationState {
+  const rustState = rustCall<SimulationState>("create_simulation");
+  if (rustState) return rustState;
   const state: SimulationState = {
     month: 1, speed: 40, monthProgress: 0, monthlyHistory: [],
     gold: 1240, food: 860, wood: 340, stone: 210,
@@ -241,6 +299,8 @@ export function createSimulation(): SimulationState {
 
 /** Legacy HUD totals are derived from the contents of physical warehouses. */
 export function syncResourceCounters(state: SimulationState): void {
+  const rustState = rustCall<SimulationState>("sync_resource_counters", state);
+  if (rustState) { applyRustState(state, rustState); return; }
   state.food = getFoodTotal(state.logistics);
   state.foodTypes = getFoodTypes(state.logistics);
   state.wood = getResourceTotal(state.logistics, "wood");
@@ -249,6 +309,8 @@ export function syncResourceCounters(state: SimulationState): void {
 }
 
 export function totalResource(state: SimulationState, resource: ResourceId): number {
+  const rustValue = rustCall<number>("total_resource", state, { resource });
+  if (rustValue !== null) return rustValue;
   return getResourceTotal(state.logistics, resource);
 }
 
@@ -257,6 +319,8 @@ export function addStorageBuilding(state: SimulationState, storage: StorageBuild
 }
 
 export function depositStoredResource(state: SimulationState, storageId: string, resource: ResourceId, amount: number): number {
+  const rustValue = updateFromRust<number>("deposit_stored_resource", state, { storageId, resource, amount });
+  if (rustValue !== null) return rustValue;
   const storage = state.logistics.storages.find((candidate) => candidate.id === storageId);
   if (!storage) return 0;
   const accepted = depositResource(storage, resource, amount);
@@ -273,6 +337,8 @@ export function withdrawStoredResource(state: SimulationState, storageId: string
 }
 
 export function spendStoredResource(state: SimulationState, resource: ResourceId, amount: number): boolean {
+  const rustValue = updateFromRust<boolean>("spend_stored_resource", state, { resource, amount });
+  if (rustValue !== null) return rustValue;
   if (!Number.isFinite(amount) || amount < 0 || totalResource(state, resource) + 0.000001 < amount) return false;
   let remaining = amount;
   for (const storage of state.logistics.storages.filter((candidate) => candidate.type === RESOURCE_DEFINITIONS[resource].storage)) {
@@ -284,6 +350,8 @@ export function spendStoredResource(state: SimulationState, resource: ResourceId
 }
 
 export function consumeStoredFood(state: SimulationState, amount: number): number {
+  const rustValue = updateFromRust<number>("consume_stored_food", state, { amount });
+  if (rustValue !== null) return rustValue;
   const consumed = consumeFood(state.logistics, amount);
   syncResourceCounters(state);
   return consumed;
@@ -451,6 +519,8 @@ export interface MonthlyReport {
 }
 
 export function calculateFearFactor(objects: FearObject[], population: number): number {
+  const rustValue = rustCall<number>("calculate_fear_factor", null, { objects, population });
+  if (rustValue !== null) return rustValue;
   if (objects.length === 0 || population <= 0) return 0;
   const good = objects.filter((object) => object.kind === "good").length;
   const bad = objects.filter((object) => object.kind === "bad").length;
@@ -461,16 +531,22 @@ export function calculateFearFactor(objects: FearObject[], population: number): 
 }
 
 export function getFearWorkMultiplier(fear: number): number {
+  const rustValue = rustCall<number>("fear_work_multiplier", null, { fear });
+  if (rustValue !== null) return rustValue;
   const level = Math.max(-5, Math.min(5, Math.trunc(fear)));
   return level > 0 ? 1 - level * 0.1 : 1 + Math.abs(level) * 0.1;
 }
 
 export function getFearDamageMultiplier(fear: number): number {
+  const rustValue = rustCall<number>("fear_damage_multiplier", null, { fear });
+  if (rustValue !== null) return rustValue;
   const level = Math.max(-5, Math.min(5, Math.trunc(fear)));
   return 1 + level * 0.05;
 }
 
 export function activeInnCount(state: SimulationState): number {
+  const rustValue = rustCall<number>("active_inn_count", state);
+  if (rustValue !== null) return rustValue;
   return state.worksites.filter((site) =>
     site.kind === "inn" && site.enabled !== false && site.workerIds.some((id) =>
       state.villagers.some((villager) => villager.id === id && villager.status === "working")
@@ -479,6 +555,8 @@ export function activeInnCount(state: SimulationState): number {
 }
 
 export function updateBlessedShare(state: SimulationState): number {
+  const rustValue = updateFromRust<number>("update_blessed_share", state);
+  if (rustValue !== null) return rustValue;
   const civilians = state.villagers.filter((villager) => villager.status !== "leaving");
   const blessed = civilians.filter((villager) => villager.blessedUntil > state.elapsedSeconds).length;
   state.blessedShare = civilians.length > 0 ? blessed / civilians.length : 0;
@@ -529,6 +607,8 @@ function createNewVillager(state: SimulationState): Villager {
 
 /** Continuous campfire growth. Higher popularity fills the ring faster; 100 popularity means one new peasant per game month. */
 export function advancePopulation(state: SimulationState, scaledDeltaSeconds: number): number {
+  const rustValue = updateFromRust<number>("advance_population", state, { deltaSeconds: scaledDeltaSeconds });
+  if (rustValue !== null) return rustValue;
   const delta = Math.max(0, scaledDeltaSeconds);
   state.elapsedSeconds += delta;
   state.villagers = state.villagers.filter((villager) =>
@@ -556,6 +636,8 @@ export function advancePopulation(state: SimulationState, scaledDeltaSeconds: nu
 
 /** Consumes one idle civilian from the campfire. Soldiers are not part of housing or food consumption. */
 export function recruitFromCampfire(state: SimulationState): boolean {
+  const rustValue = updateFromRust<boolean>("recruit_from_campfire", state);
+  if (rustValue !== null) return rustValue;
   const index = state.villagers.findIndex((villager) => villager.status === "idle");
   if (index < 0) return false;
   state.villagers.splice(index, 1);
@@ -564,10 +646,14 @@ export function recruitFromCampfire(state: SimulationState): boolean {
 }
 
 export function setHovelCapacity(state: SimulationState, delta: number): void {
+  const rustState = rustCall<SimulationState>("set_hovel_capacity", state, { delta });
+  if (rustState) { applyRustState(state, rustState); return; }
   state.housing = Math.max(8, state.housing + Math.trunc(delta) * 8);
 }
 
 export function getPopularityModifiers(state: SimulationState): PopularityModifiers {
+  const rustValue = updateFromRust<PopularityModifiers>("get_popularity_modifiers", state);
+  if (rustValue !== null) return rustValue;
   syncPopulationCounters(state);
   syncResourceCounters(state);
   state.fear = calculateFearFactor(state.fearObjects, state.population);
@@ -601,6 +687,8 @@ export function getPopularityModifiers(state: SimulationState): PopularityModifi
 }
 
 export function settleMonth(state: SimulationState): MonthlyReport {
+  const rustValue = updateFromRust<MonthlyReport>("settle_month", state);
+  if (rustValue !== null) return rustValue;
   const messages: string[] = [];
   syncPopulationCounters(state);
   syncResourceCounters(state);
@@ -673,6 +761,8 @@ export function settleMonth(state: SimulationState): MonthlyReport {
 }
 
 export function advanceSimulation(state: SimulationState, realDeltaSeconds: number): MonthlyReport[] {
+  const rustValue = updateFromRust<MonthlyReport[]>("advance_simulation", state, { deltaSeconds: realDeltaSeconds });
+  if (rustValue !== null) return rustValue;
   const scaledDelta = Math.max(0, realDeltaSeconds) * (state.speed / 40);
   advancePopulation(state, scaledDelta);
   state.monthProgress += scaledDelta;
@@ -688,6 +778,8 @@ export function advanceSimulation(state: SimulationState, realDeltaSeconds: numb
 }
 
 export function setGameSpeed(state: SimulationState, next: number): number {
+  const rustValue = updateFromRust<number>("set_game_speed", state, { next });
+  if (rustValue !== null) return rustValue;
   state.speed = Math.max(MIN_GAME_SPEED, Math.min(MAX_GAME_SPEED, Math.round(next)));
   return state.speed;
 }

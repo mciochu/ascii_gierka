@@ -103,10 +103,6 @@ const ASSET_CATEGORIES: Record<TeutonicAssetKind, TeutonicAssetStats["category"]
   maceman: "unit", slave: "unit", assassin: "unit", raider: "unit", "arab-archer": "unit", "horse-archer": "unit"
 };
 
-const HERALDIC = new Set<TeutonicAssetKind>([
-  "keep", "watchtower", "gate", "barbican", "barracks", "armory",
-  "manor", "chapel", "church", "cathedral", "monastery", "shrine"
-]);
 const SMOKE = new Set<TeutonicAssetKind>(["bakery", "brewery", "smithy", "pitch"]);
 
 type FactionPalette = { cloth: string; shadow: string; trim: string; metal: string };
@@ -128,361 +124,44 @@ type StructureStampId =
   | "ox-tether" | "well" | "market" | "mill" | "siege" | "camp" | "garden" | "gallows" | "cart";
 
 const TOP_DOWN_STAMPS: Record<StructureStampId, readonly string[]> = {
-  keep: [
-    "   +▓▓▓▓▓▓▓+   ",
-    "  ▓▒▒▒▒▒▒▒▒▓  ",
-    " ▓▒qQqQqQqQ▒▓ ",
-    "▓▒qQqQqQqQqQ▒▓",
-    "▓▒QqQq✠QqQqQ▒▓",
-    "▓▒qQqQqQqQqQ▒▓",
-    " ▓▒qQqQqQqQ▒▓ ",
-    "  ▓▒▒▒▒▒▒▒▓  ",
-    "   +▓▓▓▓▓▓+   "
-  ],
-  tower: [
-    "   ▓▓▓▓▓   ",
-    "  ▓qQqQq▓  ",
-    " ▓qQqQqQq▓ ",
-    "▓qQqQqQqQq▓",
-    "▓qQq✠qQqQq▓",
-    "▓qQqQqQqQq▓",
-    " ▓qQqQqQq▓ ",
-    "  ▓qQqQq▓  ",
-    "   ▓▓▓▓▓   "
-  ],
-  wall: [
-    "▓+▓+▓+▓+▓+▓+▓",
-    "▓▓▓▓▓▓▓▓▓▓▓▓▓",
-    "▒▒▒▒▒▒▒▒▒▒▒▒▒"
-  ],
-  gate: [
-    "  ▓▓▓▓▓  ▓▓▓▓▓  ",
-    " ▓▒▒▒▓  ▓▒▒▒▓ ",
-    "▓▒▒▒▓    ▓▒▒▒▓",
-    "▓▓▓▓▒▓tt▓▒▓▓▓▓",
-    "   ttttttttt   ",
-    "   ttttttttt   ",
-    "  ▓▓▓▓▓▓▓▓▓▓  "
-  ],
-  palisade: [
-    "tTtTtTtTtTtTt",
-    "TTTTTTTTTTTTT",
-    "tTtTtTtTtTtTt"
-  ],
-  barracks: [
-    "  ▓▓▓▓▓▓▓▓▓▓▓  ",
-    " ▓▒qQqQqQqQq▒▓ ",
-    "▓▒qQqQqQqQqQq▒▓",
-    "▓▒QqQqQqQqQqQ▒▓",
-    "▓▒qQq⚔QqQqQqQ▒▓",
-    "▓▒QqQqQqQqQqQ▒▓",
-    "▓▒qQqQqQqQqQq▒▓",
-    " ▓▒▒▒▒▒▒▒▒▒▒▓ ",
-    "  ▓▓▓▓▓▓▓▓▓▓▓  "
-  ],
-  stables: [
-    "  ▓▓▓▓▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEeEeEe▒▓ ",
-    "▓▒eEeEeEeEeEe▒▓",
-    "▓▒Ee♞eEe♞eEeE▒▓",
-    "▓▒eEeEeEeEeEe▒▓",
-    "▓▒Ee♞eEe♞eEeE▒▓",
-    "▓▒eEeEeEeEeEe▒▓",
-    " ▓▒▒▒▒▒▒▒▒▒▒▓ ",
-    "  ▓▓▓▓▓▓▓▓▓▓▓  "
-  ],
-  armory: [
-    "   ▓▓▓▓▓▓▓▓▓   ",
-    " ▓▒qQqQqQqQq▒▓ ",
-    "▓▒qQ▣qQ▣qQqQq▒▓",
-    "▓▒QqQqQqQqQqQ▒▓",
-    "▓▒qQq⚔qQqQqQq▒▓",
-    "▓▒QqQqQqQqQqQ▒▓",
-    "▓▒qQ▣qQ▣qQqQq▒▓",
-    " ▓▒▒▒▒▒▒▒▒▒▓ ",
-    "   ▓▓▓▓▓▓▓▓▓   "
-  ],
-  storage: [
-    "  ▓▓▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEeEe▒▓ ",
-    "▓▒e▣Ee▣Ee▣e▒▓",
-    "▓▒EeEeEeEeE▒▓",
-    "▓▒e▣Ee▣Ee▣e▒▓",
-    "▓▒EeEeEeEeE▒▓",
-    " ▓▒eEeEeEe▒▓ ",
-    "  ▓▓▓▓▓▓▓▓▓  "
-  ],
-  house: [
-    "  ▒▒▒▒▒  ",
-    " ▒fFfFf▒ ",
-    "▒fFfFfFf▒",
-    "▒fFf@fFf▒",
-    "▒fFfFfFf▒",
-    " ▒fFfFf▒ ",
-    "  ▒▒▒▒▒  "
-  ],
-  manor: [
-    "  ▓▓▓▓▓▓▓▓▓  ",
-    " ▓▒qQqQqQqQ▒▓ ",
-    "▓▒qQqQqQqQqQ▒▓",
-    "▓▒QqQqgQqQqQq▒▓",
-    "▓▒qQq✠QqQqQqQ▒▓",
-    "▓▒QqQqQqQqQqQ▒▓",
-    "▓▒qQqQqQqQqQq▒▓",
-    " ▓▒▒▒▒▒▒▒▒▒▓ ",
-    "  ▓▓▓▓▓▓▓▓▓  "
-  ],
-  chapel: [
-    "   ▓▓▓▓▓   ",
-    "  ▓qQqQq▓  ",
-    " ▓qQqQqQq▓ ",
-    " ▓qQqQqQq▓ ",
-    " ▓qQq†qQq▓ ",
-    " ▓qQqQqQq▓ ",
-    " ▓qQqQqQq▓ ",
-    " ▓qQqQqQq▓ ",
-    " ▓qQqQqQq▓ ",
-    "  ▓qQqQq▓  ",
-    "   ▓▓▓▓▓   "
-  ],
-  cathedral: [
-    "       ▓▓▓▓▓       ",
-    "       ▓qQq▓       ",
-    "       ▓q†q▓       ",
-    "       ▓qQq▓       ",
-    "▓▓▓▓▓▓▓▓qQq▓▓▓▓▓▓▓▓",
-    "▓qQqQqQqQ✠QqQqQqQq▓",
-    "▓qQqQqQqQqQqQqQqQq▓",
-    "▓▓▓▓▓▓▓▓qQq▓▓▓▓▓▓▓▓",
-    "       ▓qQq▓       ",
-    "       ▓qQq▓       ",
-    "       ▓▓@▓▓       "
-  ],
-  monastery: [
-    " ▓▓▓▓▓▓▓▓▓▓▓▓▓ ",
-    "▓qQqQqQqQqQqQq▓",
-    "▓qQqQqQqQqQqQq▓",
-    "▓qQqQq♣q♣qQqQq▓",
-    "▓qQq♣✿♣✿♣QqQq▓",
-    "▓qQqQq♣♣qQqQq▓",
-    "▓qQqQqQqQqQqQq▓",
-    " ▓▓▓▓▓▓@▓▓▓▓▓▓ "
-  ],
-  infirmary: [
-    "  ▓▓▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEeEe▒▓ ",
-    "▓▒eEe✚EeEeE▒▓",
-    "▓▒EeEeEeEeE▒▓",
-    "▓▒eEe▣Ee▣eE▒▓",
-    "▓▒EeEeEeEeE▒▓",
-    " ▓▒eEeEeEe▒▓ ",
-    "  ▓▓▓▓▓▓▓▓▓  "
-  ],
-  barbican: [
-    "▓▓▓▓▓▓▓   ▓▓▓▓▓▓▓",
-    "▓qQqQq▓   ▓qQqQq▓",
-    "▓q✠qQq▓   ▓q✠qQq▓",
-    "▓▓▓▓▓▓▓ttt▓▓▓▓▓▓▓",
-    "      ttttt      ",
-    "      ttttt      ",
-    "     ▓▓▓▓▓▓▓     "
-  ],
-  workshop: [
-    "  ▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEe▒▓ ",
-    "▓▒eEeEeEe▒▓",
-    "▓▒EeE*eEeE▒▓",
-    "▓▒eEeEeEe▒▓",
-    " ▓▒▒▒@▒▒▓ ",
-    "  ▓▓▓▓▓▓▓  "
-  ],
-  sawmill: [
-    "  tTttTttTt  ",
-    " tT▓▓▓▓▓▓Tt ",
-    "tT▓eEeEeE▓Tt",
-    "tT▓eEe⚒eE▓Tt",
-    " tT▓▓▓▓▓▓Tt ",
-    "  tTtTtTtT  "
-  ],
-  hunter: [
-    "   ▒▒▒▒▒   ",
-    "  ▒fFfFf▒  ",
-    " ▒fFf@fFf▒ ",
-    " ▒fFfFfFf▒ ",
-    "  ▒fF†Ff▒  ",
-    "   ▒▒▒▒▒   "
-  ],
-  mine: [
-    "   ▓▓▓▓▓▓   ",
-    "  ▓░▓▓▓░▓  ",
-    " ▓░▓@@@▓░▓ ",
-    "▓░▓@@@@@▓░▓",
-    " ▓░▓▓▓▓▓░▓ ",
-    "  tTtTtTt  ",
-    "   o   o   "
-  ],
-  pitch: [
-    "  ▓▓▓▓▓▓▓  ",
-    " ▓░▓▓▓▓▓░▓ ",
-    "▓░▓@@@@@▓░▓",
-    "▓░@@≈≈≈@@░▓",
-    "▓░@@≈◉≈@@░▓",
-    "▓░▓@@@@@▓░▓",
-    " ▓░▓▓▓▓▓░▓ "
-  ],
-  bakery: [
-    "  ▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEe▒▓ ",
-    "▓▒eEeEeEe▒▓",
-    "▓▒Ee♨eEeE▒▓",
-    "▓▒eEe●EeEe▒▓",
-    " ▓▒▒▒@▒▒▓ ",
-    "  ▓▓▓▓▓▓▓  "
-  ],
-  brewery: [
-    "  ▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEe▒▓ ",
-    "▓▒◉eE◉eEe▒▓",
-    "▓▒EeEeEeE▒▓",
-    "▓▒eE◉eEeE▒▓",
-    " ▓▒▒▒@▒▒▓ ",
-    "  ▓▓▓▓▓▓▓  "
-  ],
-  smithy: [
-    "  ▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEe▒▓ ",
-    "▓▒eEeEeEe▒▓",
-    "▓▒Ee⚒*EeE▒▓",
-    "▓▒eEe*eEe▒▓",
-    " ▓▒▒▒@▒▒▓ ",
-    "  ▓▓▓▓▓▓▓  "
-  ],
-  bowyer: [
-    "  ▓▓▓▓▓▓▓  ",
-    " ▓▒tTtTt▒▓ ",
-    "▓▒tT⌒tTtT▒▓",
-    "▓▒tTtTtTtT▒▓",
-    "▓▒tT╱tTtTt▒▓",
-    " ▓▒▒▒@▒▒▓ ",
-    "  ▓▓▓▓▓▓▓  "
-  ],
-  tannery: [
-    "  tTtTtTt  ",
-    " tT▒▒▒▒▒Tt ",
-    "tT▒◩▒◩▒◩▒Tt",
-    "tT▒▒▒▒▒▒▒Tt",
-    " tT▒▒▒▒▒Tt ",
-    "  tTtTtTt  "
-  ],
-  "ox-tether": [
-    "  tTtTtTt  ",
-    " tT▒▒▒▒▒Tt ",
-    "tT▒♉♉♉▒Tt",
-    "tT▒♉♉♉▒Tt",
-    " tT▒▒▒▒▒Tt ",
-    "  tTtTtTt  "
-  ],
-  farm: [
-    "    ▒▒▒▒▒▒    ",
-    "   ▒fFfFfF▒   ",
-    "▒FfFfFfFfFfFf▒",
-    "▒fFfFfFfFfFfF▒",
-    "▒FfFfFfFfFfFf▒",
-    "▒fFfFfFfFfFfF▒",
-    "▒FfFfFfFfFfFf▒",
-    "   ▒▒▒▒▒▒▒▒   ",
-    "    ▓▓@▓▓     "
-  ],
-  orchard: [
-    " ♣ ▒ ♣ ▒ ♣ ",
-    "▒♣▒♣▒♣▒♣▒",
-    " ♣ ▒ ♣ ▒ ♣ ",
-    "▒♣▒♣▒♣▒♣▒",
-    " ♣ ▒ ♣ ▒ ♣ ",
-    "▒♣▒♣▒♣▒♣▒",
-    " ♣ ▒ ♣ ▒ ♣ "
-  ],
-  quarry: [
-    "  ▓░▓░▓░▓  ",
-    " ░▓▒▓▒▓▒▓░ ",
-    "▓▒▓◆▓▒▓◆▓▒▓",
-    "▒▓▓▓@▓▓▓▒▓",
-    "▓▒▓◆▓▒▓◆▓▒▓",
-    " ░▓▒▓▒▓▒▓░ ",
-    "  ▓░▓░▓░▓  "
-  ],
-  well: [
-    "  ▓▓▓▓▓  ",
-    " ▓▒▒▒▒▒▓ ",
-    "▓▒≈≈≈≈≈▒▓",
-    "▓▒≈≈◉≈≈▒▓",
-    "▓▒≈≈≈≈≈▒▓",
-    " ▓▒▒▒▒▒▓ ",
-    "  ▓▓▓▓▓  "
-  ],
-  market: [
-    "  ▓▓▓▓▓▓▓▓▓  ",
-    " ▓▒eEeEeEe▒▓ ",
-    "▓▒eEe⚑eEeEe▒▓",
-    "▓▒EeEeEeEeE▒▓",
-    "▓▒tTtTtTtTt▒▓",
-    "▓▒TTTTTTTTTT▒▓",
-    " ▓▒▒▒▒▒▒▒▒▒▓ ",
-    "  ▓▓▓▓▓▓▓▓▓  "
-  ],
-  mill: [
-    "   ▓▓▓▓▓   ",
-    "  ▓eEeEe▓  ",
-    " ▓eEe✣EeE▓ ",
-    "▓eEeEeEeEe▓",
-    "▓EeEe◉EeEe▓",
-    "▓eEeEeEeEe▓",
-    " ▓eEeEeEe▓ ",
-    "  ▓eEeEe▓  ",
-    "   ▓▓▓▓▓   "
-  ],
-  siege: [
-    "  ▓▓▓▓▓▓▓▓▓▓▓  ",
-    " ▓ttTTttTTttt▓ ",
-    "▓tTtTtTtTtTtTt▓",
-    "▓TtTt⚒tTtTtTt▓",
-    "▓tTtTtTtTtTtTt▓",
-    " ▓ttTTttTTttt▓ ",
-    "  ▓▓▓▓▓▓▓▓▓▓▓  "
-  ],
-  camp: [
-    "   ▒▒▒▒▒   ",
-    "  ▒fFfFf▒  ",
-    " ▒fF⚑fFf▒ ",
-    "▒fFfFfFfF▒",
-    " ▒fFfFfF▒ ",
-    "  ▒fF@f▒  ",
-    "   ▒▒▒▒▒   "
-  ],
-  garden: [
-    "♣  ✿  ♣  ✿",
-    " ✿ ▒▒▒ ✿ ",
-    "♣ ▒✿▒✿▒ ♣",
-    " ✿ ▒▒▒ ✿ ",
-    "♣  ✿  ♣  ✿",
-    " ✿ ▒▒▒ ✿ ",
-    "♣  ✿  ♣  ✿"
-  ],
-  gallows: [
-    "  tttttt  ",
-    "  t   t   ",
-    "  t   t   ",
-    "  t  †t   ",
-    "  t   t   ",
-    "  tttttt  "
-  ],
-  cart: [
-    "  tTttTt  ",
-    " tTtTtTt ",
-    "tTt⚑tTtTt",
-    " tTtTtTt ",
-    "  o   o  "
-  ]
+  keep: ["  ▓▓▓  ", " ▓▒▒▒▓ ", "▓▒▒▒▒▒▓", "▓▒✠▒▒▒▓", "▓▒▒▒▒▒▓", " ▓▒▒▒▓ ", "  ▓▓▓  "],
+  tower: [" ▓▓▓ ", "▓▒▒▒▓", "▓▒✠▒▓", "▓▒▒▒▓", " ▓▓▓ "],
+  wall: ["▓▓▓▓▓▓▓", "▒▒▒▒▒▒▒"],
+  gate: ["▓▓▓   ▓▓▓", "▓▒▓   ▓▒▓", "▓▒▓ttt▓▒▓", "▓▓▓ttt▓▓▓"],
+  palisade: ["tTtTtTtT", "TTTTTTTT"],
+  barracks: [" ▓▓▓▓▓ ", "qQqQqQq", "qQ⚔QqQq", "qQqQqQq", " ▓▓▓▓▓ "],
+  stables: [" eEeEe ", "eEeEeEe", "e♞eEeEe", "eEeEeEe", " eEeEe "],
+  armory: [" qQqQq ", "qQ▣QqQq", "qQqQqQq", "qQ⚔QqQq", " qQqQq "],
+  storage: [" tTtTt ", "tTtTtTt", "tT▣tTtT", "tTtTtTt", " tTtTt "],
+  house: [" fFfFf ", "fFfFfFf", "fFf@fFf", " fFfFf "],
+  manor: [" qQqQq ", "qQqQqQq", "qQ✠qQqQ", "qQqQqQq", " qQqQq "],
+  chapel: ["  qQq  ", " qQqQq ", "qQq†qQq", " qQqQq ", "  qQq  "],
+  cathedral: ["   qQq   ", "   qQq   ", "   q†q   ", "qQqQ✠QqQq", "   qQq   ", "   qQq   ", "   qQq   "],
+  monastery: [" qQqQq ", "qQqQqQq", "qQ♣q♣qQ", "qQqQqQq", " qQqQq "],
+  infirmary: [" eEeEe ", "eEeEeEe", "eE✚EeEe", "eEeEeEe", " eEeEe "],
+  barbican: ["▓▓▓   ▓▓▓", "▓▒▓   ▓▒▓", "▓✠▓ttt▓✠▓", "  ttttt  "],
+  workshop: [" eEe ", "eEeEe", "eE⚒Ee", " eEe "],
+  sawmill: [" tTtTt ", "tTtTtTt", "tT⚒tTtT", " tTtTt "],
+  hunter: [" fFf ", "fFfFf", "f†fFf", " fFf "],
+  farm: [" f f f f ", "f F f F f", " f f f f ", "  fFfFf  "],
+  orchard: [" ♣   ♣ ", "   ♣   ", " ♣   ♣ ", "   ♣   ", " ♣   ♣ "],
+  quarry: [" ▓◆▓◆▓ ", "▓▒▓▒▓▒▓", " ▓◆▓◆▓ "],
+  mine: [" ▓▓▓▓▓ ", "▓▒▓▒▓▒▓", "▓▒◆▒◆▒▓", " ▓▓▓▓▓ "],
+  pitch: [" ▓▓▓▓▓ ", "▓≈≈≈≈≈▓", "▓≈◉≈≈≈▓", "▓≈≈≈≈≈▓", " ▓▓▓▓▓ "],
+  bakery: [" eEe ", "eEeEe", "e♨eEe", " eEe "],
+  brewery: [" eEe ", "e◉eEe", "eEeEe", " eEe "],
+  smithy: [" eEe ", "eEeEe", "e⚒eEe", " eEe "],
+  bowyer: [" tTt ", "tT⌒Tt", "tT╱Tt", " tTt "],
+  tannery: [" tTt ", "tT◩Tt", "tTtTt", " tTt "],
+  "ox-tether": [" tTt ", "t♉Tt", "t♉Tt", " tTt "],
+  well: [" ▓▓▓ ", "▓▒▒▒▓", "▓▒◉▒▓", " ▓▓▓ "],
+  market: [" tTtTt ", "tT⚑TtTt", "tTtTtTt", " tTtTt "],
+  mill: ["   q   ", "  qQq  ", "qQq✣qQq", "  q◉q  ", "  qQq  ", "   q   "],
+  siege: [" tTtTt ", "tTtTtTt", "tT⚒tTtT", " tTtTt "],
+  camp: [" fFf ", "fF⚑Ff", "fFfFf", " fFf "],
+  garden: ["♣  ✿  ♣", "  ♣✿♣  ", "✿  ♣  ✿", "  ♣✿♣  ", "♣  ✿  ♣"],
+  gallows: [" tTt ", "t   t", "t † t", "t   t", " tTt "],
+  cart: [" tTt ", "t o t", " tTt "]
 };
 
 const STRUCTURE_STAMPS: Partial<Record<TeutonicAssetKind, StructureStampId>> = {
@@ -533,7 +212,7 @@ const STRUCTURE_GLYPH_COLORS: Record<string, string> = {
   "t": C.timber, "T": C.timberLight, "o": C.window, "@": C.shadow,
   "g": C.gold, "*": C.fire, "♣": C.leaf, "✿": C.leafLight,
   "♞": C.leather, "†": C.gold, "⚑": C.red, "⚔": C.steel,
-  "▣": C.steel, "≈": C.water, "◉": C.water, "◆": C.stoneMid,
+  "▣": C.steel, "≈": C.water, "◉": C.water, "◆": C.stoneMid, "✚": C.redLight, "♨": C.fire, "♉": C.leather, "◩": C.leather, "⌒": C.timberLight, "╱": C.timberLight,
   "✣": C.gold, "⚒": C.iron, "s": C.wheat, "l": C.leaf, "L": C.leafLight
 };
 
@@ -659,18 +338,14 @@ function drawTopDownStructure(
       if (char === " ") continue;
       const stone = char === "▓" || char === "▒" || char === "░" || char === "+" || char === "#";
       const roof = "qQeEfF".includes(char);
-      const detail = "†⚑⚔✠g*◉✣⚒".includes(char);
+      const detail = "†⚑⚔✠g*◉✣⚒▣✚♨♞◆⌒╱◩♉".includes(char);
       const materialColor = STRUCTURE_GLYPH_COLORS[char] ?? C.stone;
-      const materialNoise = (row * 7 + col * 13 + kind.length) % 3;
-      const materialTint = stone
-        ? [0.88, 1, 1.12][materialNoise]!
-        : roof ? [0.9, 1, 1.08][materialNoise]! : 1;
-      const color = char === "†" || char === "⚑" || char === "✠"
+      const color = char === "†" || char === "⚑" || char === "✠" || char === "✚"
         ? colors.trim
         : char === "⚔" || char === "⚒" || char === "▣"
           ? colors.metal
           : char === "w" ? colors.cloth
-            : shade(materialColor, materialTint);
+            : shade(materialColor, 1);
       addGlyph(parent, {
         char,
         x: x + (col - centerCol) * stepX,
@@ -689,7 +364,7 @@ function drawTopDownStructure(
     }
   }
 
-  if ((options.heraldry ?? HERALDIC.has(kind)) && stampId !== "wall" && stampId !== "palisade") {
+  if ((options.heraldry === true) && stampId !== "wall" && stampId !== "palisade") {
     addGlyph(parent, {
       char: "⚑",
       x: x + worldWidth * 0.29,
@@ -706,14 +381,15 @@ function drawTopDownStructure(
 
   if (SMOKE.has(kind)) {
     addGlyph(parent, {
-      char: "·", x: x + worldWidth * 0.24, y: y - worldHeight * 0.42,
-      size: Math.max(6, glyphSize * 0.62), color: C.smoke, alpha: 0.36, material: "vfx", animated: true
+      char: "·",
+      x: x + worldWidth * 0.24,
+      y: y - worldHeight * 0.42,
+      size: Math.max(6, glyphSize * 0.55),
+      color: C.smoke,
+      alpha: 0.28,
+      material: "vfx"
     });
-    addGlyph(parent, {
-      char: "~", x: x + worldWidth * 0.28, y: y - worldHeight * 0.51,
-      size: Math.max(6, glyphSize * 0.52), color: C.smoke, alpha: 0.28, material: "vfx", animated: true
-    });
-    glyphCount += 2;
+    glyphCount += 1;
   }
 
   if (options.label) {

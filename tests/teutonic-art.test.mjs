@@ -90,3 +90,28 @@ test("legacy squad saves migrate to independent soldiers and retain individual o
   const enemyWave = expandLegacyUnitRecords([{ id: "bot-raiders-7", count: 2, x: 50, y: 60, health: 100 }]);
   assert.deepEqual(enemyWave.map((unit) => unit.id), ["bot-raiders-7", "bot-raiders-7-u2"]);
 });
+
+
+test("building artwork uses compact silhouettes instead of dense repeated textures", () => {
+  const glyphCounts = [];
+  for (const kind of TEUTONIC_ASSET_KINDS) {
+    const parent = new Container();
+    const result = drawTeutonicAsset(parent, kind, 0, 0, { scale: 0.9 });
+    if (result.category !== "unit") {
+      glyphCounts.push(result.glyphs);
+      assert.ok(result.glyphs <= 40, kind + " stays within a compact glyph budget");
+      assert.equal(parent.children.length, result.glyphs, kind + " reports every rendered mark");
+    }
+    parent.destroy({ children: true });
+  }
+  const average = glyphCounts.reduce((sum, count) => sum + count, 0) / glyphCounts.length;
+  assert.ok(average <= 26, "average building stamp stays sparse (" + average.toFixed(1) + " glyphs)");
+
+  const plain = new Container();
+  const plainStats = drawTeutonicAsset(plain, "keep", 0, 0, { scale: 0.9 });
+  const decorated = new Container();
+  const decoratedStats = drawTeutonicAsset(decorated, "keep", 0, 0, { scale: 0.9, heraldry: true });
+  assert.equal(decoratedStats.glyphs, plainStats.glyphs + 1, "heraldry is opt-in, not added to every structure");
+  plain.destroy({ children: true });
+  decorated.destroy({ children: true });
+});

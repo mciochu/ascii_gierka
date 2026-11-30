@@ -406,21 +406,41 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   return reversed;
 }
 
-/** Convert world coordinates to canvas-local screen coordinates for the north-up camera. */
+/**
+ * 2.5D dimetric projection shared by drawing, camera navigation and pointer input.
+ * The simulation grid remains square and north-up in world coordinates; only its
+ * presentation is projected. The matrix keeps both grid axes equally long while
+ * compressing the depth axis, producing a readable medieval-map diamond.
+ */
+export const ISO_PROJECTION = Object.freeze({
+  rotation: Math.PI / 4,
+  skew: -Math.atan(1 / 3),
+  baseScale: Math.sqrt(5 / 8),
+  xAxis: Math.SQRT1_2,
+  yAxis: Math.SQRT1_8
+});
+
+/** Convert world coordinates to canvas-local screen coordinates for the 2.5D camera. */
 export function worldToViewport(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
   const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+  const dx = point.x - camera.pivot.x;
+  const dy = point.y - camera.pivot.y;
   return {
-    x: camera.position.x + (point.x - camera.pivot.x) * zoom,
-    y: camera.position.y + (point.y - camera.pivot.y) * zoom
+    x: camera.position.x + (dx - dy) * ISO_PROJECTION.xAxis * zoom,
+    y: camera.position.y + (dx + dy) * ISO_PROJECTION.yAxis * zoom
   };
 }
 
-/** Inverse of worldToViewport; used for hit testing, selection and world-space commands. */
+/** Inverse projection; keeps selection, building placement and orders on the original square grid. */
 export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
   const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+  const screenX = (point.x - camera.position.x) / zoom;
+  const screenY = (point.y - camera.position.y) / zoom;
+  const dx = (screenX + 2 * screenY) * Math.SQRT1_2;
+  const dy = (-screenX + 2 * screenY) * Math.SQRT1_2;
   return {
-    x: camera.pivot.x + (point.x - camera.position.x) / zoom,
-    y: camera.pivot.y + (point.y - camera.position.y) / zoom
+    x: camera.pivot.x + dx,
+    y: camera.pivot.y + dy
   };
 }
 

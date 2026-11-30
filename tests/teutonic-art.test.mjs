@@ -213,12 +213,12 @@ test("GPU quads are hard-clipped to each exact footprint, including legacy verti
 test("footprint clipping handles extra glyphs added after the main building stamp", () => {
   const parent = new Container();
   drawTeutonicAsset(parent, "keep", 0, -4, { scale: 1, footprint: { width: 5, height: 5 } });
-  // An add-on deliberately placed outside the building must be cropped by the same footprint.
+  const clip = { left: -61, top: -61, right: 61, bottom: 61 };
+  applyGlyphClipBounds(parent, clip);
+  // An add-on deliberately placed after clipping still inherits the same hard boundary.
   const addon = addGlyph(parent, {
     char: "⚑", x: 64, y: -70, size: 30, color: "#96372f", material: "building"
   });
-  const clip = { left: -61, top: -61, right: 61, bottom: 61 };
-  applyGlyphClipBounds(parent, clip);
   const geometry = clipGlyphRecord(addon.glyphRecords[0]);
   assert.ok(geometry);
   assert.ok(addon.position.x + geometry.left >= clip.left - 1e-6);

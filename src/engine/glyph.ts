@@ -21,6 +21,9 @@ export interface GlyphRecordClip {
   v1: number;
 }
 
+// Active footprint clip contexts let later effects inherit the same hard boundary.
+const GLYPH_CLIP_CONTEXTS = new WeakMap<Container, GlyphClipBounds>();
+
 export interface GlyphSpec {
   char: string;
   x: number;
@@ -238,20 +241,23 @@ export function applyGlyphClipBounds(root: Container, bounds: GlyphClipBounds): 
     throw new RangeError("Glyph clip bounds must be a non-empty finite rectangle.");
   }
   let clipped = 0;
+  GLYPH_CLIP_CONTEXTS.set(root, { ...bounds });
   const visit = (node: Container, parentX: number, parentY: number, parentScaleX: number, parentScaleY: number): void => {
     const x = parentX + node.position.x * parentScaleX;
     const y = parentY + node.position.y * parentScaleY;
     const scaleX = parentScaleX * node.scale.x;
     const scaleY = parentScaleY * node.scale.y;
+    const safeScaleX = Math.abs(scaleX) > 1e-9 ? scaleX : 1;
+    const safeScaleY = Math.abs(scaleY) > 1e-9 ? scaleY : 1;
+    const localBounds = {
+      left: (bounds.left - x) / safeScaleX,
+      top: (bounds.top - y) / safeScaleY,
+      right: (bounds.right - x) / safeScaleX,
+      bottom: (bounds.bottom - y) / safeScaleY
+    };
+    GLYPH_CLIP_CONTEXTS.set(node, localBounds);
     if (node instanceof GlyphDisplay) {
-      const safeScaleX = Math.abs(scaleX) > 1e-9 ? scaleX : 1;
-      const safeScaleY = Math.abs(scaleY) > 1e-9 ? scaleY : 1;
-      node.setClipBounds({
-        left: (bounds.left - x) / safeScaleX,
-        top: (bounds.top - y) / safeScaleY,
-        right: (bounds.right - x) / safeScaleX,
-        bottom: (bounds.bottom - y) / safeScaleY
-      });
+      node.setClipBounds(localBounds);
       clipped += 1;
       return;
     }
@@ -278,7 +284,14 @@ export function glyphAdvance(fontSize: number): number {
 }
 
 export function addGlyph(parent: Container, spec: GlyphSpec): GlyphDisplay {
-  return new GlyphDisplay(parent, spec);
+  const inherited = GLYPH_CLIP_CONTEXTS.get(parent);
+  const clipBounds = spec.clipBounds ?? (inherited ? {
+    left: inherited.left - spec.x,
+    top: inherited.top - spec.y,
+    right: inherited.right - spec.x,
+    bottom: inherited.bottom - spec.y
+  } : undefined);
+  return new GlyphDisplay(parent, { ...spec, ...(clipBounds ? { clipBounds } : {}) });
 }
 
 /** Adds a word as independent glyph nodes, preserving the original custom baseline. */

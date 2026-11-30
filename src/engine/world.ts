@@ -125,7 +125,7 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
 function makeKeep(parent: Container, x: number, y: number): Container {
   const group = new Container();
   parent.addChild(group);
-  drawTeutonicAsset(group, "keep", 0, -4, { scale: 1.0, faction: "order", label: "DONŻON" });
+  drawTeutonicAsset(group, "keep", 0, -4, { scale: 1.0, faction: "order", label: "DONŻON", footprint: { width: 5, height: 5 } });
   group.position.set(x, y);
   return group;
 }
@@ -142,7 +142,8 @@ function makeEnemyStructure(
   drawTeutonicAsset(group, kind, 0, -4, {
     scale: kind === "keep" ? 0.94 : 0.82,
     faction: "enemy",
-    label
+    label,
+    footprint: kind === "keep" ? { width: 5, height: 5 } : { width: 4, height: 4 }
   });
   group.position.set(x, y);
   return group;
@@ -151,7 +152,7 @@ function makeEnemyStructure(
 function makeBarracks(parent: Container, x: number, y: number): Container {
   const group = new Container();
   parent.addChild(group);
-  drawTeutonicAsset(group, "barracks", 0, -3, { scale: 1.12, faction: "order", label: "KOSZARY" });
+  drawTeutonicAsset(group, "barracks", 0, -3, { scale: 1.12, faction: "order", label: "KOSZARY", footprint: { width: 4, height: 4 } });
   group.position.set(x, y);
   return group;
 }
@@ -159,7 +160,7 @@ function makeBarracks(parent: Container, x: number, y: number): Container {
 function makeMill(parent: Container, x: number, y: number): Container {
   const group = new Container();
   parent.addChild(group);
-  drawTeutonicAsset(group, "mill", 0, -3, { scale: 1.25, faction: "order", label: "MŁYN" });
+  drawTeutonicAsset(group, "mill", 0, -3, { scale: 1.0, faction: "order", label: "MŁYN", footprint: { width: 3, height: 3 } });
   group.position.set(x, y);
   return group;
 }
@@ -167,7 +168,7 @@ function makeMill(parent: Container, x: number, y: number): Container {
 function makeStorehouse(parent: Container, x: number, y: number): Container {
   const group = new Container();
   parent.addChild(group);
-  drawTeutonicAsset(group, "granary", 0, -3, { scale: 1.18, faction: "order", label: "SPICHLERZ" });
+  drawTeutonicAsset(group, "granary", 0, -3, { scale: 1.0, faction: "order", label: "SPICHLERZ", footprint: { width: 4, height: 4 } });
   group.position.set(x, y);
   return group;
 }
@@ -250,28 +251,29 @@ export function createFortification(
   };
   const visual = visuals[kind];
   if (kind === "moat") {
-    addGlyph(group, { char: "≈", x: -9, y: 1, size: 26, color: "#416f7b", alpha: 0.9, material: "terrain" });
-    addGlyph(group, { char: "≈", x: 9, y: -3, size: 26, color: "#628b93", alpha: 0.86, material: "terrain" });
-    addGlyph(group, { char: "·", x: 0, y: 8, size: 12, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
+    addGlyph(group, { char: "≈", x: -4, y: -2, size: 14, color: "#416f7b", alpha: 0.9, material: "terrain" });
+    addGlyph(group, { char: "≈", x: 4, y: 2, size: 14, color: "#628b93", alpha: 0.86, material: "terrain" });
+    addGlyph(group, { char: "·", x: 0, y: 6, size: 8, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
   } else if (kind === "moat-plan") {
-    addGlyph(group, { char: "░", x: 0, y: 0, size: 30, color: "#08758b", alpha: 0.92, material: "terrain" });
-    addGlyph(group, { char: "·", x: 0, y: 9, size: 10, color: "#75cddd", alpha: 0.65, material: "terrain" });
+    addGlyph(group, { char: "░", x: 0, y: 0, size: 18, color: "#08758b", alpha: 0.92, material: "terrain" });
+    addGlyph(group, { char: "·", x: 0, y: 6, size: 8, color: "#75cddd", alpha: 0.65, material: "terrain" });
   } else if (kind === "bridge") {
-    addGlyph(group, { char: "╪", x: 0, y: 0, size: 31, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
-    addGlyph(group, { char: "═", x: 0, y: 7, size: 25, color: "#936b45", alpha: 0.92, material: "building" });
+    addGlyph(group, { char: "╪", x: 0, y: -1, size: 18, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
+    addGlyph(group, { char: "═", x: 0, y: 5, size: 14, color: "#936b45", alpha: 0.92, material: "building" });
   } else {
     const isGate = kind === "gate-small" || kind === "gate-large";
     drawTeutonicAsset(group, isGate ? "gate" : "wall", 0, 0, {
-      scale: kind === "wall-high" || kind === "gate-large" ? 1.25 : 0.95,
-      faction: "order"
+      scale: 0.9,
+      faction: "order",
+      footprint: { width: 1, height: 1 }
     });
     if (isGate) {
-      const leftDoor = addGlyph(group, { char: "╱", x: -9, y: 1, size: 23, color: "#bd8b55", weight: "bold", alpha: 0, material: "building" });
+      const leftDoor = addGlyph(group, { char: "╱", x: -3, y: 0, size: 10, color: "#bd8b55", weight: "bold", alpha: 0, material: "building" });
       leftDoor.label = "gate-open-left";
-      const rightDoor = addGlyph(group, { char: "╲", x: 9, y: 1, size: 23, color: "#bd8b55", weight: "bold", alpha: 0, material: "building" });
+      const rightDoor = addGlyph(group, { char: "╲", x: 3, y: 0, size: 10, color: "#bd8b55", weight: "bold", alpha: 0, material: "building" });
       rightDoor.label = "gate-open-right";
     }
-    if (kind === "wall-high") addGlyph(group, { char: "╥", x: 0, y: -17, size: 19, color: "#e0dfd0", alpha: 0.9, material: "building" });
+    if (kind === "wall-high") addGlyph(group, { char: "╥", x: 0, y: -5, size: 10, color: "#e0dfd0", alpha: 0.9, material: "building" });
   }
   group.position.set(point.x, point.y);
   const created = entity(
@@ -313,9 +315,9 @@ export function completeMoatPlan(grid: WorldGrid, entity: GameEntity): boolean {
   entity.health = 200;
   entity.workProgress = 0;
   entity.group.removeChildren().forEach((child) => child.destroy({ children: true }));
-  addGlyph(entity.group, { char: "≈", x: -9, y: 1, size: 26, color: "#416f7b", alpha: 0.9, material: "terrain" });
-  addGlyph(entity.group, { char: "≈", x: 9, y: -3, size: 26, color: "#628b93", alpha: 0.86, material: "terrain" });
-  addGlyph(entity.group, { char: "·", x: 0, y: 8, size: 12, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
+  addGlyph(entity.group, { char: "≈", x: -4, y: -2, size: 14, color: "#416f7b", alpha: 0.9, material: "terrain" });
+  addGlyph(entity.group, { char: "≈", x: 4, y: 2, size: 14, color: "#628b93", alpha: 0.86, material: "terrain" });
+  addGlyph(entity.group, { char: "·", x: 0, y: 6, size: 8, color: "#d1d0c3", alpha: 0.7, material: "terrain" });
   return applyFortificationToTile(grid, entity);
 }
 
@@ -562,7 +564,8 @@ export function createWatchtower(
   drawTeutonicAsset(group, "watchtower", 0, -4, {
     scale: 1.12,
     faction: botTower ? "enemy" : "order",
-    label: botTower ? "WIEŻA WROGA" : "WIEŻA"
+    label: botTower ? "WIEŻA WROGA" : "WIEŻA",
+    footprint: { width: 2, height: 2 }
   });
   group.position.set(x, y);
   const id = botTower ? `bot-watchtower-${index}` : `watchtower-${index}`;
@@ -605,7 +608,12 @@ export function createTownBuilding(
   drawTeutonicAsset(group, townArt[type], 0, -4, {
     scale: type === "cathedral" ? 1.0 : 0.95,
     faction: type === "good" || type === "bad" ? "neutral" : "order",
-    label: visual.label
+    label: visual.label,
+    footprint: type === "hovel" || type === "good" || type === "bad"
+      ? { width: 2, height: 2 }
+      : type === "church" ? { width: 4, height: 4 }
+        : type === "cathedral" ? { width: 5, height: 5 }
+          : { width: 3, height: 3 }
   });
   group.position.set(x, y);
   const id = type === "good" || type === "bad" ? `fear-${type}-${index}` : `${type}-${index}`;
@@ -642,9 +650,10 @@ export function createStorageBuilding(
     stockpile: "stockpile", granary: "granary", armory: "armory"
   };
   drawTeutonicAsset(group, storageArt[type], 0, -4, {
-    scale: 0.95, faction: "order", label: module ? "MODUŁ" : visual.label
+    scale: 0.94, faction: "order", label: module ? "MODUŁ" : visual.label,
+    footprint: module ? { width: 2, height: 2 } : { width: 4, height: 4 }
   });
-  if (module) addGlyph(group, { char: "╫", x: 0, y: 12, size: 24, color: "#b9a16e", alpha: 0.9 });
+  if (module) addGlyph(group, { char: "╫", x: 0, y: 7, size: 14, color: "#b9a16e", alpha: 0.9, material: "building" });
   group.position.set(x, y);
   const id = module ? `${type}-module-${index}` : index === 0 && type === "stockpile" ? "stockpile" : `${type}-${index}`;
   return entity(
@@ -695,7 +704,10 @@ export function createProductionBuilding(
     tanner: "tannery", armourer: "armourer", "ox-tether": "ox-tether", market: "market"
   };
   drawTeutonicAsset(group, productionArt[type], 0, -4, {
-    scale: 0.94, faction: "order", label: visual.name.toLocaleUpperCase("pl-PL").slice(0, 13)
+    scale: 0.94, faction: "order", label: visual.name.toLocaleUpperCase("pl-PL").slice(0, 13),
+    footprint: type === "quarry" ? { width: 4, height: 3 }
+      : ["apple-orchard", "wheat-farm", "hop-farm", "dairy-farm"].includes(type)
+        ? { width: 4, height: 4 } : { width: 3, height: 3 }
   });
   group.position.set(x, y);
   return entity(group, `${type}-${index}`, visual.name, "building", "Pracownicy wykonują cykl produkcyjny i pieszo dostarczają towary do właściwego magazynu.", visual.role, x, y, 100);

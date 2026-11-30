@@ -115,3 +115,50 @@ test("building artwork uses compact silhouettes instead of dense repeated textur
   plain.destroy({ children: true });
   decorated.destroy({ children: true });
 });
+
+
+test("building glyphs form a regular grid and stay inside their reserved footprint", () => {
+  const footprintOptions = [
+    { width: 1, height: 1 }, { width: 2, height: 2 }, { width: 3, height: 3 },
+    { width: 4, height: 3 }, { width: 4, height: 4 }, { width: 5, height: 5 }
+  ];
+  const unitKinds = new Set([
+    "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
+    "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
+    "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer"
+  ]);
+  for (const kind of TEUTONIC_ASSET_KINDS.filter(kind => !unitKinds.has(kind))) {
+    for (const footprint of footprintOptions) {
+      const parent = new Container();
+      const stats = drawTeutonicAsset(parent, kind, 0, 0, {
+        scale: 1, footprint, label: "NIE RYSUJ TEKSTU POZA"
+      });
+      assert.deepEqual(stats.worldBounds, {
+        width: footprint.width * 25, height: footprint.height * 25
+      }, kind + " exposes its true bounds");
+      assert.equal(parent.children.length, stats.glyphs);
+      for (const child of parent.children) {
+        const fontSize = child.fontSize;
+        assert.ok(Number.isFinite(fontSize) && fontSize > 0, kind + " has valid glyph size");
+        assert.ok(Math.abs(child.position.x) + fontSize / 2 <= stats.worldBounds.width / 2 + 0.001,
+          kind + " glyph stays inside horizontal footprint");
+        assert.ok(Math.abs(child.position.y) + fontSize / 2 <= stats.worldBounds.height / 2 + 0.001,
+          kind + " glyph stays inside vertical footprint");
+      }
+      parent.destroy({ children: true });
+    }
+  }
+});
+
+test("building labels no longer add glyphs outside the footprint", () => {
+  const plain = new Container();
+  const labelled = new Container();
+  const a = drawTeutonicAsset(plain, "keep", 0, 0, { footprint: { width: 5, height: 5 } });
+  const b = drawTeutonicAsset(labelled, "keep", 0, 0, {
+    footprint: { width: 5, height: 5 }, label: "DONŻON POZA SIATKĄ"
+  });
+  assert.equal(a.glyphs, b.glyphs);
+  assert.equal(plain.children.length, labelled.children.length);
+  plain.destroy({ children: true });
+  labelled.destroy({ children: true });
+});

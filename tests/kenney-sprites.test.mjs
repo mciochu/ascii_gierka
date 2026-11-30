@@ -56,8 +56,8 @@ test("all building, nature and siege assets have a compact top-down representati
     });
     assert.ok(stats.width >= 3, kind);
     assert.ok(stats.height >= 3, kind);
-    assert.ok(stats.glyphs >= 10, kind + " has too little visible detail");
-    assert.ok(parent.children.length >= 10, kind);
+    assert.ok(stats.glyphs >= 8, kind + " has too little visible detail");
+    assert.ok(parent.children.length >= 8, kind);
     assert.ok(parent.children.every(child =>
       Number.isFinite(child.position.x) && Number.isFinite(child.position.y)
     ), kind);

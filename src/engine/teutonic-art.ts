@@ -1,5 +1,6 @@
 import { Container } from "pixi.js";
 import { addGlyph, addWord } from "./glyph.ts";
+import { TILE_HEIGHT, TILE_WIDTH } from "./grid.ts";
 
 export type TeutonicAssetKind =
   | "keep" | "watchtower" | "wall" | "gate" | "barbican" | "palisade" | "drawbridge"
@@ -20,6 +21,8 @@ export interface TeutonicAssetOptions {
   label?: string;
   heraldry?: boolean;
   shadow?: boolean;
+  /** Physical map footprint in cells. Overrides the art catalogue size. */
+  footprint?: { width: number; height: number };
 }
 
 export interface TeutonicAssetStats {
@@ -27,6 +30,8 @@ export interface TeutonicAssetStats {
   height: number;
   glyphs: number;
   category: "fortress" | "town" | "industry" | "siege" | "unit" | "nature";
+  /** Full reserved area in world units; building glyphs are kept strictly inside it. */
+  worldBounds?: { width: number; height: number };
 }
 
 const C = {
@@ -103,8 +108,6 @@ const ASSET_CATEGORIES: Record<TeutonicAssetKind, TeutonicAssetStats["category"]
   maceman: "unit", slave: "unit", assassin: "unit", raider: "unit", "arab-archer": "unit", "horse-archer": "unit"
 };
 
-const SMOKE = new Set<TeutonicAssetKind>(["bakery", "brewery", "smithy", "pitch"]);
-
 type FactionPalette = { cloth: string; shadow: string; trim: string; metal: string };
 
 function familyPalette(faction: TeutonicAssetOptions["faction"]): FactionPalette {
@@ -126,14 +129,14 @@ type StructureStampId =
 const TOP_DOWN_STAMPS: Record<StructureStampId, readonly string[]> = {
   keep: ["  ▓▓▓  ", " ▓▒▒▒▓ ", "▓▒▒▒▒▒▓", "▓▒✠▒▒▒▓", "▓▒▒▒▒▒▓", " ▓▒▒▒▓ ", "  ▓▓▓  "],
   tower: [" ▓▓▓ ", "▓▒▒▒▓", "▓▒✠▒▓", "▓▒▒▒▓", " ▓▓▓ "],
-  wall: ["▓▓▓▓▓▓▓", "▒▒▒▒▒▒▒", "▓▓▓▓▓▓▓"],
-  gate: ["▓▓▓   ▓▓▓", "▓▒▓   ▓▒▓", "▓▒▓ttt▓▒▓", "▓▓▓ttt▓▓▓"],
-  palisade: ["tTtTtTtT", "TTTTTTTT", "tTtTtTtT"],
+  wall: ["▓▓▓", "▒▒▒", "▓▓▓"],
+  gate: ["▓ ▓", "▓▓▓", "ttt"],
+  palisade: ["tTt", "TTT", "tTt"],
   barracks: [" ▓▓▓▓▓ ", "qQqQqQq", "qQ⚔QqQq", "qQqQqQq", " ▓▓▓▓▓ "],
   stables: [" eEeEe ", "eEeEeEe", "e♞eEeEe", "eEeEeEe", " eEeEe "],
   armory: [" qQqQq ", "qQ▣QqQq", "qQqQqQq", "qQ⚔QqQq", " qQqQq "],
   storage: [" tTtTt ", "tTtTtTt", "tT▣tTtT", "tTtTtTt", " tTtTt "],
-  house: [" fFfFf ", "fFfFfFf", "fFf@fFf", " fFfFf "],
+  house: [" ▒▒▒ ", "▒fFf▒", "▒f@f▒", " ▒▒▒ "],
   manor: [" qQqQq ", "qQqQqQq", "qQ✠qQqQ", "qQqQqQq", " qQqQq "],
   chapel: ["  qQq  ", " qQqQq ", "qQq†qQq", " qQqQq ", "  qQq  "],
   cathedral: ["   qQq   ", "   qQq   ", "   q†q   ", "qQqQ✠QqQq", "   qQq   ", "   qQq   ", "   qQq   "],
@@ -159,7 +162,7 @@ const TOP_DOWN_STAMPS: Record<StructureStampId, readonly string[]> = {
   mill: ["   q   ", "  qQq  ", "qQq✣qQq", "  q◉q  ", "  qQq  ", "   q   "],
   siege: [" tTtTt ", "tTtTtTt", "tT⚒tTtT", " tTtTt "],
   camp: [" fFf ", "fF⚑Ff", "fFfFf", " fFf "],
-  garden: ["♣  ✿  ♣", "  ♣✿♣  ", "✿  ♣  ✿", "  ♣✿♣  ", "♣  ✿  ♣"],
+  garden: ["♣ ✿ ♣", " ▒▒▒ ", "✿♣✿♣✿", " ▒▒▒ ", "♣ ✿ ♣"],
   gallows: [" tTt ", "t   t", "t † t", "t   t", " tTt "],
   cart: [" tTt ", "t o t", " tTt ", " o   o "]
 };
@@ -225,40 +228,16 @@ function structureStampFor(kind: TeutonicAssetKind, category: TeutonicAssetStats
   return "workshop";
 }
 
-function structureDimensions(kind: TeutonicAssetKind, stamp: StructureStampId): { width: number; height: number } {
-  if (kind === "keep") return { width: 112, height: 100 };
-  if (kind === "wall") return { width: 90, height: 18 };
-  if (kind === "palisade") return { width: 88, height: 19 };
-  if (kind === "gate" || kind === "drawbridge" || kind === "bridge") return { width: 84, height: 38 };
-  if (kind === "watchtower" || kind === "well" || kind === "hovel" || kind === "shrine" || kind === "garden") {
-    return { width: 49, height: 47 };
-  }
-  if (kind === "cathedral") return { width: 106, height: 112 };
-  if (kind === "monastery") return { width: 102, height: 82 };
-  if (kind === "church" || kind === "infirmary") return { width: 88, height: 88 };
-  if (kind === "barbican") return { width: 102, height: 66 };
-  if (kind === "chapel" || kind === "inn" || kind === "gallows") return { width: 64, height: 60 };
-  if (kind === "barracks" || kind === "stables" || kind === "stockpile" || kind === "granary" || kind === "manor") {
-    return { width: 94, height: 80 };
-  }
-  if (kind === "armory" || kind === "armourer") return { width: 80, height: 72 };
-  if (kind === "orchard" || kind === "farm" || kind === "wheat-farm" || kind === "hop-farm" || kind === "dairy-farm") {
-    return { width: 96, height: 82 };
-  }
-  if (kind === "quarry" || kind === "mine" || kind === "pitch") return { width: 88, height: 76 };
-  if (kind === "woodcutter" || kind === "poleturner" || kind === "hunter" || kind === "bakery" || kind === "brewery" ||
-      kind === "smithy" || kind === "bowyer" || kind === "tannery" || kind === "ox-tether") {
-    return { width: 78, height: 66 };
-  }
-  if (kind === "market" || kind === "mill") return { width: 84, height: 78 };
-  if (kind === "trebuchet" || kind === "mangonel" || kind === "battering-ram" || kind === "siege-tower") {
-    return { width: 88, height: 58 };
-  }
-  if (kind === "wagon" || kind === "ox-cart") return { width: 56, height: 42 };
-  if (kind === "camp") return { width: 66, height: 58 };
-  if (stamp === "keep" || stamp === "manor") return { width: 96, height: 86 };
-  if (stamp === "farm" || stamp === "orchard" || stamp === "garden") return { width: 88, height: 78 };
-  return { width: 72, height: 62 };
+function structureFootprintCells(kind: TeutonicAssetKind): { width: number; height: number } {
+  // Default art dimensions mirror placement.ts; world.ts passes explicit footprints for variants.
+  if (kind === "keep" || kind === "cathedral") return { width: 5, height: 5 };
+  if (kind === "barracks" || kind === "church" || kind === "stockpile" ||
+      kind === "granary" || kind === "armory" || kind === "orchard" ||
+      kind === "wheat-farm" || kind === "hop-farm" || kind === "dairy-farm") return { width: 4, height: 4 };
+  if (kind === "quarry") return { width: 4, height: 3 };
+  if (kind === "watchtower" || kind === "hovel" || kind === "garden" || kind === "gallows") return { width: 2, height: 2 };
+  if (kind === "wall" || kind === "gate" || kind === "palisade" || kind === "drawbridge" || kind === "bridge") return { width: 1, height: 1 };
+  return { width: 3, height: 3 };
 }
 
 function drawUnitToken(
@@ -319,13 +298,18 @@ function drawTopDownStructure(
   const chars = rows.map(row => Array.from(row));
   const width = Math.max(...chars.map(row => row.length));
   const height = chars.length;
-  const scale = clamp(options.scale ?? 1, 0.35, 2.4);
-  const dimensions = structureDimensions(kind, stampId);
-  const worldWidth = dimensions.width * scale;
-  const worldHeight = dimensions.height * scale;
-  const stepX = worldWidth / Math.max(1, width - 1);
-  const stepY = worldHeight / Math.max(1, height - 1);
-  const glyphSize = Math.max(4, Math.min(stepX, stepY) * 1.12);
+
+  // scale controls occupancy only; it can never enlarge the gameplay footprint.
+  const occupancy = clamp(options.scale ?? 1, 0.45, 0.94);
+  const footprint = options.footprint ?? structureFootprintCells(kind);
+  const boundsWidth = Math.max(1, footprint.width) * TILE_WIDTH;
+  const boundsHeight = Math.max(1, footprint.height) * TILE_HEIGHT;
+  const worldWidth = boundsWidth * occupancy;
+  const worldHeight = boundsHeight * occupancy;
+  const stepX = worldWidth / Math.max(1, width);
+  const stepY = worldHeight / Math.max(1, height);
+  // A character is one square in a regular graphic grid, with a gutter around it.
+  const glyphSize = Math.max(1, Math.min(stepX, stepY) * 0.76);
   const centerCol = (width - 1) / 2;
   const centerRow = (height - 1) / 2;
   const colors = familyPalette(options.faction ?? "order");
@@ -344,8 +328,7 @@ function drawTopDownStructure(
         ? colors.trim
         : char === "⚔" || char === "⚒" || char === "▣"
           ? colors.metal
-          : char === "w" ? colors.cloth
-            : shade(materialColor, 1);
+          : shade(materialColor, 1);
       addGlyph(parent, {
         char,
         x: x + (col - centerCol) * stepX,
@@ -355,57 +338,26 @@ function drawTopDownStructure(
         alpha: detail ? 0.98 : 0.94,
         weight: stone || detail || roof ? "bold" : "normal",
         material: "building",
-        height: stone ? 0.42 : roof ? 0.22 : 0.14,
-        brightness: char === "@" ? 0.54 : char === "o" ? 1.18 : 1,
-        ...(char === "*" ? { emissive: 0.55, emissiveColor: C.fire, animated: true } : {}),
+        height: stone ? 0.58 : roof ? 0.46 : 0.42,
+        brightness: char === "@" ? 0.62 : char === "o" ? 1.12 : 1,
         ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
       });
       glyphCount += 1;
     }
   }
 
-  if ((options.heraldry === true) && stampId !== "wall" && stampId !== "palisade") {
+  if (options.heraldry === true && stampId !== "wall" && stampId !== "palisade") {
     addGlyph(parent, {
-      char: "⚑",
-      x: x + worldWidth * 0.29,
-      y: y - worldHeight * 0.22,
-      size: Math.max(7, glyphSize * 0.92),
-      color: colors.trim,
-      weight: "bold",
-      material: "building",
-      height: 0.18,
+      char: "⚑", x, y, size: glyphSize * 0.72, color: colors.trim,
+      weight: "bold", material: "building", height: 0.42,
       ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
     });
     glyphCount += 1;
   }
 
-  if (SMOKE.has(kind)) {
-    addGlyph(parent, {
-      char: "·",
-      x: x + worldWidth * 0.24,
-      y: y - worldHeight * 0.42,
-      size: Math.max(6, glyphSize * 0.55),
-      color: C.smoke,
-      alpha: 0.28,
-      material: "vfx"
-    });
-    glyphCount += 1;
-  }
-
-  if (options.label) {
-    addWord(
-      parent,
-      options.label.toLocaleUpperCase("pl-PL"),
-      x,
-      y + worldHeight * 0.5 + 7 * scale,
-      7.2 * scale,
-      C.gold,
-      0.72
-    );
-    glyphCount += Array.from(options.label).length;
-  }
-
-  return { width, height, glyphs: glyphCount, category };
+  // Building labels are intentionally not painted around the structure; the UI
+  // already exposes the full name and labels outside the grid broke the footprint rule.
+  return { width, height, glyphs: glyphCount, category, worldBounds: { width: boundsWidth, height: boundsHeight } };
 }
 
 export function drawTeutonicAsset(

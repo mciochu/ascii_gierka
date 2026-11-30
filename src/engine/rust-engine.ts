@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 /**
  * WebAssembly bridge to the Rust DOMINIUM simulation core.
  * The browser UI remains TypeScript/PixiJS; authoritative simulation state is
@@ -17,8 +19,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 function appBaseUrl(): string {
-  const meta = import.meta as ImportMeta & { env?: { BASE_URL?: string } };
-  return meta.env?.BASE_URL ?? "/";
+  // Use Vite's statically replaced base path (the app is served under /dominium/ on VPS).
+  return import.meta.env.BASE_URL;
 }
 
 /** Initializes the engine once. A byte source may be supplied by Node tests. */

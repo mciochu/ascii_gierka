@@ -22,8 +22,9 @@ import {
 } from "./engine/fire-system";
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
+import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import {
-  createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatSquad, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
+  createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
 } from "./engine/world";
 import {
@@ -120,7 +121,7 @@ type PlacedStructureCost = {
 };
 
 interface GameSave {
-  version: 3;
+  version: 4;
   savedAt: string;
   simulation: ReturnType<typeof createSimulation>;
   entities: SavedEntity[];
@@ -878,13 +879,13 @@ function recruitmentSpawnPoint(sourceBuildingId: string): { x: number; y: number
   return candidates[0] ? { x: candidates[0].x, y: candidates[0].y } : null;
 }
 
-function applyRecruitmentStats(squad: GameEntity, unitClass: RecruitableUnitClass): void {
+function applyRecruitmentStats(unit: GameEntity, unitClass: RecruitableUnitClass): void {
   const recipe = RECRUITMENT_RECIPES[unitClass];
-  squad.maxHealth = recipe.health;
-  squad.health = recipe.health;
-  squad.attackDamage = recipe.damage;
-  squad.attackRange = recipe.range;
-  squad.moveSpeed = recipe.speed;
+  unit.maxHealth = recipe.health;
+  unit.health = recipe.health;
+  unit.attackDamage = recipe.damage;
+  unit.attackRange = recipe.range;
+  unit.moveSpeed = recipe.speed;
 }
 
 function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
@@ -905,7 +906,7 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   }
   const spawn = recruitmentSpawnPoint("barracks");
   if (!spawn) {
-    setStatus("Brak wolnego, dostępnego pola przy Koszarach. Oczyść miejsce na wymarsz oddziału.");
+    setStatus("Brak wolnego, dostępnego pola przy Koszarach. Oczyść miejsce na wymarsz żołnierza.");
     return;
   }
   const spent: ResourceId[] = [];
@@ -924,23 +925,22 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   }
   simulation.gold -= recipe.goldCost;
   recruitedUnitCounter += 1;
-  const squad = createCombatSquad(
+  const unit = createCombatUnit(
     world.layers.actors,
     "recruit-" + unitClass + "-" + recruitedUnitCounter,
     unitClass,
-    1,
     spawn.x,
     spawn.y,
     "player"
   );
-  applyRecruitmentStats(squad, unitClass);
-  entities.push(squad);
+  applyRecruitmentStats(unit, unitClass);
+  entities.push(unit);
   syncPopulationCounters(simulation);
   syncResourceCounters(simulation);
   setResources();
   updateVillagerVisuals(0);
   renderMinimap();
-  replaceSelection([squad]);
+  replaceSelection([unit]);
   const equipment = requirements.map((resource) => RESOURCE_DEFINITIONS[resource].name).join(" + ");
   setStatus("Zwerbowano " + recipe.label + ". Koszt: " + recipe.goldCost + " złota, 1 bezrobotny i " + equipment + ".");
 }
@@ -955,7 +955,7 @@ function launchBotRaid(raid: BotLordAction): void {
     return;
   }
   botRaidCounter += 1;
-  const squad = createCombatSquad(
+  const units = createCombatUnits(
     world.layers.actors,
     "bot-" + unitClass + "-" + botRaidCounter,
     unitClass,
@@ -964,10 +964,12 @@ function launchBotRaid(raid: BotLordAction): void {
     spawn.y,
     "enemy"
   );
-  if (unitClass === "slaves") applyRecruitmentStats(squad, "slaves");
-  squad.stance = "aggressive";
-  squad.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
-  entities.push(squad);
+  for (const unit of units) {
+    if (unitClass === "slaves") applyRecruitmentStats(unit, "slaves");
+    unit.stance = "aggressive";
+    unit.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
+  }
+  entities.push(...units);
   renderMinimap();
   setStatus("Zwiadowca donosi: wroga fala " + raid.wave + " rusza na Siedzibę.");
 }
@@ -1014,20 +1016,19 @@ function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): 
   }
   simulation.gold -= recipe.goldCost;
   recruitedUnitCounter += 1;
-  const squad = createCombatSquad(
+  const unit = createCombatUnit(
     world.layers.actors,
     "mercenary-" + unitClass + "-" + recruitedUnitCounter,
     unitClass,
-    1,
     spawn.x,
     spawn.y,
     "player"
   );
-  applyRecruitmentStats(squad, unitClass);
-  entities.push(squad);
+  applyRecruitmentStats(unit, unitClass);
+  entities.push(unit);
   setResources();
   renderMinimap();
-  replaceSelection([squad]);
+  replaceSelection([unit]);
   setStatus("Wynajęto " + recipe.label + " za " + recipe.goldCost + " złota. Najemnik nie zużywa chłopa ani wyposażenia.");
 }
 
@@ -1041,7 +1042,7 @@ function renderSelectionPanel(): void {
     if (hud.dataset.mobilePanel === "selected") {
       contextTitle.textContent = "BRAK ZAZNACZENIA";
       contextSubtitle.textContent = "DOTKNIJ OBIEKT NA MAPIE, ABY ZOBACZYĆ JEGO SZCZEGÓŁY";
-      contextContent.innerHTML = '<div class="empty-context"><span>⚑</span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub oddziału na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';
+      contextContent.innerHTML = '<div class="empty-context"><span>⚑</span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub żołnierza na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';
     } else {
       renderBuildCategory();
     }
@@ -1049,16 +1050,15 @@ function renderSelectionPanel(): void {
   }
 
   selectedBuildItemId = null;
-  contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL ODDZIAŁÓW";
+  contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
   if (selection.length > 1) {
-    const totalSoldiers = units.reduce((sum, unit) => sum + (unit.count ?? 1), 0);
+    const totalSoldiers = units.length;
     const types = [...new Set(units.map((unit) => unit.unitClass ?? unit.role))];
     const health = Math.round(selection.reduce((sum, entity) => sum + entity.health, 0) / selection.length);
     const typeButtons = types.map((type) =>
       '<button type="button" class="unit-filter" data-unit-type="' + type + '"><span class="unit-portrait">♟</span><b>' + type +
-      '</b><small>×' + units.filter((unit) => (unit.unitClass ?? unit.role) === type)
-        .reduce((sum, unit) => sum + (unit.count ?? 1), 0) + '</small></button>'
+      '</b><small>×' + units.filter((unit) => (unit.unitClass ?? unit.role) === type).length + '</small></button>'
     ).join("");
     const stanceButtons = units.length
       ? '<div class="stance-controls"><small>POSTAWY BOJOWE</small><div>' +
@@ -1068,9 +1068,9 @@ function renderSelectionPanel(): void {
         '</div></div>'
       : "";
     contextContent.innerHTML =
-      '<div class="selection-panel group-selection"><div class="selection-topline"><span>GRUPA BOJOWA</span><strong>' +
-      selection.length + ' OBIEKTY</strong></div><h2>Wybrane oddziały</h2><p>' + units.length +
-      ' grup · ' + totalSoldiers + ' żołnierzy' + (buildings.length ? ' · ' + buildings.length + ' budynki' : '') +
+      '<div class="selection-panel group-selection"><div class="selection-topline"><span>WIELOKROTNE ZAZNACZENIE</span><strong>' +
+      selection.length + ' OBIEKTY</strong></div><h2>Wybrane jednostki</h2><p>' + totalSoldiers +
+      ' pojedynczych żołnierzy' + (buildings.length ? ' · ' + buildings.length + ' budynki' : '') +
       '</p><div class="selection-health"><span style="width:' + health + '%"></span></div>' +
       '<div class="selection-meta">ŚREDNI STAN <b>' + health + '%</b></div><div class="unit-type-list">' +
       typeButtons + '</div>' + stanceButtons + '<div class="selection-actions"><button type="button" data-command="stop">■ STOP</button>' +
@@ -1171,12 +1171,11 @@ function renderSelectionPanel(): void {
 
     contextContent.innerHTML =
       '<div class="selection-panel single-selection"><div class="selection-topline"><span>' +
-      (entity.team === "enemy" ? "WROGI OBIEKT" : entity.kind === "unit" ? "ODDZIAŁ BOJOWY" : "BUDOWLA") +
+      (entity.team === "enemy" ? "WROGI OBIEKT" : entity.kind === "unit" ? "POJEDYNCZA JEDNOSTKA" : "BUDOWLA") +
       '</span><strong>' + entity.role + '</strong></div><h2>' + entity.name + '</h2><p>' +
       entity.description + '</p><div class="selection-health"><span style="width:' + health +
       '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
       '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + Math.ceil(health) + '%</b></div>' +
-      (entity.kind === "unit" ? '<div class="selection-meta">LICZEBNOŚĆ <b>' + (entity.count ?? 1) + '</b></div>' : '') +
       storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + botEconomyMarkup + moatWorkMarkup + gateMarkup +
       (entity.kind === "unit" && entity.team === "player" ?
         '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
@@ -1271,7 +1270,7 @@ function renderSelectionPanel(): void {
     button.addEventListener("click", () => {
       const type = button.dataset.unitType ?? "";
       replaceSelection(allSelected().filter((entity) => entity.kind === "unit" && (entity.unitClass ?? entity.role) === type));
-      setStatus("Zawężono zaznaczenie do oddziałów typu " + type + ".");
+      setStatus("Zawężono zaznaczenie do jednostek typu " + type + ".");
     });
     button.addEventListener("contextmenu", (event) => {
       event.preventDefault();
@@ -1490,8 +1489,8 @@ function selectBox(polygon: { x: number; y: number }[], additive: boolean, toggl
   }
   updateSelection();
   setStatus(hits.length
-    ? "Zaznaczono " + hits.length + " oddziałów. LPM na mapie wydaje rozkaz ruchu lub ataku."
-    : additive || toggle ? "Nie znaleziono kolejnych oddziałów w zaznaczonym obszarze." : "Pusty obszar — zaznaczenie wyczyszczone.");
+    ? "Zaznaczono " + hits.length + " jednostek. LPM na mapie wydaje rozkaz ruchu lub ataku."
+    : additive || toggle ? "Nie znaleziono kolejnych jednostek w zaznaczonym obszarze." : "Pusty obszar — zaznaczenie wyczyszczone.");
 }
 function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: boolean): void {
   if (toggle) {
@@ -1519,7 +1518,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
         isWorldPointInViewport(candidate, camera, viewportSize)
       );
       replaceSelection(sameType);
-      setStatus(`Wybrano wszystkie widoczne oddziały typu: ${entity.unitClass ?? entity.name}.`);
+      setStatus(`Wybrano wszystkie widoczne jednostki typu: ${entity.unitClass ?? entity.name}.`);
       lastClick = null;
       return;
     }
@@ -1567,7 +1566,7 @@ function issueFormationOrder(x: number, y: number, queued: boolean): void {
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
   const units = selectedUnits();
   if (units.length === 0) {
-    setStatus("Najpierw zaznacz własne oddziały.");
+    setStatus("Najpierw zaznacz własne jednostki.");
     return;
   }
 
@@ -1584,16 +1583,16 @@ function issueFormationOrder(x: number, y: number, queued: boolean): void {
   });
   setStatus(routed === units.length
     ? queued
-      ? "Dodano trasę do kolejki dla " + routed + " oddziałów."
-      : "Rozkaz marszu: " + routed + " oddziałów rusza wyznaczoną trasą."
-    : "Trasę wyznaczono dla " + routed + "/" + units.length + " oddziałów. Woda lub klify blokują przejście.");
+      ? "Dodano trasę do kolejki dla " + routed + " jednostek."
+      : "Rozkaz marszu: " + routed + " jednostek rusza wyznaczoną trasą."
+    : "Trasę wyznaczono dla " + routed + "/" + units.length + " jednostek. Woda lub klify blokują przejście.");
 }
 
 function issueAttackOrder(target: GameEntity): void {
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
   const units = selectedUnits();
   if (units.length === 0) {
-    setStatus("Zaznacz własne oddziały, aby wydać rozkaz ataku.");
+    setStatus("Zaznacz własne jednostki, aby wydać rozkaz ataku.");
     return;
   }
   for (const unit of units) {
@@ -1608,14 +1607,14 @@ function issueAttackOrder(target: GameEntity): void {
     unit.movementQueue = [];
     unit.holdPosition = false;
   }
-  setStatus(`Rozkaz ataku: ${units.length} oddziałów atakuje ${target.name}.`);
+  setStatus(`Rozkaz ataku: ${units.length} jednostek atakuje ${target.name}.`);
 }
 
 function issueAttackMove(x: number, y: number): void {
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); setMode("select"); return; }
   const units = selectedUnits();
   if (units.length === 0) {
-    setStatus("Najpierw zaznacz własne oddziały.");
+    setStatus("Najpierw zaznacz własne jednostki.");
     setMode("select");
     return;
   }
@@ -1639,8 +1638,8 @@ function issueAttackMove(x: number, y: number): void {
     if (route) routed += 1;
   });
   setStatus(routed === units.length
-    ? "Oddziały ruszają wyznaczoną trasą z rozkazem ataku w ruchu."
-    : "Trasę ataku wyznaczono dla " + routed + "/" + units.length + " oddziałów.");
+    ? "Jednostki ruszają wyznaczoną trasą z rozkazem ataku w ruchu."
+    : "Trasę ataku wyznaczono dla " + routed + "/" + units.length + " jednostek.");
   setMode("select");
 }
 
@@ -1658,13 +1657,13 @@ function stopUnits(): void {
     unit.stanceReturnTarget = undefined;
   }
   updateSelection();
-  setStatus("Rozkaz STOP: oddziały zatrzymały się.");
+  setStatus("Rozkaz STOP: wybrane jednostki zatrzymały się.");
 }
 
 function setUnitStance(stance: "stand-ground" | "defensive" | "aggressive"): void {
   if (paused) { setStatus("Gra jest wstrzymana — zmiana postaw jest niedostępna."); return; }
   const units = selectedUnits();
-  if (units.length === 0) { setStatus("Najpierw zaznacz własne oddziały."); return; }
+  if (units.length === 0) { setStatus("Najpierw zaznacz własne jednostki."); return; }
   for (const unit of units) {
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
@@ -1682,7 +1681,7 @@ function setUnitStance(stance: "stand-ground" | "defensive" | "aggressive"): voi
     aggressive: "Postawa agresywna"
   };
   updateSelection();
-  setStatus(labels[stance] + ": zmieniono postawę " + units.length + " oddziałów.");
+  setStatus(labels[stance] + ": zmieniono postawę " + units.length + " jednostek.");
 }
 
 function holdUnits(): void {
@@ -2027,7 +2026,7 @@ function placeTownBuilding(itemId: string, x: number, y: number): void {
       : type === "inn"
         ? "Karczmarz obsadza gospodę. Dostawy piwa ze Składu zostaną uruchomione w etapie 4."
         : type === "mercenary-camp"
-          ? "Obóz jest gotowy do wynajmowania oddziałów za złoto."
+          ? "Obóz jest gotowy do wynajmowania pojedynczych żołnierzy za złoto."
           : "Miejsce pracy dla kapłana utworzone.";
   setStatus(building.name + " wzniesiono. " + placementNote);
 }
@@ -2493,7 +2492,7 @@ function renderReports(): void {
   const armyByType = new Map<string, number>();
   for (const unit of army) {
     const type = unit.unitClass ?? unit.role;
-    armyByType.set(type, (armyByType.get(type) ?? 0) + (unit.count ?? 1));
+    armyByType.set(type, (armyByType.get(type) ?? 0) + 1);
   }
   const armyRows = [...armyByType.entries()].map(([type, count]) =>
     '<div class="dialog-row"><span>' + type + '</span><b>' + count + '</b></div>'
@@ -2561,10 +2560,8 @@ function renderReports(): void {
 }
 
 function openRanking(): void {
-  const ownArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "player")
-    .reduce((sum, entity) => sum + (entity.count ?? 1), 0);
-  const enemyArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "enemy")
-    .reduce((sum, entity) => sum + (entity.count ?? 1), 0);
+  const ownArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "player").length;
+  const enemyArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "enemy").length;
   const playerLord = entities.some((entity) => entity.lordSide === "player" && entity.health > 0);
   const enemyLord = entities.some((entity) => entity.lordSide === "enemy" && entity.health > 0);
   openDialog("TABELA WYNIKÓW", "ORDER OF MERIT · SIŁA WOJSK I WŁADCY",
@@ -2772,7 +2769,7 @@ function saveControlGroup(number: number): void {
   const units = selectedUnits();
   if (units.length === 0) return;
   controlGroups.set(number, units.map((unit) => unit.id));
-  setStatus(`Zapisano grupę ${number}: ${units.length} oddziałów. Użyj klawisza ${number}, aby ją wybrać.`);
+  setStatus(`Zapisano grupę ${number}: ${units.length} jednostek. Użyj klawisza ${number}, aby ją wybrać.`);
 }
 
 function selectControlGroup(number: number): void {
@@ -2948,7 +2945,7 @@ function saveGame(): void {
       return saved;
     });
     const snapshot: GameSave = {
-      version: 3,
+      version: 4,
       savedAt: new Date().toISOString(),
       simulation: { ...simulation },
       entities: savedEntities,
@@ -2993,7 +2990,7 @@ function loadGame(): void {
     return;
   }
 
-  if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) || !isRecord(parsed.simulation) ||
+  if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4) || !isRecord(parsed.simulation) ||
       !Array.isArray(parsed.entities) || !isCameraState(parsed.camera) ||
       typeof parsed.flattenLatched !== "boolean" || typeof parsed.hudVisible !== "boolean") {
     closeDialog(); setStatus("Nieprawidłowy lub nieobsługiwany format zapisu.");
@@ -3064,17 +3061,20 @@ function loadGame(): void {
   const allowedBaseIds = new Set(["keep", "barracks", "mill", "storehouse", "stockpile", "guard", "archers", "riders", "raiders", "lord", "enemy-lord"]);
   const savedRecords = parsed.entities.filter((entry): entry is Record<string, unknown> =>
     isRecord(entry) && typeof entry.id === "string" &&
-    (allowedBaseIds.has(entry.id) || /^bot-raiders-\d+$/.test(entry.id) ||
-       /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+$/.test(entry.id) ||
-      /^mercenary-(arab-archers|slaves|assassins|horse-archers)-\d+$/.test(entry.id) ||
+    (allowedBaseIds.has(entry.id) || /^(guard|archers|riders|raiders)-u\d+$/.test(entry.id) ||
+      /^bot-(raiders|slaves)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      /^mercenary-(arab-archers|slaves|assassins|horse-archers)-\d+(?:-u\d+)?$/.test(entry.id) ||
       /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
       /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
       /^(stockpile|granary|armory)-\d+$/.test(entry.id) || /^(stockpile|granary|armory)-module-\d+$/.test(entry.id) ||
-      /^(woodcutter|quarry|iron-mine|pitch-worker|apple-orchard|hunter|dairy-farm|wheat-farm|mill|bakery|hop-farm|brewery|bowyer|poleturner|blacksmith|tanner|armourer|ox-tether|market)-\d+$/.test(entry.id)) &&
+      /^(woodcutter|quarry|iron-mine|pitch-worker|apple-orchard|hunter|dairy-farm|wheat-farm|hop-farm|mill|bakery|brewery|bowyer|poleturner|blacksmith|tanner|armourer|ox-tether|market)-\d+$/.test(entry.id)) &&
     typeof entry.x === "number" && Number.isFinite(entry.x) &&
     typeof entry.y === "number" && Number.isFinite(entry.y) &&
     typeof entry.health === "number" && Number.isFinite(entry.health)
   );
+
+  savedRecords.splice(0, savedRecords.length, ...expandLegacyUnitRecords(savedRecords));
   if (!savedRecords.some((entry) => entry.id === "stockpile")) {
     savedRecords.push({ id: "stockpile", x: 715, y: 1080, health: 100 });
   }
@@ -3083,7 +3083,7 @@ function loadGame(): void {
     if (!savedRecords.some((entry) => entry.id === "lord")) savedRecords.push({ id: "lord", x: 1240, y: 890, health: 100 });
     if (!savedRecords.some((entry) => entry.id === "enemy-lord")) savedRecords.push({ id: "enemy-lord", x: 2310, y: 930, health: 100 });
   }
-  if (savedRecords.length === 0 || savedRecords.length > 200) {
+  if (savedRecords.length === 0 || savedRecords.length > 1000) {
     closeDialog(); setStatus("Zapis nie zawiera prawidłowych obiektów rozgrywki.");
     return;
   }
@@ -3164,13 +3164,12 @@ function loadGame(): void {
   for (const record of savedRecords) {
     const id = String(record.id);
     let entity = baseById.get(id);
-    const botRaiderMatch = id.match(/^bot-(raiders|slaves)-(\d+)$/);
+    const botRaiderMatch = id.match(/^bot-(raiders|slaves)-(\d+)(?:-u\d+)?$/);
     if (!entity && botRaiderMatch) {
-      entity = createCombatSquad(
+      entity = createCombatUnit(
         freshWorld.layers.actors,
         id,
         botRaiderMatch[1]!,
-        typeof record.count === "number" && Number.isFinite(record.count) ? Math.max(1, Math.min(200, Math.trunc(record.count))) : 1,
         Number(record.x),
         Number(record.y),
         "enemy"
@@ -3178,14 +3177,13 @@ function loadGame(): void {
       entity.stance = "aggressive";
       botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
     }
-    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-(\d+)$/) ??
-      id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers)-(\d+)$/);
+    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-(\d+)(?:-u\d+)?$/) ??
+      id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers)-(\d+)(?:-u\d+)?$/);
     if (!entity && recruitedMatch) {
-      entity = createCombatSquad(
+      entity = createCombatUnit(
         freshWorld.layers.actors,
         id,
         recruitedMatch[1]!,
-        typeof record.count === "number" && Number.isFinite(record.count) ? Math.max(1, Math.min(200, Math.trunc(record.count))) : 1,
         Number(record.x),
         Number(record.y),
         "player"
@@ -3643,8 +3641,8 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
   if (assigned) {
     target.workProgress ??= 0;
     setStatus(mode === "dig"
-      ? "Oddziały kopią wyznaczoną fosę. Postęp: " + Math.floor(target.workProgress) + "%."
-      : "Oddziały zasypują fosę.");
+      ? "Jednostki kopią wyznaczoną fosę. Postęp: " + Math.floor(target.workProgress) + "%."
+      : "Jednostki zasypują fosę.");
   } else {
     setStatus(mode === "dig"
       ? "Do kopania fosy potrzebni są zaznaczeni pikinierzy, pałkarze lub niewolnicy oraz wolne sąsiednie pole."

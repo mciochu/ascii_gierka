@@ -76,7 +76,7 @@ test('woda i klify blokują ruch, a oaza dopuszcza budowanie', () => {
   assert.equal(isBuildableAtWorld(grid, oasisPoint), true);
 });
 
-test('wszystkie początkowe budynki i oddziały leżą na przechodnich polach', () => {
+test('wszystkie początkowe budynki i pojedyncze jednostki leżą na przechodnich polach', () => {
   const grid = createWorldGrid();
   const starts = [
     ['keep', { x: 1190, y: 915 }],

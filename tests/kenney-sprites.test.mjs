@@ -10,7 +10,8 @@ import {
 
 const unitKinds = new Set([
   "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
-  "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger"
+  "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
+  "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer"
 ]);
 
 test("Teutonic catalogue contains the complete medieval asset set", () => {
@@ -64,16 +65,16 @@ test("all building, nature and siege assets have a compact top-down representati
   }
 });
 
-test("knights keep faction-specific heraldic accents", () => {
+test("unit heraldry stays consistent while faction palettes remain distinct", () => {
   const order = new Container();
   const polish = new Container();
   const enemy = new Container();
   drawTeutonicAsset(order, "knight", 0, 0, { faction: "order" });
   drawTeutonicAsset(polish, "knight", 0, 0, { faction: "polish" });
   drawTeutonicAsset(enemy, "knight", 0, 0, { faction: "enemy" });
-  assert.ok(order.children.some(child => child.text === "✠"));
-  assert.ok(polish.children.some(child => child.text === "♞"));
-  assert.ok(enemy.children.some(child => child.text === "⚑"));
+  for (const container of [order, polish, enemy]) {
+    assert.ok(container.children.some(child => child.text === "✠"));
+  }
   assert.notEqual(order.children[0].style.fill, polish.children[0].style.fill);
   assert.notEqual(polish.children[0].style.fill, enemy.children[0].style.fill);
   order.destroy({ children: true });
@@ -99,11 +100,16 @@ test("top-down silhouettes and roof materials are explicitly authored", async ()
   assert.notEqual(TEUTONIC_PALETTE.plaster, TEUTONIC_PALETTE.brick);
 });
 
-test("world formations use one sign per soldier and buildings use the redesigned asset library", async () => {
+test("world creates separate soldier entities instead of squad formations", async () => {
   const world = await readFile(new URL("../src/engine/world.ts", import.meta.url), "utf8");
   assert.ok(world.includes('import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";'));
-  assert.ok(world.includes('const visibleCount = Math.max(1, Math.min(16, Math.round(count)))'));
-  assert.ok(world.includes('scale: 0.78, faction'));
+  assert.ok(world.includes('export function createCombatUnit('));
+  assert.ok(world.includes('export function createCombatUnits('));
+  assert.ok(world.includes('return Array.from({ length: total }, (_, index) =>'));
+  assert.ok(world.includes('return createCombatUnit(parent, id, unitClass, position.x, position.y, team);'));
+  assert.ok(world.includes('scale: 0.94'));
+  assert.ok(!world.includes('visibleCount'));
+  assert.ok(!world.includes('createCombatSquad'));
   assert.ok(world.includes('const townArt: Record<TownBuildingType, TeutonicAssetKind>'));
   assert.ok(world.includes('const productionArt: Record<LogisticsBuildingType, TeutonicAssetKind>'));
   assert.ok(world.includes('drawTeutonicAsset(group, "keep"'));

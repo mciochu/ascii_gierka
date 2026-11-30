@@ -105,8 +105,9 @@ test("HUD i zmiana rozmiaru zachowują punkt obserwacji kamery", () => {
   assert.doesNotMatch(main, /if \(hudVisible\) centerCamera\(\)/);
 });
 
-test("liczebność portretu typu uwzględnia licznik żołnierzy w grupie", () => {
-  assert.match(main, /units\.filter\(\(unit\) => \(unit\.unitClass \?\? unit\.role\) === type\)[\s\S]*?reduce\(\(sum, unit\) => sum \+ \(unit\.count \?\? 1\), 0\)/);
+test("licznik portretu typu liczy samodzielne obiekty jednostek", () => {
+  assert.match(main, /units\.filter\(\(unit\) => \(unit\.unitClass \?\? unit\.role\) === type\)\.length/);
+  assert.doesNotMatch(main, /reduce\(\(sum, unit\) => sum \+ \(unit\.count \?\? 1\), 0\)/);
 });
 
 test("wybór aktywnej budowli w pauzie nie sugeruje wejścia w tryb budowania", () => {
@@ -154,7 +155,7 @@ test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje półn
   assert.doesNotMatch(main, /function updateCompass\(|function rotateMap\(/);
 });
 
-test("dwuklik wybiera oddziały tego samego typu tylko wewnątrz viewportu", () => {
+test("dwuklik wybiera jednostki tego samego typu tylko wewnątrz viewportu", () => {
   assert.match(main, /isWorldPointInViewport\(candidate, camera, viewportSize\)/);
   assert.doesNotMatch(main, /candidate\.x >= bounds\.left && candidate\.x <= bounds\.right/);
 });
@@ -261,4 +262,12 @@ test("zapis etapu 4 zachowuje stan magazynów, produkcję, ładunki i migruje da
   assert.match(main, /entry\.cargo/);
   assert.match(main, /entry\.pendingOutputs/);
   assert.match(main, /stage4BuildingCounter/);
+});
+
+
+
+test("format zapisu 4 przechowuje pojedyncze jednostki i nadal przyjmuje starsze zapisy", () => {
+  assert.match(main, /interface GameSave \{[\s\S]*?version: 4/);
+  assert.match(main, /parsed\.version !== 1 && parsed\.version !== 2 && parsed\.version !== 3 && parsed\.version !== 4/);
+  assert.ok(main.includes("expandLegacyUnitRecords(savedRecords)"));
 });

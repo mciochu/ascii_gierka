@@ -5,6 +5,8 @@ import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistic
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
 import { createWorldGrid, DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
 import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint, type FootprintPlacement } from "./placement";
+import { unitSpawnPosition } from "./unit-spawn.ts";
+export { unitSpawnPosition } from "./unit-spawn.ts";
 
 export type EntityKind = "building" | "unit";
 export type Faction = "player" | "enemy" | "neutral";
@@ -20,7 +22,6 @@ export interface GameEntity {
   y: number;
   health: number;
   maxHealth: number;
-  count?: number;
   team: Faction;
   unitClass?: string;
   moveSpeed?: number;
@@ -173,38 +174,26 @@ function makeUnit(
   parent: Container,
   x: number,
   y: number,
-  variant: number,
-  count: number,
-  unitClass?: string,
-  team: Faction = "player"
+  unitClass: string,
+  team: Faction,
+  unitId: string
 ): Container {
   const group = new Container();
   parent.addChild(group);
-  const role = unitClass ?? (variant === 1 ? "archers" : variant === 2 ? "cavalry" : variant === 3 ? "raiders" : "pikemen");
   const unitArt: Record<string, TeutonicAssetKind> = {
-    archers: "archer", "arab-archers": "archer", crossbowmen: "crossbowman",
-    pikemen: "spearman", slaves: "spearman", macemen: "sergeant",
-    swordsmen: "knight", assassins: "knight", cavalry: "cavalry",
-    knights: "cavalry", "horse-archers": "cavalry", raiders: "sergeant", lord: "lord"
+    pikemen: "spearman", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
+    assassins: "assassin", raiders: "raider", archers: "archer", "arab-archers": "arab-archer",
+    crossbowmen: "crossbowman", cavalry: "cavalry", knights: "knight", "horse-archers": "horse-archer",
+    lord: "lord", sergeants: "sergeant", scouts: "scout", engineers: "engineer",
+    miners: "miner", messengers: "messenger", priests: "priest", villagers: "villager",
+    "banner-bearers": "banner-bearer"
   };
-  const faction = team === "enemy" || variant === 3 ? "enemy" : "order";
-  // A squad is a compact formation of individual, instantly readable tokens.
-  // Show up to sixteen soldiers; the actual squad count remains in game state.
-  const visibleCount = Math.max(1, Math.min(16, Math.round(count)));
-  const columns = Math.min(4, Math.ceil(Math.sqrt(visibleCount)));
-  const rows = Math.ceil(visibleCount / columns);
-  const gapX = 14.5;
-  const gapY = 15.5;
-  for (let index = 0; index < visibleCount; index += 1) {
-    const col = index % columns;
-    const row = Math.floor(index / columns);
-    const stagger = row % 2 === 0 ? 0 : gapX * 0.12;
-    const ox = (col - (columns - 1) / 2) * gapX + stagger;
-    const oy = (row - (rows - 1) / 2) * gapY;
-    drawTeutonicAsset(group, unitArt[role] ?? "sergeant", ox, oy, {
-      scale: 0.78, faction
-    });
-  }
+  const faction = team === "enemy" ? "enemy" : team === "neutral" ? "neutral" : "order";
+  drawTeutonicAsset(group, unitArt[unitClass] ?? "sergeant", 0, 0, {
+    scale: 0.94,
+    faction,
+    entityId: unitId
+  });
   group.position.set(x, y);
   return group;
 }
@@ -219,14 +208,14 @@ function entity(
   x: number,
   y: number,
   health: number,
-  count?: number,
+  _legacyCount?: number,
   team: "player" | "enemy" | "neutral" = "player",
   unitClass?: string
 ): GameEntity {
   group.label = id;
 
   return {
-    group, id, name, kind, description, role, x, y, health, maxHealth: 100, count, team, unitClass,
+    group, id, name, kind, description, role, x, y, health, maxHealth: 100, team, unitClass,
     moveSpeed: unitClass === "cavalry" ? 142 : unitClass === "archers" ? 82 : unitClass === "crossbowmen" ? 72 : 94,
     attackDamage: unitClass === "archers" ? 11 : unitClass === "crossbowmen" ? 16 : unitClass === "swordsmen" ? 15 : unitClass === "cavalry" ? 14 : 9,
     attackRange: unitClass === "archers" ? 150 : unitClass === "crossbowmen" ? 185 : unitClass === "cavalry" ? 48 : 55
@@ -328,40 +317,59 @@ export function completeMoatPlan(grid: WorldGrid, entity: GameEntity): boolean {
   return applyFortificationToTile(grid, entity);
 }
 
-export function createCombatSquad(
+export function createCombatUnit(
   parent: Container,
   id: string,
+  unitClass: string,
+  x: number,
+  y: number,
+  team: Faction = "player"
+): GameEntity {
+  const labels: Record<string, { name: string; role: string; description: string }> = {
+    pikemen: { name: "Włócznik", role: "PIECHOTA · WŁÓCZNIA", description: "Pojedynczy piechur uzbrojony we włócznię; może kopać fosy." },
+    archers: { name: "Łucznik", role: "PIECHOTA · ŁUK", description: "Pojedynczy strzelec uzbrojony w łuk." },
+    "arab-archers": { name: "Łucznik arabski", role: "NAJEMNIK · ŁUK", description: "Najemny strzelec z łukiem, wynajęty za złoto." },
+    crossbowmen: { name: "Kusznik", role: "PIECHOTA · KUSZA", description: "Pojedynczy strzelec uzbrojony w kuszę." },
+    macemen: { name: "Pałkarz", role: "PIECHOTA · PAŁKA", description: "Szybki piechur walczący ciężką pałką." },
+    swordsmen: { name: "Zbrojny", role: "CIĘŻKA PIECHOTA · MIECZ", description: "Opancerzony piechur walczący mieczem." },
+    knights: { name: "Rycerz", role: "ELITA · RYCERZ", description: "Ciężko uzbrojony rycerz konny." },
+    slaves: { name: "Niewolnik", role: "NAJEMNIK · PODPALACZ", description: "Tani najemnik; jego ataki mogą podpalać budynki." },
+    assassins: { name: "Asasyn", role: "NAJEMNIK · ELITA", description: "Lekko uzbrojony najemnik do walki w zwarciu." },
+    "horse-archers": { name: "Łucznik konny", role: "NAJEMNIK · KONNY ŁUK", description: "Ruchliwy strzelec konny, który może ostrzeliwać cele w ruchu." },
+    cavalry: { name: "Jeździec", role: "KAWALERIA", description: "Pojedynczy żołnierz konny." },
+    raiders: { name: "Rozbójnik", role: "NAJEŹDŹCA", description: "Pojedynczy wojownik wrogiej bandy." },
+    lord: { name: team === "enemy" ? "Wrogi Lord" : "Lord Castellum", role: "WŁADCA · ELITA", description: "Pojedynczy władca. Jego śmierć kończy rozgrywkę." },
+    sergeants: { name: "Sierżant", role: "PIECHOTA · SIERŻANT", description: "Doświadczony podoficer piechoty." },
+    scouts: { name: "Zwiadowca", role: "ZWIAD", description: "Lekki zwiadowca poruszający się przed głównymi siłami." },
+    engineers: { name: "Inżynier", role: "WSPARCIE · INŻYNIER", description: "Specjalista od machin i prac oblężniczych." },
+    miners: { name: "Górnik", role: "WSPARCIE · GÓRNIK", description: "Specjalista od wydobycia i podkopów." },
+    messengers: { name: "Posłaniec", role: "WSPARCIE · ŁĄCZNIK", description: "Szybki posłaniec przenoszący rozkazy." },
+    priests: { name: "Kapłan", role: "DUCHOWNY", description: "Duchowny wspierający mieszkańców i wojsko." },
+    villagers: { name: "Mieszkaniec", role: "CYWIL", description: "Pojedynczy mieszkaniec osady." },
+    "banner-bearers": { name: "Chorąży", role: "ELITA · SZTANDAR", description: "Żołnierz niosący sztandar armii." }
+  };
+  const label = labels[unitClass] ?? labels.pikemen!;
+  const group = makeUnit(parent, x, y, unitClass, team, id);
+  return entity(group, id, label.name, "unit", label.description, label.role, x, y, 100, undefined, team, unitClass);
+}
+
+/** Create a set of independently selectable soldiers; no entity represents a squad. */
+export function createCombatUnits(
+  parent: Container,
+  idPrefix: string,
   unitClass: string,
   count: number,
   x: number,
   y: number,
   team: Faction = "player"
-): GameEntity {
-  const variants: Record<string, number> = {
-    pikemen: 0, slaves: 0, archers: 1, "arab-archers": 1, cavalry: 2, knights: 2,
-    "horse-archers": 2, raiders: 3, crossbowmen: 4, swordsmen: 5, macemen: 5,
-    assassins: 5, lord: 0
-  };
-  const labels: Record<string, { name: string; role: string; description: string }> = {
-    pikemen: { name: "Włócznicy", role: "WŁÓCZNICY · ODDZIAŁ", description: "Piechota z długą bronią; może walczyć w zwarciu i kopie fosy." },
-    archers: { name: "Łucznicy", role: "ŁUCZNICY · ODDZIAŁ", description: "Piechota dystansowa uzbrojona w łuki." },
-    "arab-archers": { name: "Łucznicy arabscy", role: "ŁUCZNICY ARABSCY · NAJEMNICY", description: "Łucznicy wynajmowani za złoto bez pobierania broni ze Zbrojowni." },
-    crossbowmen: { name: "Kusznicy", role: "KUSZNICY · ODDZIAŁ", description: "Cięższa piechota dystansowa uzbrojona w kusze." },
-    macemen: { name: "Pałkarze", role: "PAŁKARZE · ODDZIAŁ", description: "Szybka piechota do walki wręcz." },
-    swordsmen: { name: "Zbrojni", role: "ZBROJNI · ODDZIAŁ", description: "Ciężka piechota walcząca mieczami i chroniona pancerzem." },
-    knights: { name: "Rycerze", role: "RYCERZE · KAWALERIA", description: "Szybki oddział konny, który nie wchodzi na korony murów." },
-    slaves: { name: "Niewolnicy", role: "NIEWOLNICY · NAJEMNICY", description: "Tani oddział najemny; ataki mogą podpalać budynki." },
-    assassins: { name: "Asasyni", role: "ASASYN · NAJEMNICY", description: "Szybka piechota najemna do walki w zwarciu." },
-    "horse-archers": { name: "Konna łucznicy", role: "KONNI ŁUCZNICY · NAJEMNICY", description: "Ruchliwi strzelcy mogący utrzymywać dystans podczas ruchu." },
-    cavalry: { name: "Kawaleria", role: "KAWALERIA · ODDZIAŁ", description: "Ruchliwy oddział konny." },
-    raiders: { name: "Rozbójnicy", role: "ROZBÓJNICY · ODDZIAŁ", description: "Wrogi oddział najeźdźców." },
-    lord: { name: team === "enemy" ? "Wrogi Lord" : "Lord Castellum", role: "WŁADCA · WARUNEK ZWYCIĘSTWA", description: "Pojedynczy władca. Jego śmierć kończy rozgrywkę." }
-  };
-  const label = labels[unitClass] ?? labels.pikemen!;
-  const group = makeUnit(parent, x, y, variants[unitClass] ?? 0, count, unitClass, team);
-  return entity(group, id, label.name, "unit", label.description, label.role, x, y, 100, count, team, unitClass);
+): GameEntity[] {
+  const total = Math.max(1, Math.min(200, Number.isFinite(count) ? Math.trunc(count) : 1));
+  return Array.from({ length: total }, (_, index) => {
+    const position = unitSpawnPosition(index, x, y);
+    const id = index === 0 ? idPrefix : idPrefix + "-u" + (index + 1);
+    return createCombatUnit(parent, id, unitClass, position.x, position.y, team);
+  });
 }
-
 
 export interface FootprintOutlineOptions {
   color?: string;
@@ -450,7 +458,7 @@ export function createWorld(root: Container): WorldState {
   const barracksX = 930;
   const barracksY = 760;
   const barracks = makeBarracks(layers.structures, barracksX, barracksY);
-  entities.push(entity(barracks, "barracks", "Koszary", "building", "Szkolą i kwaterują straż zamkową. Stąd wyruszają oddziały obrońców.", "WOJSKO · REKRUTACJA", barracksX, barracksY, 94));
+  entities.push(entity(barracks, "barracks", "Koszary", "building", "Szkolą i kwaterują straż zamkową. Stąd rekrutuje się pojedynczych obrońców.", "WOJSKO · REKRUTACJA", barracksX, barracksY, 94));
 
   const millX = 1455;
   const millY = 1100;
@@ -488,21 +496,26 @@ export function createWorld(root: Container): WorldState {
     addWord(layers.details, "JELENIE " + (index + 1), node.x, node.y + 20, 7, "#c2ad83", 0.72);
   }
 
-  const guard = makeUnit(layers.actors, 1090, 660, 0, 12);
-  entities.push(entity(guard, "guard", "Straż zamkowa", "unit", "Zawodowi obrońcy twierdzy. Utrzymują pozycję i czekają na rozkazy.", "PIKINIERZY · ODDZIAŁ", 1090, 660, 100, 12, "player", "pikemen"));
+  const guards = createCombatUnits(layers.actors, "guard", "pikemen", 12, 1090, 660, "player");
+  entities.push(...guards);
 
-  const archers = makeUnit(layers.actors, 1515, 825, 1, 8);
-  entities.push(entity(archers, "archers", "Łucznicy z doliny", "unit", "Lekka piechota dystansowa. Najskuteczniejsza na murach i w osłonie terenu.", "ŁUCZNICY · ODDZIAŁ", 1515, 825, 92, 8, "player", "archers"));
+  const archers = createCombatUnits(layers.actors, "archers", "archers", 8, 1515, 825, "player");
+  for (const archer of archers) archer.health = 92;
+  entities.push(...archers);
 
-  const riders = makeUnit(layers.actors, 775, 1300, 2, 5);
-  entities.push(entity(riders, "riders", "Zwiadowcy", "unit", "Ruchliwy oddział patrolowy. Może szybko dotrzeć do odległych części posiadłości.", "ZWIADOWCY · KONNI", 775, 1300, 100, 5, "player", "cavalry"));
+  const riders = createCombatUnits(layers.actors, "riders", "scouts", 5, 775, 1300, "player");
+  for (const scout of riders) {
+    scout.moveSpeed = 142;
+    scout.attackDamage = 14;
+    scout.attackRange = 48;
+  }
+  entities.push(...riders);
 
-  const raiders = makeUnit(layers.actors, 2150, 1050, 3, 9, "raiders", "enemy");
-  const raiderUnit = entity(raiders, "raiders", "Banda rozbójników", "unit", "Wrogi oddział grasujący przy trakcie. Czerwone sztandary oznaczają nieprzyjaciela.", "ROZBÓJNICY · WROGI ODDZIAŁ", 2150, 1050, 100, 9, "enemy", "raiders");
-  raiderUnit.stance = "aggressive";
-  entities.push(raiderUnit);
+  const raiders = createCombatUnits(layers.actors, "raiders", "raiders", 9, 2150, 1050, "enemy");
+  for (const raider of raiders) raider.stance = "aggressive";
+  entities.push(...raiders);
 
-  const playerLord = createCombatSquad(layers.actors, "lord", "lord", 1, 1240, 890, "player");
+  const playerLord = createCombatUnit(layers.actors, "lord", "lord", 1240, 890, "player");
   playerLord.lordSide = "player";
   playerLord.attackDamage = 16;
   playerLord.attackRange = 52;
@@ -511,7 +524,7 @@ export function createWorld(root: Container): WorldState {
   playerLord.stanceReturnTarget = { x: playerLord.x, y: playerLord.y };
   entities.push(playerLord);
 
-  const enemyLord = createCombatSquad(layers.actors, "enemy-lord", "lord", 1, 2310, 930, "enemy");
+  const enemyLord = createCombatUnit(layers.actors, "enemy-lord", "lord", 2310, 930, "enemy");
   enemyLord.lordSide = "enemy";
   enemyLord.attackDamage = 16;
   enemyLord.attackRange = 52;

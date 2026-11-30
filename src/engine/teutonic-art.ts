@@ -10,7 +10,8 @@ export type TeutonicAssetKind =
   | "armourer" | "ox-tether" | "market" | "garden" | "gallows"
   | "trebuchet" | "mangonel" | "battering-ram" | "siege-tower" | "bridge" | "wagon" | "ox-cart" | "camp" | "shrine"
   | "knight" | "sergeant" | "spearman" | "crossbowman" | "archer" | "cavalry" | "villager" | "priest" | "lord"
-  | "banner-bearer" | "scout" | "engineer" | "miner" | "messenger";
+  | "banner-bearer" | "scout" | "engineer" | "miner" | "messenger"
+  | "swordsman" | "maceman" | "slave" | "assassin" | "raider" | "arab-archer" | "horse-archer";
 
 export interface TeutonicAssetOptions {
   scale?: number;
@@ -81,7 +82,7 @@ const C = {
 const ORDER = { cloth: C.white, shadow: C.black, trim: C.red, metal: C.steel };
 const POLISH = { cloth: "#e5e0d1", shadow: C.red, trim: "#b4463c", metal: C.steel };
 const ENEMY = { cloth: "#b7a18a", shadow: "#332921", trim: "#9b5b39", metal: "#b1aaa0" };
-const NEUTRAL = { cloth: C.parchment, shadow: C.black, trim: C.timber, metal: C.iron };
+const NEUTRAL = { cloth: "#b4b99a", shadow: C.black, trim: "#72784c", metal: C.iron };
 
 const ASSET_CATEGORIES: Record<TeutonicAssetKind, TeutonicAssetStats["category"]> = {
   keep: "fortress", watchtower: "fortress", wall: "fortress", gate: "fortress",
@@ -98,7 +99,8 @@ const ASSET_CATEGORIES: Record<TeutonicAssetKind, TeutonicAssetStats["category"]
   bridge: "fortress", wagon: "siege", "ox-cart": "siege", camp: "siege", shrine: "town",
   knight: "unit", sergeant: "unit", spearman: "unit", crossbowman: "unit", archer: "unit",
   cavalry: "unit", villager: "unit", priest: "unit", lord: "unit", "banner-bearer": "unit",
-  scout: "unit", engineer: "unit", miner: "unit", messenger: "unit"
+  scout: "unit", engineer: "unit", miner: "unit", messenger: "unit", swordsman: "unit",
+  maceman: "unit", slave: "unit", assassin: "unit", raider: "unit", "arab-archer": "unit", "horse-archer": "unit"
 };
 
 const HERALDIC = new Set<TeutonicAssetKind>([
@@ -498,22 +500,31 @@ const STRUCTURE_STAMPS: Partial<Record<TeutonicAssetKind, StructureStampId>> = {
   bridge: "gate", wagon: "cart", "ox-cart": "cart", camp: "camp"
 };
 
-const UNIT_SIGNS: Record<string, { glyph: string; accent?: string }> = {
-  knight: { glyph: "♞", accent: "✠" },
-  sergeant: { glyph: "⚔" },
+export const UNIT_SYMBOLS: Readonly<Record<string, { glyph: string; accent?: string }>> = Object.freeze({
   spearman: { glyph: "†" },
-  crossbowman: { glyph: "╳" },
+  swordsman: { glyph: "⚔" },
+  maceman: { glyph: "M" },
+  slave: { glyph: "s" },
+  assassin: { glyph: "!" },
+  raider: { glyph: "R" },
+  sergeant: { glyph: "╋" },
   archer: { glyph: ">" },
+  "arab-archer": { glyph: "»" },
+  crossbowman: { glyph: "╳" },
+  scout: { glyph: "^" },
   cavalry: { glyph: "♞" },
+  knight: { glyph: "♞", accent: "✠" },
+  "horse-archer": { glyph: "♞", accent: ">" },
   villager: { glyph: "♟" },
-  priest: { glyph: "†", accent: "+" },
-  lord: { glyph: "♞", accent: "⚑" },
+  priest: { glyph: "+" },
+  engineer: { glyph: "⚒" },
+  miner: { glyph: "◆" },
+  messenger: { glyph: "›" },
   "banner-bearer": { glyph: "⚑" },
-  scout: { glyph: ">", accent: "·" },
-  engineer: { glyph: "T", accent: "⚒" },
-  miner: { glyph: "◆", accent: "+" },
-  messenger: { glyph: ">", accent: "·" }
-};
+  lord: { glyph: "♚", accent: "⚑" }
+});
+
+const UNIT_SIGNS = UNIT_SYMBOLS;
 
 const STRUCTURE_GLYPH_COLORS: Record<string, string> = {
   "#": C.stone, "▓": C.stoneDark, "▒": C.limestoneWarm, "░": C.limestone,
@@ -582,9 +593,7 @@ function drawUnitToken(
   const faction = options.faction ?? "order";
   const colors = familyPalette(faction);
   const sign = UNIT_SIGNS[kind] ?? { glyph: "♟" };
-  const heraldicAccent = kind === "knight" || kind === "lord"
-    ? faction === "order" ? "✠" : faction === "polish" ? "♞" : "⚑"
-    : sign.accent;
+  const heraldicAccent = sign.accent;
   const size = 23 * scale;
   addGlyph(parent, {
     char: sign.glyph,

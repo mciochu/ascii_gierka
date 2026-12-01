@@ -2,7 +2,7 @@ import {activateSpecial} from "./engine/special-actions";
 import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,advanceGarrisons,assignMoatWorkCore,finishMoatWorkCore,advanceMoatWork} from "./engine/fortress-work";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
-import {advanceBattle,advanceCombatMovement,resetCombatTarget,garrisonCapacity,createBattleProjectile} from "./engine/battle";
+import {advanceBattle,advanceCombatMovement,garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
 import {ReplicatedWorld} from "./multiplayer/replicated-world";
@@ -39,7 +39,7 @@ import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { installRoute, formationDestinations, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
+import { installRoute, formationDestinations, repairInvalidPosition, MovementCrowd } from "./engine/movement";
 import { distance } from "./engine/unit-ai";
 import {
   createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
@@ -92,7 +92,6 @@ import {
   viewportToWorld,
   viewportToWorldOnTerrain,
   worldPositionForCell,
-  tileAt,
   worldToCell,
   worldToViewport
 } from "./engine/grid";

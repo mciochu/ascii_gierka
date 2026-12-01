@@ -1,3 +1,4 @@
+import {activateSpecial} from "./engine/special-actions";
 import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,advanceGarrisons,assignMoatWorkCore,finishMoatWorkCore,advanceMoatWork} from "./engine/fortress-work";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
@@ -30,7 +31,7 @@ import {
   BOT_WATCHTOWER_COST, type BotLordBuildAction, type BotLordEconomyState
 } from "./engine/bot-economy";
 import {
-  createFireSystemState, fireCells, igniteFire, restoreFireSystem, serializeFireSystem,
+  createFireSystemState, fireCells, restoreFireSystem, serializeFireSystem,
   type FireCellSave, type FireSystemState
 } from "./engine/fire-system";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
@@ -39,7 +40,7 @@ import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import { installRoute, formationDestinations, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
-import { canStrike, distance } from "./engine/unit-ai";
+import { distance } from "./engine/unit-ai";
 import {
   createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
@@ -66,10 +67,10 @@ import {
   TAX_RULES
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
-import { specialBuildingType, specialSpec, withinRadius, type SpecialBuildingType } from "./engine/special-buildings";
+import { specialBuildingType, specialSpec, type SpecialBuildingType } from "./engine/special-buildings";
 import {
   canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
-  unitAttackInterval, type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
+  type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
 } from "./engine/warfare";
 import {
   canPlaceFortification, FORTIFICATION_COSTS, removeFortificationFromTile, setFortificationGate,
@@ -3516,29 +3517,12 @@ function specialPanel(entity:GameEntity):string {
   if(spec&&["apothecary","well","water-pot","braizer","wolf-pit","stairs"].includes(type??""))return '<div class="selection-meta">'+spec.name.toUpperCase()+' · '+(spec.range?'ZASIĘG '+Math.round(spec.range/world.grid.tileWidth)+' PÓL':'AKTYWNA')+'</div><p>'+spec.note+'</p>';
   return "";
 }
-function specialAction(entity:GameEntity):void {
-  const type=specialBuildingType(entity.id);
-  if(garrisonCapacity(entity)>0){releaseGarrisonOf(entity);renderSelectionPanel();return;}
-  if(type==="tar-pit"){
-    const archer=entities.find(e=>e.kind==="unit"&&e.team===entity.team&&e.health>0&&["archers","arab-archers","horse-archers"].includes(e.unitClass??"")&&canStrike(world.grid,e,entity)&&entities.some(b=>specialBuildingType(b.id)==="braizer"&&b.team===e.team&&b.health>0&&withinRadius(b,e,75))&&(e.attackCooldown??0)<=0);
-    if(!archer){setStatus("Wymagany gotowy łucznik przy koksowniku w zasięgu dołu.");return;}
-    launchRangedProjectile(archer,entity,0);archer.attackCooldown=unitAttackInterval(archer.unitClass);setStatus("Wystrzelono ognistą strzałę w dół ze smołą.");return;
-  }
-  const spec=specialSpec(entity.id);if(!spec)return;
-  const enemies=entities.filter(e=>e.kind==="unit"&&e.team==="enemy"&&e.health>0&&withinRadius(e,entity,spec.range??0));
-  if(!enemies.length){setStatus("Brak przeciwnika w zasięgu.");return;}
-  if(type==="dog-kennel"&&(entity.specialStock??0)>0){
-    const spawn=recruitmentSpawnPoint(entity.id);if(!spawn){setStatus("Brak wolnego miejsca przy klatce.");return;}
-    const dog=createCombatUnit(world.layers.actors,"recruit-dogs-"+(++recruitedUnitCounter),"dogs",spawn.x,spawn.y,entity.team);
-    dog.attackTargetId=enemies[0]!.id;dog.stance="aggressive";dog.specialProgress=20;
-    entity.specialProgress=0;entity.specialStock!--;entities.push(dog);setStatus("Uwolniono psa bojowego.");
-  }
-  if(type==="oil-cauldron"){
-    if((entity.attackCooldown??0)>0||!entities.some(e=>e.unitClass==="engineers"&&e.team===entity.team&&e.health>0&&withinRadius(e,entity,75))||!spendStoredResource(simulation,"pitch",1)){setStatus("Wymagany inżynier, smoła i gotowy kocioł.");return;}
-    for(const enemy of enemies){enemy.health-=spec.damage??60;const tile=worldToCell(world.grid,enemy);if(tile)igniteFire(fireSystem,tile.col,tile.row,55);}
-    entity.attackCooldown=spec.interval??4;setResources();
-  }
-  renderSelectionPanel();
+function specialAction(entity:GameEntity):void{
+ if(networkRuntime){void sendNetwork({type:"special",building:entity.id});return;}
+ setStatus(activateSpecial(world.grid,entities,fireSystem,entity,{
+  launch:launchRangedProjectile,moved:refreshGarrisonVisual,spendPitch:()=>spendStoredResource(simulation,"pitch",1),
+  spawnDog:(building)=>{const spawn=recruitmentSpawnPoint(building.id);if(!spawn)return;const dog=createCombatUnit(world.layers.actors,"recruit-dogs-"+(++recruitedUnitCounter),"dogs",spawn.x,spawn.y,building.team);entities.push(dog);return dog;}
+ }));setResources();renderSelectionPanel();
 }
 function updateCombat(deltaSeconds:number):void{
  const defeated=advanceBattle({grid:world.grid,entities,fireSystem,projectiles:combatProjectiles,hooks:{

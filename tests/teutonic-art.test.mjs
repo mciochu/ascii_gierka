@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { Container, Graphics } from "pixi.js";
 import { drawTeutonicAsset, TEUTONIC_ASSET_KINDS, UNIT_SYMBOLS } from "../src/engine/teutonic-art.ts";
-import { addGlyph, applyGlyphClipBounds, clipGlyphRecord } from "../src/engine/glyph.ts";
+import { addGlyph, applyGlyphClipBounds, clipGlyphRecord, setGlyphTreeTerrainLift } from "../src/engine/glyph.ts";
 import { unitSpawnPosition } from "../src/engine/unit-spawn.ts";
 import { expandLegacyUnitRecords } from "../src/engine/unit-save-migration.ts";
 
@@ -69,6 +69,21 @@ test("units have a ground shadow and a lifted upright glyph", () => {
   assert.ok(lifts.includes(5));
   parent.destroy({ children: true });
 });
+
+test("terrain elevation adds to authored height without changing glyph coordinates", () => {
+  const parent = new Container();
+  const glyph = addGlyph(parent, { char: "♞", x: 10, y: 20, size: 18, visualLift: 5 });
+  setGlyphTreeTerrainLift(parent, 9);
+  assert.equal(glyph.position.x, 10);
+  assert.equal(glyph.position.y, 20);
+  assert.equal(glyph.glyphRecords[0]?.visualLift, 14);
+  setGlyphTreeTerrainLift(parent, 0);
+  assert.equal(glyph.glyphRecords[0]?.visualLift, 5);
+  const inherited = addGlyph(parent, { char: "⚑", x: 12, y: 18, size: 10, visualLift: 2 });
+  assert.equal(inherited.glyphRecords[0]?.visualLift, 2);
+  parent.destroy({ children: true });
+});
+
 
 test("combined entity renderer sorts buildings and units in one depth layer", async () => {
   const world = await readFile(new URL("../src/engine/world.ts", import.meta.url), "utf8");

@@ -19,7 +19,7 @@ export function renderNetworkInspector(panel:HTMLElement,selection:GameEntity[],
   if(tag)b.dataset.netRecruit=tag;actions.append(b);
  }
  const units=selection.filter(e=>e.team==="player"&&e.kind==="unit").slice(0,64);
- if(units.length){button("✋","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("➶","Marsz",attackMove);return;}
+ if(units.length){button("✋","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("➶","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["■","Utrzymaj pozycję","stand-ground"],["♜","Obronna","defensive"],["⚔","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
  const e=selection[0];if(selection.length!==1||!e||e.team!=="player")return;
  const record=snapshot.entities.find(r=>r.id===e.id);if(!record||record.kind!=="building")return;
  const rule=MATCH_BUILDINGS[record.type];if(!rule)return;

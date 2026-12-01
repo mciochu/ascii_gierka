@@ -22,7 +22,7 @@ current_sha=""
 if [[ -r "$BASE/current/COMMIT" ]]; then
   current_sha="$(cat "$BASE/current/COMMIT")"
 fi
-if [[ "$current_sha" == "$remote_sha" && -s "$BASE/current/dist/index.html" && -s "$BASE/current/bin/serve.mjs" && -s "$BASE/current/bin/lobby.mjs" ]]; then
+if [[ "$current_sha" == "$remote_sha" && -s "$BASE/current/dist/index.html" && -s "$BASE/current/bin/serve.mjs" && -s "$BASE/current/bin/lobby.mjs" && -s "$BASE/current/src/multiplayer/rules.ts" ]]; then
   echo "[$(date -Is)] main unchanged at ${remote_sha:0:12}"
   exit 0
 fi
@@ -40,7 +40,7 @@ git clone --depth 1 --branch main --single-branch "$REPO_URL" "$work/src"
 commit_sha="$(git -C "$work/src" rev-parse HEAD)"
 release="$BASE/releases/$commit_sha"
 
-if [[ -s "$release/dist/index.html" && -s "$release/bin/serve.mjs" && -s "$release/bin/lobby.mjs" && "$(cat "$release/COMMIT" 2>/dev/null || true)" == "$commit_sha" ]]; then
+if [[ -s "$release/dist/index.html" && -s "$release/bin/serve.mjs" && -s "$release/bin/lobby.mjs" && -s "$release/src/multiplayer/rules.ts" && "$(cat "$release/COMMIT" 2>/dev/null || true)" == "$commit_sha" ]]; then
   echo "[$(date -Is)] Verified release already built for $commit_sha"
 else
   [[ ! -e "$release" && ! -L "$release" ]] || rm -rf -- "$release"
@@ -54,10 +54,7 @@ else
   release_tmp="$(mktemp -d "$BASE/staging/release-XXXXXX")"
   cp -a "$work/src/dist" "$release_tmp/dist"
   cp -a "$work/src/bin" "$release_tmp/bin"
-  # The network backend imports shared, type-stripped simulation rules and navigation.
-  mkdir -p "$release_tmp/src/engine" "$release_tmp/src/multiplayer"
-  cp "$work/src/src/engine/"{grid,placement,special-buildings,warfare}.ts "$release_tmp/src/engine/"
-  cp "$work/src/src/multiplayer/rules.ts" "$release_tmp/src/multiplayer/"
+  bash "$work/src/bin/package-network-runtime.sh" "$work/src" "$release_tmp"
   printf '%s\n' "$commit_sha" > "$release_tmp/COMMIT"
   mv "$release_tmp" "$release"
   release_tmp=""

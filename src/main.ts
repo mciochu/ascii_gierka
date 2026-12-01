@@ -184,6 +184,7 @@ const showPlanned = document.querySelector<HTMLInputElement>("#show-planned")!;
 const buildPager = document.querySelector<HTMLElement>("#build-pager")!;
 const buildPageLabel = document.querySelector<HTMLElement>("#build-page-label")!;
 const buildPrevious = document.querySelector<HTMLButtonElement>("#build-previous")!;
+const buildingSection = document.querySelector<HTMLSelectElement>("#building-section")!;
 const buildNext = document.querySelector<HTMLButtonElement>("#build-next")!;
 const selectionRect = document.querySelector<HTMLDivElement>("#selection-rect")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
@@ -309,6 +310,10 @@ const controlGroups = new Map<number, string[]>();
 const keysDown = new Set<string>();
 let activeCategoryId = "castle";
 let buildPage = 0;
+let inspectedBuildingId = "";
+let inspectedBuildingSection = "";
+let inspectedMarketResource: ResourceId = "wood";
+let inspectedRecruit = "";
 let selectedBuildItemId: string | null = null;
 let hudVisible = true;
 let mobilePanMode = false;
@@ -543,14 +548,16 @@ function setMode(next: ToolMode): void {
 }
 
 function renderBuildCategory(): void {
+  buildingSection.hidden = true;
+  contextContent.classList.remove("building-inspector");
   const category = findBuildCategory(activeCategoryId) ?? BUILD_CATEGORIES[0]!;
   contextTitle.textContent = category.name.toLocaleUpperCase("pl-PL");
   contextSubtitle.textContent = category.description;
   contextContent.classList.add("build-catalog");
   const style = getComputedStyle(contextContent);
   const gap = 4;
-  const tileWidth = Number.parseFloat(style.getPropertyValue("--build-tile-width")) || 62;
-  const tileHeight = Number.parseFloat(style.getPropertyValue("--build-tile-height")) || 46;
+  const tileWidth = Number.parseFloat(style.getPropertyValue("--build-tile-width")) || 94;
+  const tileHeight = Number.parseFloat(style.getPropertyValue("--build-tile-height")) || 78;
   const columns = Math.max(1, Math.floor((contextContent.clientWidth + gap) / (tileWidth + gap)));
   const height = contextContent.clientHeight - Number.parseFloat(style.paddingTop);
   const rows = Math.max(1, Math.floor((height + gap) / (tileHeight + gap)));
@@ -1120,6 +1127,8 @@ function repairBuilding(entity: GameEntity): void {
 function renderSelectionPanel(): void {
   contextContent.classList.remove("build-catalog");
   buildPager.hidden = true;
+  buildingSection.hidden = true;
+  contextContent.classList.remove("building-inspector");
   const selection = allSelected();
   const units = selection.filter((entity) => entity.kind === "unit");
   const buildings = selection.filter((entity) => entity.kind === "building");
@@ -1164,6 +1173,12 @@ function renderSelectionPanel(): void {
       '<button type="button" data-command="attack-move">⚔ ATAK W RUCHU</button></div></div>';
   } else {
     const entity = selection[0]!;
+    if (entity.kind === "building" && inspectedBuildingId !== entity.id) {
+      inspectedBuildingId = entity.id;
+      inspectedBuildingSection = "";
+      inspectedMarketResource = "wood";
+      inspectedRecruit = "";
+    }
     const health = Math.max(0, Math.min(100, (entity.health / Math.max(1, entity.maxHealth)) * 100));
     const worksite = entity.kind === "building"
       ? simulation.worksites.find((site) => site.id === entity.id)
@@ -1174,12 +1189,12 @@ function renderSelectionPanel(): void {
     const storageRows = storage
       ? (Object.entries(storage.inventory) as [ResourceId, number][]).filter(([, amount]) => amount > 0)
         .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([resource, amount]) => '<div class="dialog-row"><span>' + RESOURCE_DEFINITIONS[resource].name + '</span><b>' + wholeStock(amount) + '</b></div>').join("")
+        .map(([resource, amount]) => '<option>' + RESOURCE_DEFINITIONS[resource].name + ' · ' + wholeStock(amount) + '</option>').join("")
       : '';
     const storageMarkup = storage
       ? '<div class="storage-panel"><div class="selection-meta">MAGAZYN · WYKORZYSTANIE POL <b>' + storageUsedSlots(storage) + '/' + storage.capacitySlots +
-        ' · WOLNE ' + storageFreeSlots(storage) + '</b></div>' + (storageRows || '<p class="dialog-note">Magazyn jest pusty.</p>') +
-        '<button type="button" data-storage-expand="' + storage.id + '"' + (paused ? ' disabled' : '') + '>＋ DOSTAW MODUŁ +' + STORAGE_MODULE_CAPACITY + ' PÓL · ' + STORAGE_MODULE_COST.wood + ' DREWNA / ' + STORAGE_MODULE_COST.stone + ' KAMIENIA</button></div>'
+        ' · WOLNE ' + storageFreeSlots(storage) + '</b></div>' + (storageRows ? '<select aria-label="Zapasy magazynu">' + storageRows + '</select>' : '<span>Magazyn jest pusty</span>') +
+        '<button type="button" data-storage-expand="' + storage.id + '"' + (paused ? ' disabled' : '') + ' title="Koszt: ' + STORAGE_MODULE_COST.wood + ' drewna / ' + STORAGE_MODULE_COST.stone + ' kamienia">＋ ' + STORAGE_MODULE_CAPACITY + ' pól</button></div>'
       : '';
     const worksiteStatus = worksite?.waitingReason ? ' · ' + worksite.waitingReason : worksite?.productionType ? ' · POSTĘP ' + wholeProgress(((worksite.productionProgress ?? 0) / PRODUCTION_RECIPES[worksite.productionType].cycleSeconds) * 100) + '%' : '';
     const variants: Partial<Record<ProductionType, ResourceId[]>> = {
@@ -1213,9 +1228,12 @@ function renderSelectionPanel(): void {
           '<option value="' + value + '"' + (simulation.ration === value ? ' selected' : '') + '>' + label + '</option>'
         ).join('') + '</select></label></div>'
       : '';
-    const marketMarkup = entity.team === "player" && entity.id.startsWith("market-")
-      ? '<div class="market-panel"><div class="selection-meta">CENA ZAKUPU / SPRZEDAŻY</div><p class="dialog-note">Ustaw zapas, do którego targowisko dokupuje towar, lub próg sprzedaży nadwyżek. Puste pole wyłącza próg.</p>' +
-        marketResources.filter((resource) => RESOURCE_DEFINITIONS[resource].buyPrice > 0).map((resource) => {
+    const marketPicker = '<select data-market-picker aria-label="Towar">' + marketResources.map((resource) =>
+      '<option value="' + resource + '"' + (resource === inspectedMarketResource ? ' selected' : '') + '>' +
+      RESOURCE_DEFINITIONS[resource].name + '</option>').join("") + '</select>';
+    const marketMarkup = (automatic: boolean) => entity.team === "player" && entity.id.startsWith("market-")
+      ? '<div class="market-panel">' +
+        [inspectedMarketResource].map((resource) => {
           const info = RESOURCE_DEFINITIONS[resource];
           const owned = totalResource(simulation, resource);
           const thresholds = marketThresholds[resource];
@@ -1224,18 +1242,27 @@ function renderSelectionPanel(): void {
             '" max="' + MARKET_TARGET_MAX + '" data-market-threshold="' + direction + '" data-market-resource="' + resource +
             '" aria-label="' + info.name + ' · ' + label + '" value="' + (thresholds?.[direction] ?? '') +
             '"' + (paused ? ' disabled' : '') + '></label>';
-          return '<div class="market-row"><span>' + info.name + '<small>Masz: <b data-market-stock="' + resource + '">' +
-            wholeStock(owned) + '</b> · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span><div>' +
+          return '<div class="market-row"><span>' + marketPicker + '<small>Masz: <b data-market-stock="' + resource + '">' +
+            wholeStock(owned) + '</b> · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span>' +
+            (automatic ? '</div><div class="market-thresholds">' +
+              thresholdInput("buy", "Kupuj do") + thresholdInput("sell", "Sprzedawaj powyżej") +
+              '</div>' : '<div>' +
             '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>+1</button>' +
             '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>+5</button>' +
             '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>−1</button>' +
-            '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>−5</button></div></div><div class="market-thresholds">' +
-            thresholdInput("buy", "Kupuj do") + thresholdInput("sell", "Sprzedawaj powyżej") + '</div>';
+            '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>−5</button></div></div>');
         }).join("") + '</div>'
       : '';
+    const recruitSource = entity.id === "barracks" ? "barracks" : "mercenary";
+    const recruitTypes = (Object.keys(RECRUITMENT_RECIPES) as RecruitableUnitClass[])
+      .filter((unitClass) => RECRUITMENT_RECIPES[unitClass].source === recruitSource);
+    const recruitType = recruitTypes.find((unitClass) => unitClass === inspectedRecruit) ?? recruitTypes[0]!;
+    const recruitPicker = '<select data-recruit-picker aria-label="Typ jednostki">' + recruitTypes.map((unitClass) =>
+      '<option value="' + unitClass + '"' + (unitClass === recruitType ? ' selected' : '') + '>' +
+      RECRUITMENT_RECIPES[unitClass].label + '</option>').join("") + '</select>';
     const barracksMarkup = entity.id === "barracks"
       ? '<div class="worksite-controls"><div class="selection-meta">KOSZARY · ŻOŁNIERZE Z WYPOSAŻENIEM</div>' +
-        (Object.keys(RECRUITMENT_RECIPES) as RecruitableUnitClass[]).map((unitClass) => {
+        [recruitType].map((unitClass) => {
           const recipe = RECRUITMENT_RECIPES[unitClass];
           if (recipe.source !== "barracks") return "";
           const primary = recipe.requirements[0];
@@ -1245,19 +1272,19 @@ function renderSelectionPanel(): void {
           const enabled = canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 0, gameOutcome, simulation.gold) &&
             hasEquipment && simulation.villagers.some((villager) => villager.status === "idle") && !paused;
           const gear = recipe.requirements.map((resource, index) => RESOURCE_DEFINITIONS[resource].name + ": " + wholeStock(stocks[index] ?? 0)).join(" · ");
-          return '<div class="dialog-row"><span>' + recipe.label + '<small>' + gear + ' · ' + recipe.goldCost + ' zł</small></span>' +
+          return '<div class="dialog-row"><span>' + recruitPicker + '<small>' + gear + ' · ' + recipe.goldCost + ' zł</small></span>' +
             '<button type="button" data-recruit-unit="' + unitClass + '"' + (enabled ? '' : ' disabled') + '>ZWERBUJ</button></div>';
         }).join("") +
         '<p class="dialog-note">Koszary zużywają jednego bezrobotnego, wymagane wyposażenie z Zbrojowni i złoto.</p></div>'
       : '';
     const mercenaryMarkup = entity.id.startsWith("mercenary-camp-")
       ? '<div class="worksite-controls"><div class="selection-meta">OBÓZ NAJEMNIKÓW · ZŁOTO</div>' +
-        (Object.keys(RECRUITMENT_RECIPES) as RecruitableUnitClass[]).map((unitClass) => {
+        [recruitType].map((unitClass) => {
           const recipe = RECRUITMENT_RECIPES[unitClass];
           if (recipe.source !== "mercenary") return "";
           const mercenaryClass = unitClass as MercenaryUnitClass;
           const enabled = canHireMercenary(mercenaryClass, simulation.gold, gameOutcome) && !paused;
-          return '<div class="dialog-row"><span>' + recipe.label + '<small>Natychmiast · bez uzbrojenia</small></span>' +
+          return '<div class="dialog-row"><span>' + recruitPicker + '</span>' +
             '<button type="button" data-hire-mercenary="' + mercenaryClass + '" data-camp-id="' + entity.id + '"' + (enabled ? '' : ' disabled') + '>' + recipe.goldCost + ' ZŁ</button></div>';
         }).join("") +
         '<p class="dialog-note">Najemnicy pojawiają się od razu. Nie zużywają bezrobotnych mieszkańców ani wyposażenia.</p></div>'
@@ -1279,14 +1306,32 @@ function renderSelectionPanel(): void {
         (entity.gateAutoClose === false ? 'Automatyczne zamykanie jest wyłączone.' : 'Brama zamknie się, gdy zbliży się wrogi oddział.') + '</p></div>'
       : '';
 
-    contextContent.innerHTML =
+    if (entity.kind === "building") {
+      const overview = '<div class="building-overview"><div class="selection-meta">❤ <b>' +
+        healthPercent(health) + '%</b> · ' + entity.role + '</div><p>' + entity.description + '</p></div>';
+      const sections = [
+        ["⚖ Handel", marketMarkup(false)], ["↻ Progi handlu", marketMarkup(true)], ["⚑ Werbunek", barracksMarkup || mercenaryMarkup],
+        ["⚒ Produkcja", worksiteMarkup], ["▤ Zapasy", storageMarkup || botEconomyMarkup],
+        ["♨ Racje", rationMarkup], ["▣ Brama", gateMarkup], ["▨ Fosa", moatWorkMarkup],
+        ["＋ Naprawa", repairMarkup], ["ⓘ Informacje", overview]
+      ].filter(([, markup]) => markup);
+      const current = sections.find(([label]) => label === inspectedBuildingSection) ?? sections[0]!;
+      inspectedBuildingSection = current[0]!;
+      contextTitle.textContent = entity.name;
+      contextSubtitle.textContent = entity.description;
+      buildingSection.replaceChildren(...sections.map(([label]) => new Option(label, label)));
+      buildingSection.value = inspectedBuildingSection;
+      buildingSection.hidden = sections.length < 2;
+      contextContent.classList.add("building-inspector");
+      contextContent.innerHTML = current[1]!;
+    } else {
+      contextContent.innerHTML =
       '<div class="selection-panel single-selection"><div class="selection-topline"><span>' +
       (entity.team === "enemy" ? "WROGI OBIEKT" : entity.kind === "unit" ? "POJEDYNCZA JEDNOSTKA" : "BUDOWLA") +
       '</span><strong>' + entity.role + '</strong></div><h2>' + entity.name + '</h2><p>' +
       entity.description + '</p><div class="selection-health"><span style="width:' + health +
       '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
       '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + healthPercent(health) + '%</b></div>' +
-      repairMarkup + storageMarkup + rationMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + botEconomyMarkup + moatWorkMarkup + gateMarkup +
       (entity.kind === "unit" && entity.team === "player" ?
         '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
         '</small><div><button type="button" data-stance="stand-ground">▣ UTRZYMAĆ POZYCJĘ</button>' +
@@ -1295,8 +1340,21 @@ function renderSelectionPanel(): void {
         '<div class="selection-actions"><button type="button" data-command="stop">■ STOP</button>' +
         '<button type="button" data-command="attack-move">⚔ ATAK W RUCHU</button></div>' : '') +
       '</div>';
+    }
   }
 
+  const marketPicker = contextContent.querySelector<HTMLSelectElement>("[data-market-picker]");
+  marketPicker?.addEventListener("change", () => {
+    inspectedMarketResource = marketPicker.value as ResourceId;
+    renderSelectionPanel();
+    contextContent.querySelector<HTMLSelectElement>("[data-market-picker]")?.focus({ preventScroll: true });
+  });
+  const recruitPicker = contextContent.querySelector<HTMLSelectElement>("[data-recruit-picker]");
+  recruitPicker?.addEventListener("change", () => {
+    inspectedRecruit = recruitPicker.value;
+    renderSelectionPanel();
+    contextContent.querySelector<HTMLSelectElement>("[data-recruit-picker]")?.focus({ preventScroll: true });
+  });
   contextContent.querySelectorAll<HTMLButtonElement>("[data-stance]").forEach((button) => {
     button.addEventListener("click", () => {
       const stance = button.dataset.stance;
@@ -2849,6 +2907,10 @@ mobileDock.addEventListener("click", (event) => {
   }
 });
 mobileSheetClose.addEventListener("click", () => setMobilePanel(null));
+buildingSection.addEventListener("change", () => {
+  inspectedBuildingSection = buildingSection.value;
+  renderSelectionPanel();
+});
 showPlanned.addEventListener("change", () => {
   buildPage = 0;
   renderBuildCategory();

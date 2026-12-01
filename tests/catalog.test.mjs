@@ -31,7 +31,7 @@ test("etapy 3–4 oraz wybrane elementy fortyfikacji są aktywne, a pozostałe m
     .filter((item) => item.implemented)
     .map((item) => item.id);
   assert.deepEqual(enabled, [
-    "watchtower", "wall-high", "wall-low", "gate-small", "gate-large", "mercenary-post", "armory", "moat-plan", "bridge", "stockpile", "woodcutter", "quarry", "ox-tether", "iron-mine", "pitch-worker", "market",
+    "watchtower", "wall-high", "wall-low", "gate-small", "gate-large", "mercenary-post", "stables", "armory", "moat-plan", "bridge", "stockpile", "woodcutter", "quarry", "ox-tether", "iron-mine", "pitch-worker", "market",
     "granary", "hunter", "apple-orchard", "dairy-farm", "wheat-farm", "hop-farm",
     "hovel", "chapel", "church", "cathedral", "good-things", "bad-things",
     "bowyer", "poleturner", "blacksmith", "tanner", "armourer", "mill", "bakery", "brewery", "inn"

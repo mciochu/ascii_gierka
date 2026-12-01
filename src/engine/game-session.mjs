@@ -184,7 +184,7 @@ export function createGameSession(players,now=0,options={}){
   for(const a of anchors){
    for(let dy=-2;dy<=a.footprintHeight&&!placement;dy++)for(let dx=-2;dx<=a.footprintWidth&&!placement;dx++){
     if(!((dx===-2||dx===a.footprintWidth)&&dy>=0&&dy<=a.footprintHeight-2||(dy===-2||dy===a.footprintHeight)&&dx>=0&&dx<=a.footprintWidth-2))continue;
-    const candidate=resolveFootprintPlacement(grid,a.footprintCol+dx+1,a.footprintRow+dy+1,{width:2,height:2});
+    const candidate=resolveFootprintPlacement(grid,a.footprintCol+dx,a.footprintRow+dy,{width:2,height:2});
     if(candidate&&candidate.col===a.footprintCol+dx&&candidate.row===a.footprintRow+dy&&!unitInsideFootprint(grid,[...entities.values()],candidate))placement=candidate;
    }
    if(placement)break;

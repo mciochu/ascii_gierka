@@ -53,14 +53,14 @@
                 <button class="mp-secondary" type="submit">Dołącz</button>
               </form>
             </div>
-            <p class="mp-note">Pokoje dla dwóch graczy. Rozgrywka sieciowa jest w przygotowaniu.</p>
+            <p class="mp-note">Pokoje dla dwóch graczy · sieciowy tryb PvP.</p>
           </div>
           <div id="mp-lobby" hidden>
             <div class="mp-room-top"><div><small id="mp-room-visibility">POKÓJ</small><h3 id="mp-room-name"></h3></div><span id="mp-count" class="mp-count"></span></div>
             <div class="mp-invite"><div><small>KOD ZAPROSZENIA</small><strong id="mp-room-code" tabindex="0"></strong></div><button id="mp-copy" type="button" class="mp-secondary">Kopiuj kod</button></div>
             <ul id="mp-members" class="mp-members" aria-label="Gracze w pokoju"></ul>
             <div class="mp-lobby-actions"><button id="mp-ready" type="button" class="mp-primary" aria-pressed="false">Jestem gotowy</button><button id="mp-leave" type="button" class="mp-secondary">Opuść pokój</button></div>
-            <div class="mp-locked"><span aria-hidden="true">⚔</span><div><b>Rozgrywka sieciowa</b><small>W przygotowaniu — lobby działa niezależnie od silnika gry.</small></div></div>
+            <div class="mp-locked"><span aria-hidden="true">⚔</span><div><b>Zamek graniczny · 200 × 200 · PvP 1 na 1</b><small id="mp-start-hint">Obaj gracze muszą być gotowi.</small></div></div><button id="mp-start-match" type="button" class="mp-primary" disabled>Rozpocznij mecz</button>
           </div>
           <p id="mp-status" role="status" aria-live="polite"></p>
           <button id="mp-back" class="start-back" type="button">← Menu główne</button>
@@ -69,6 +69,7 @@
         <small class="start-footer">WERSJA DEMONSTRACYJNA</small>
       </section>
     </main>
+    <main id="network-match" hidden aria-label="Rozgrywka multiplayer"></main>
     <div id="app" hidden>
       <header class="topbar">
         <a class="brand" href="/dominium/" aria-label="DOMINIUM">

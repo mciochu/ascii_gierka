@@ -240,6 +240,7 @@ try {
   effulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
 }
 effulgence.setSettings(effulgenceSettings);
+  world.surface.setAppearance(effulgenceSettings.terrainTexture,false);
 let entities = world.entities;
 let buildPreviewLayer = new Container();
 buildPreviewLayer.zIndex = 1000;
@@ -1798,7 +1799,7 @@ function placeFortification(itemId: string, x: number, y: number): void {
     return;
   }
   entities.push(fortified);
-  if (kind === "moat-plan" || kind === "moat") minimapRenderer.invalidateTerrain();
+  if (kind === "moat-plan" || kind === "moat") invalidateTerrainVisuals();
   if (kind === "bridge") {
     const moat = entities.find((entity) => entity.fortificationKind === "moat" &&
       entity.gridCol === tile.col && entity.gridRow === tile.row);
@@ -1991,7 +1992,7 @@ function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean
   for (const refund of refundTargets) depositStoredResource(simulation, refund.storageId, refund.resource, refund.amount);
   if (entity.fortificationKind) {
     removeFortificationFromTile(world.grid, entity);
-    if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") minimapRenderer.invalidateTerrain();
+    if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") invalidateTerrainVisuals();
   }
   else releaseBuildingFootprint(world.grid, entity);
   entities.splice(index, 1);
@@ -2345,6 +2346,7 @@ function toggleTacticalOverlay(): void {
   }
   tacticalOverlayGlyphs = [];
   world.layers.terrain.alpha = tacticalOverlayEnabled ? 0.08 : 1;
+  world.surface.setAppearance(effulgenceSettings.terrainTexture,tacticalOverlayEnabled);
   world.layers.details.alpha = tacticalOverlayEnabled ? 0.12 : 1;
 
   if (tacticalOverlayEnabled) {
@@ -2490,6 +2492,7 @@ function openDiplomacy(): void {
 function applyEffulgenceSettings(next: unknown): void {
   effulgenceSettings = normalizeEffulgenceSettings(next);
   effulgence.setSettings(effulgenceSettings);
+  world.surface.setAppearance(effulgenceSettings.terrainTexture,tacticalOverlayEnabled);
   try {
     localStorage.setItem(EFFULGENCE_SETTINGS_KEY, JSON.stringify(effulgenceSettings));
   } catch {
@@ -2505,6 +2508,8 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
     next.bloomIntensity = Number((control as HTMLInputElement).value);
   } else if (control.matches("[data-effulgence-ambient]")) {
     next.terrainAmbient = Number((control as HTMLInputElement).value);
+  } else if (control.matches("[data-effulgence-texture]")) {
+    next.terrainTexture = Number((control as HTMLInputElement).value);
   } else if (control.matches("[data-effulgence-shimmer]")) {
     next.shimmerEnabled = (control as HTMLInputElement).checked;
   } else {
@@ -2516,6 +2521,8 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
   const ambientOutput = dialogContent.querySelector<HTMLOutputElement>('[data-effulgence-value="ambient"]');
   if (bloomOutput) bloomOutput.value = `${effulgenceSettings.bloomIntensity}%`;
   if (ambientOutput) ambientOutput.value = `${effulgenceSettings.terrainAmbient}%`;
+  const textureOutput=dialogContent.querySelector<HTMLOutputElement>('[data-effulgence-value="texture"]');
+  if(textureOutput)textureOutput.value=effulgenceSettings.terrainTexture+"%";
   return true;
 }
 
@@ -2549,6 +2556,7 @@ function openOptions(): void {
     '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Maksimum · 18×26</option></select></label>' +
     '<label class="dialog-stat"><small>POŚWIATA OGNIA · <output data-effulgence-value="bloom">' + effulgenceSettings.bloomIntensity + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
     '<label class="dialog-stat"><small>JASNOŚĆ TERENU · <output data-effulgence-value="ambient">' + effulgenceSettings.terrainAmbient + '%</output></small><input type="range" min="50" max="150" step="5" value="' + effulgenceSettings.terrainAmbient + '" data-effulgence-ambient></label>' +
+    '<label class="dialog-stat"><small>FAKTURA TERENU · <output data-effulgence-value="texture">' + effulgenceSettings.terrainTexture + '%</output></small><input type="range" min="0" max="100" step="5" value="' + effulgenceSettings.terrainTexture + '" data-effulgence-texture></label>' +
     '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
     '</div><p class="dialog-note">Każdy znak jest osobnym, pełnokolorowym glifem GPU. Kształt obiektu budują litery i symbole, a jego kontur podkreślają cień, materiał, kierunek światła i wysokość. Gęstość dotyczy maski pojedynczego glifu; kamera nie zamienia znaków na inne symbole. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
     '<h3>Gospodarka</h3><div class="dialog-grid">' +
@@ -2589,8 +2597,13 @@ function minimapViewportSize() {
   return { width: viewport.clientWidth, height: viewport.clientHeight };
 }
 
+function invalidateTerrainVisuals():void {
+  minimapRenderer.invalidateTerrain();
+  world.surface.invalidateTerrain();
+}
 function renderMinimap(terrainChanged = false): void {
-  if (terrainChanged) minimapRenderer.invalidateTerrain();
+  if (terrainChanged) invalidateTerrainVisuals();
+  world.surface.refresh(entities);
   minimapRenderer.render(world.grid, entities, simulation.villagers, selectedIds,
     currentMinimapCamera(), minimapViewportSize(), CAMPFIRE);
 }
@@ -2990,6 +3003,7 @@ function loadGame(): void {
   // Recreate the deterministic world, then apply the saved state to its entities.
   for (const glyph of villagerViews.values()) glyph.destroy();
   villagerViews.clear();
+  world.surface.destroy();
   for (const child of worldRoot.removeChildren()) child.destroy({ children: true });
   fireVisuals.clear();
   const freshWorld = createWorld(worldRoot);
@@ -3003,6 +3017,10 @@ function loadGame(): void {
   world.layers = freshWorld.layers;
   effulgence.setLayers(world.layers, buildPreviewLayer);
   world.grid = freshWorld.grid;
+  world.surface = freshWorld.surface;
+  tacticalOverlayEnabled=false;
+  tacticalOverlayGlyphs=[];
+  world.surface.setAppearance(effulgenceSettings.terrainTexture,false);
   world.setFlattened = freshWorld.setFlattened;
   world.updateEntityVisualElevation = freshWorld.updateEntityVisualElevation;
   createCampfireVisuals();
@@ -3278,7 +3296,7 @@ function loadGame(): void {
   if (popularityLabel) popularityLabel.textContent = String(simulation.popularity);
   updateSelection();
   updateVillagerVisuals(0);
-  renderMinimap();
+  renderMinimap(true);
   closeDialog();
   setStatus("Wczytano zapis z " + (typeof parsed.savedAt === "string" ? parsed.savedAt : "nieznanej daty") + ".");
 }
@@ -3898,7 +3916,7 @@ function updateCombat(deltaSeconds: number): void {
   for (const entity of new Set(defeated)) {
     if (entity.fortificationKind) {
       removeFortificationFromTile(world.grid, entity);
-      if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") minimapRenderer.invalidateTerrain();
+      if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") invalidateTerrainVisuals();
     } else releaseBuildingFootprint(world.grid, entity);
     const index = entities.findIndex((candidate) => candidate.id === entity.id);
     if (index >= 0) entities.splice(index, 1);

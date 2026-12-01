@@ -41,7 +41,7 @@ test("visual settings normalize valid values and clamp out-of-range controls", (
   assert.deepEqual(normalizeEffulgenceSettings(null), DEFAULT_EFFULGENCE_SETTINGS);
   assert.deepEqual(normalizeEffulgenceSettings({
     density: "large", bloomIntensity: 999, terrainAmbient: 1, shimmerEnabled: false
-  }), { density: "large", bloomIntensity: 150, terrainAmbient: 50, shimmerEnabled: false });
+  }), { density: "large", bloomIntensity: 150, terrainAmbient: 50, terrainTexture: 100, shimmerEnabled: false });
   assert.deepEqual(normalizeEffulgenceSettings({
     density: "broken", bloomIntensity: Number.NaN, terrainAmbient: Number.POSITIVE_INFINITY
   }), DEFAULT_EFFULGENCE_SETTINGS);

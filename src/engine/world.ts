@@ -1,3 +1,4 @@
+import { TerrainSurface } from "./terrain-surface";
 import { Container, Graphics } from "pixi.js";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
@@ -82,6 +83,7 @@ export interface WorldState {
   entities: GameEntity[];
   layers: WorldLayers;
   grid: WorldGrid;
+  surface: TerrainSurface;
   setFlattened(flattened: boolean): void;
   /** Re-sync render-only terrain height after an entity changes map cell. */
   updateEntityVisualElevation(entity: GameEntity): void;
@@ -117,13 +119,13 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
   const elevationMarks: { glyph: GlyphDisplay; rise: number }[] = [];
   const terrainStyles: Record<TerrainKind, { glyph: string; colors: readonly string[]; size: number; alpha: number }> = {
     sand: { glyph: ".", colors: ["#111923", "#1a2230", "#263245"], size: 10, alpha: 0.82 },
-    oasis: { glyph: ",", colors: ["#12634e", "#1b8a6b", "#46b995"], size: 12, alpha: 0.92 },
-    forest: { glyph: "T", colors: ["#164c3a", "#1f7d5d", "#2ec4b6"], size: 13, alpha: 0.94 },
-    water: { glyph: "~", colors: ["#006f91", "#0096c7", "#54c3de"], size: 13, alpha: 0.94 },
+    oasis: { glyph: ",", colors: ["#536a32", "#738b40", "#8ba24b"], size: 12, alpha: 0.92 },
+    forest: { glyph: "T", colors: ["#45613a", "#69894b", "#88a360"], size: 13, alpha: 0.94 },
+    water: { glyph: "~", colors: ["#27535c", "#3b7b80", "#65a5a2"], size: 11, alpha: 0.70 },
     hill: { glyph: "^", colors: ["#66553b", "#9a8054", "#c0a272"], size: 12, alpha: 0.9 },
-    cliff: { glyph: "▲", colors: ["#72717c", "#9395a5", "#b4b6c1"], size: 16, alpha: 0.96 },
-    rock: { glyph: "◆", colors: ["#505861", "#737d86", "#9aa4aa"], size: 17, alpha: 0.96 },
-    stone: { glyph: "▧", colors: ["#b2b9b6", "#d0d5ce", "#e7e9dd"], size: 15, alpha: 0.98 },
+    cliff: { glyph: "▲", colors: ["#555761", "#737680", "#94979e"], size: 14, alpha: 0.85 },
+    rock: { glyph: "◆", colors: ["#41484b", "#646d70", "#858c8c"], size: 15, alpha: 0.85 },
+    stone: { glyph: "▧", colors: ["#a0a49b", "#bcc2b6", "#d5d8c8"], size: 13, alpha: 0.92 },
     gravel: { glyph: "·", colors: ["#38342f", "#595042", "#776952"], size: 9, alpha: 0.68 },
     pebbles: { glyph: ":", colors: ["#64605a", "#8a8374", "#a49b88"], size: 10, alpha: 0.82 },
     scrub: { glyph: ",", colors: ["#39392b", "#595438", "#776c48"], size: 10, alpha: 0.74 },
@@ -134,7 +136,7 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
     marsh: { glyph: "≋", colors: ["#355644", "#52795d", "#789579"], size: 12, alpha: 0.88 },
     iron: { glyph: "%", colors: ["#873c25", "#d95d2b", "#f28b50"], size: 14, alpha: 0.96 },
     tar: { glyph: "o", colors: ["#351b43", "#6a2c91", "#ad68cf"], size: 13, alpha: 0.94 },
-    moat: { glyph: "~", colors: ["#006f91", "#0096c7", "#54c3de"], size: 13, alpha: 0.94 },
+    moat: { glyph: "~", colors: ["#27535c", "#3b7b80", "#65a5a2"], size: 11, alpha: 0.70 },
     "moat-plan": { glyph: ".", colors: ["#00404e", "#005f73", "#178ca0"], size: 13, alpha: 0.9 }
   };
   const brightnessLevels = [0.78, 1, 1.2] as const;
@@ -515,7 +517,8 @@ export function createWorld(root: Container): WorldState {
   };
   // Buildings and soldiers share one ordered scene layer. The aliases keep all
   // construction and unit-spawn code untouched while allowing visual interleaving.
-  root.addChild(layers.terrain, layers.details, entitiesLayer, layers.effects);
+  const surface=new TerrainSurface(grid);
+  root.addChild(surface.root, layers.terrain, surface.foundations, layers.details, entitiesLayer, layers.effects);
   const elevationContext = { grid, flattened: false };
   ENTITY_LAYER_ELEVATION_CONTEXTS.set(entitiesLayer, elevationContext);
 
@@ -627,7 +630,8 @@ export function createWorld(root: Container): WorldState {
     repairInvalidPosition(grid, target, spawnReservations);
     updateEntityVisualElevation(target);
   }
-  return { entities, layers, grid, setFlattened, updateEntityVisualElevation };
+  surface.refresh(entities);
+  return { entities, layers, grid, surface, setFlattened, updateEntityVisualElevation };
 }
 
 export function createWatchtower(

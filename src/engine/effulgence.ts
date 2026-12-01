@@ -6,6 +6,7 @@ export interface EffulgenceSettings {
   bloomIntensity: number;
   /** Multiplier applied only to terrain glyphs. */
   terrainAmbient: number;
+  terrainTexture: number;
   /** Animate glyphs explicitly marked as water, smoke or fire. */
   shimmerEnabled: boolean;
 }
@@ -14,6 +15,7 @@ export const DEFAULT_EFFULGENCE_SETTINGS: Readonly<EffulgenceSettings> = Object.
   density: "medium",
   bloomIntensity: 85,
   terrainAmbient: 100,
+  terrainTexture: 100,
   shimmerEnabled: true
 });
 
@@ -141,6 +143,7 @@ export function normalizeEffulgenceSettings(value: unknown): EffulgenceSettings 
     density,
     bloomIntensity,
     terrainAmbient,
+    terrainTexture: Number.isFinite(candidate.terrainTexture) ? Math.max(0,Math.min(100,Number(candidate.terrainTexture))) : DEFAULT_EFFULGENCE_SETTINGS.terrainTexture,
     shimmerEnabled: typeof candidate.shimmerEnabled === "boolean"
       ? candidate.shimmerEnabled
       : DEFAULT_EFFULGENCE_SETTINGS.shimmerEnabled

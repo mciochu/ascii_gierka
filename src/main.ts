@@ -1,7 +1,7 @@
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
 import {ReplicatedWorld} from "./multiplayer/replicated-world";
 import {supportedBuild,networkBuildingId,renderNetworkInspector} from "./multiplayer/network-inspector";
-import {MATCH_BUILDINGS,foodTotal,type MatchSnapshot,type MatchCommand} from "./multiplayer/rules";
+import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./multiplayer/rules";
 import { TOWN_BUILD_COSTS, WATCHTOWER_COST, calculateRepairCost } from "./engine/town-rules";
 import { PRODUCTION_VARIANTS } from "./engine/economy-rules";
 import { wholeStock, wholeNumber, signedWhole, healthPercent, wholeProgress, displaySaveDate } from "./ui/numbers";
@@ -4580,8 +4580,16 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
  if(changed)renderMinimap();
  const selection=allSelected();
- const key=JSON.stringify([selection.map(e=>{const r=replicatedWorld!.records.get(e.id);return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor(e.health)];}),paused,p.population-p.employed,Object.values(p.stock).map(Math.floor)]);
+ // Keep buttons stable while stock/health changes every server tick. Only rebuild on
+ // changes to actual available actions; update the health meter in-place.
+ const key=JSON.stringify([selection.map(e=>{
+   const r=replicatedWorld!.records.get(e.id),rule=r&&MATCH_BUILDINGS[r.type];
+   const available=rule?.source?Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).map(([id,u])=>p.population-p.employed>0&&p.stock.gold>=u.goldCost&&[...u.requirements,...(id==="knights"?["horse"]:[])].every(k=>p.stock[k as Resource]>=1)):null;
+   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,e.health<e.maxHealth,available];
+ }),paused]);
  if(selection.length&&key!==networkPanelKey){networkPanelKey=key;updateSelection();}
+ else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
+
  if(snapshot.paused)setStatus("Oczekiwanie na połączenie przeciwnika.");
  if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }

@@ -11,7 +11,7 @@ export function sessionReports(s:MatchSnapshot):string{
  html+="<h3>Produkcja</h3>"+(e?.worksites.map(w=>row(MATCH_BUILDINGS[s.entities.find(b=>b.id===w.id)?.type??""]?.name??w.id,w.workers+"/"+w.requiredWorkers+" · "+(!w.enabled?"Wstrzymano":w.waiting||"Aktywne"))).join("")??"");
  const units=new Map<string,number>();for(const u of s.entities)if(u.side===s.self&&u.kind==="unit")units.set(u.type,(units.get(u.type)??0)+1);
  html+="<h3>Armia</h3>"+[...units].map(([id,n])=>row(MATCH_UNITS[id]?.label??id,n)).join("");
- html+="<h3>Rozliczenia miesięczne</h3>"+(r?.monthlyHistory.map(m=>row("Miesiąc "+m.month,"Żywność "+wholeStock(m.foodConsumed)+" · podatki "+wholeStock(m.taxes)+" · popularność "+signedWhole(m.popularityChange))).join("")||"<p>Brak zakończonych miesięcy.</p>");return html;
+ html+="<h3>Rozliczenia miesięczne</h3>"+(r?.monthlyHistory.map(m=>row("Miesiąc "+m.month,"Żywność "+wholeStock(m.foodConsumed)+" · podatki "+signedWhole(m.taxes)+" · popularność "+signedWhole(m.popularityChange))).join("")||"<p>Brak zakończonych miesięcy.</p>");return html;
 }
 export function sessionRanking(s:MatchSnapshot):string{return s.players.map(p=>row(p.nick+(p.side===s.self?" (Ty)":p.controller==="ai"?" (AI)":""),"Armia "+s.entities.filter(e=>e.side===p.side&&e.kind==="unit").length+" · "+(p.eliminated?"Pokonany":"Aktywny"))).join("");}
 export function sessionDiplomacy(s:MatchSnapshot):string{return "<p>Każdy lord walczy samodzielnie. Sojusze nie są dostępne w tym scenariuszu.</p>"+s.players.filter(p=>p.side!==s.self).map(p=>row(p.nick,p.eliminated?"Pokonany":"Przeciwnik")).join("");}

@@ -3,8 +3,8 @@ import type { ResourceId } from "./logistics.ts";
 
 export type BarracksUnitClass = "archers" | "crossbowmen" | "spearmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
 export type MercenaryUnitClass = "arab-archers" | "slaves" | "assassins" | "horse-archers" | "slingers" | "arab-swordsmen" | "fire-throwers";
-export type RecruitableUnitClass = BarracksUnitClass | MercenaryUnitClass | "black-monks";
-export type RecruitSource = "barracks" | "mercenary" | "cathedral";
+export type RecruitableUnitClass = BarracksUnitClass | MercenaryUnitClass | "black-monks" | "engineers" | "laddermen" | "miners";
+export type RecruitSource = "barracks" | "mercenary" | "cathedral" | "engineer-guild" | "diggers-guild";
 export type GameOutcome = "playing" | "victory" | "defeat" | "draw";
 
 export interface RecruitmentRecipe {
@@ -35,7 +35,10 @@ export const RECRUITMENT_RECIPES: Record<RecruitableUnitClass, RecruitmentRecipe
   slingers: { label: "Procarz", source: "mercenary", goldCost: 12, health: 30, damage: 5, range: 225, speed: 96, variant: 1, requirements: [] },
   "arab-swordsmen": { label: "Arabski zbrojny", source: "mercenary", goldCost: 80, health: 145, damage: 27, range: 26, speed: 64, variant: 5, requirements: [] },
   "fire-throwers": { label: "Miotacz ognia", source: "mercenary", goldCost: 100, health: 45, damage: 12, range: 125, speed: 65, variant: 1, requirements: [] },
-  "black-monks": { label: "Czarny mnich", source: "cathedral", goldCost: 10, health: 65, damage: 17, range: 26, speed: 86, variant: 0, requirements: [] }
+  "black-monks": { label: "Czarny mnich", source: "cathedral", goldCost: 10, health: 65, damage: 17, range: 26, speed: 86, variant: 0, requirements: [] },
+  engineers: {label:"Inżynier",source:"engineer-guild",goldCost:30,health:45,damage:0,range:0,speed:82,variant:0,requirements:[]},
+  laddermen: {label:"Drabiniarz",source:"engineer-guild",goldCost:4,health:35,damage:0,range:0,speed:90,variant:0,requirements:[]},
+  miners: {label:"Kopacz",source:"diggers-guild",goldCost:30,health:60,damage:12,range:26,speed:76,variant:0,requirements:[]}
 };
 
 /** Single source of combat stats, used for both factions, all spawns and saves. */
@@ -74,7 +77,7 @@ export function canRecruitUnit(
   availableGold = Number.MAX_SAFE_INTEGER
 ): boolean {
   const recipe = RECRUITMENT_RECIPES[unitClass];
-  return outcome === "playing" && (recipe?.source === "barracks" || recipe?.source === "cathedral") &&
+  return outcome === "playing" && (recipe?.source === "barracks" || recipe?.source === "cathedral" || recipe?.source === "engineer-guild" || recipe?.source === "diggers-guild") &&
     Number.isFinite(unemployed) && unemployed >= 1 &&
     (!recipe.requirements.length || (Number.isFinite(weaponStock) && weaponStock >= 1)) &&
     Number.isFinite(availableGold) && availableGold >= recipe.goldCost;

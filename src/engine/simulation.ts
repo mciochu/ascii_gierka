@@ -1,3 +1,4 @@
+import { activeMap } from "../maps/active-map.ts";
 /** Deterministic economy, civilian population, religion and fear systems for DOMINIUM. */
 import {
   addStorage, canStoreResource, consumeFood, createInitialLogistics, depositResource,
@@ -150,7 +151,7 @@ export interface SimulationState {
 export const MONTH_LENGTH_SECONDS = 30;
 export const MIN_GAME_SPEED = 20;
 export const MAX_GAME_SPEED = 90;
-export const CAMPFIRE = { x: 1228, y: 1015 };
+export const CAMPFIRE: {readonly x:number;readonly y:number} = { get x(){return activeMap.start.campfire.x;}, get y(){return activeMap.start.campfire.y;} };
 export const CAMPFIRE_IDLE_LIMIT = 24;
 export const BLESSING_DURATION_SECONDS = 90;
 export const VILLAGER_MOVE_SPEED = 76;
@@ -170,7 +171,7 @@ export const TAX_RULES: Record<TaxLevel, { label: string; popularity: number; go
 
 export function campfireIdlePosition(index: number): { x: number; y: number } {
   const rustPosition = rustCall<{ x: number; y: number }>("campfire_idle_position", null, { index });
-  if (rustPosition) return rustPosition;
+  if (rustPosition) return {x:rustPosition.x+CAMPFIRE.x-1228,y:rustPosition.y+CAMPFIRE.y-1015};
   const safeIndex = Math.max(0, Math.trunc(index));
   const angle = safeIndex * 2.399963229728653;
   const radius = 24 + Math.sqrt(safeIndex) * 15;
@@ -275,7 +276,16 @@ export function removeWorksite(state: SimulationState, worksiteId: string): void
 
 export function createSimulation(): SimulationState {
   const rustState = rustCall<SimulationState>("create_simulation");
-  if (rustState) return rustState;
+  if (rustState) {
+    if(activeMap.id===1){
+      for(const v of rustState.villagers){v.x+=CAMPFIRE.x-1228;v.y+=CAMPFIRE.y-1015;}
+      for(const site of rustState.worksites)if(site.id==="mill"){site.x=activeMap.start.mill.x;site.y=activeMap.start.mill.y;}
+      rustState.logistics=createInitialLogistics();
+      for(const v of rustState.villagers){const site=rustState.worksites.find(s=>s.id===v.worksiteId);if(site){v.targetX=site.x;v.targetY=site.y;}}
+      assignAvailableWorkers(rustState);
+    }
+    return rustState;
+  }
   const state: SimulationState = {
     month: 1, speed: 40, monthProgress: 0, monthlyHistory: [],
     gold: 1240, food: 860, wood: 340, stone: 210,
@@ -283,7 +293,7 @@ export function createSimulation(): SimulationState {
     ration: 1, tax: "none", bribeCostPerVillager: null, foodTypes: 1, taverns: 0, beerBarrels: 0,
     churches: 0, cathedrals: 0, blessedShare: 0, fear: 0,
     villagers: Array.from({ length: 8 }, (_, index) => makeVillager("villager-" + (index + 1), index)),
-    worksites: [{ id: "mill", kind: "production", requiredWorkers: 3, workerIds: [], enabled: true, x: 1455, y: 1100 }],
+    worksites: [{ id: "mill", kind: "production", requiredWorkers: 3, workerIds: [], enabled: true, ...activeMap.start.mill }],
     fearObjects: [],
     spawnProgress: 0,
     elapsedSeconds: 0,
@@ -606,9 +616,21 @@ function createNewVillager(state: SimulationState): Villager {
 }
 
 /** Continuous campfire growth. Higher popularity fills the ring faster; 100 popularity means one new peasant per game month. */
+/** Rust's fixed legacy campfire is translated only for newly spawned villagers. */
+function relocateRustSpawns(state:SimulationState, previousNextId:number):void {
+  if(activeMap.id!==1)return;
+  for(const v of state.villagers)if(Number(v.id.replace("villager-",""))>=previousNextId){
+    v.x+=CAMPFIRE.x-1228;v.y+=CAMPFIRE.y-1015;
+  }
+}
+
 export function advancePopulation(state: SimulationState, scaledDeltaSeconds: number): number {
+  const previousNextId=state.nextVillagerId;
   const rustValue = updateFromRust<number>("advance_population", state, { deltaSeconds: scaledDeltaSeconds });
-  if (rustValue !== null) return rustValue;
+  if (rustValue !== null) {
+    if(rustValue>0)relocateRustSpawns(state,previousNextId);
+    return rustValue;
+  }
   const delta = Math.max(0, scaledDeltaSeconds);
   state.elapsedSeconds += delta;
   state.villagers = state.villagers.filter((villager) =>
@@ -761,8 +783,9 @@ export function settleMonth(state: SimulationState): MonthlyReport {
 }
 
 export function advanceSimulation(state: SimulationState, realDeltaSeconds: number): MonthlyReport[] {
+  const previousNextId=state.nextVillagerId;
   const rustValue = updateFromRust<MonthlyReport[]>("advance_simulation", state, { deltaSeconds: realDeltaSeconds });
-  if (rustValue !== null) return rustValue;
+  if (rustValue !== null) {relocateRustSpawns(state,previousNextId);return rustValue;}
   const scaledDelta = Math.max(0, realDeltaSeconds) * (state.speed / 40);
   advancePopulation(state, scaledDelta);
   state.monthProgress += scaledDelta;

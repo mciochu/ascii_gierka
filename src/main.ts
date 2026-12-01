@@ -1,4 +1,6 @@
 import { Application, Container, Graphics } from "pixi.js";
+import { activeMap, mapSaveKey } from "./maps/active-map";
+import { initializeMapOne } from "./maps/map-01";
 import { initRustEngine } from "./engine/rust-engine.ts";
 import "./style.css";
 import {
@@ -72,7 +74,7 @@ import {
   type FortificationKind
 } from "./engine/fortifications";
 import {
-  DEFAULT_STORAGE_CAPACITY, HUNTING_NODES, PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, STAGE4_BUILD_COSTS,
+  DEFAULT_STORAGE_CAPACITY, PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, STAGE4_BUILD_COSTS,
   STORAGE_MODULE_CAPACITY, STORAGE_MODULE_COST, canStoreResource, expandStorage,
   normalizeLogistics, removeStorage, storageFreeSlots, storageUsedSlots, tradeAtMarket,
   type ProductionType, type ResourceId, type StorageType
@@ -99,7 +101,7 @@ import {
   type FootprintPlacement
 } from "./engine/placement";
 
-await initRustEngine();
+await Promise.all([initRustEngine(),activeMap.id===1?initializeMapOne():Promise.resolve()]);
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
 const MIN_CAMERA_ZOOM = 0.15;
@@ -126,6 +128,7 @@ type PlacedStructureCost = {
 
 interface GameSave {
   version: 4;
+  mapId: 0 | 1;
   savedAt: string;
   simulation: ReturnType<typeof createSimulation>;
   entities: SavedEntity[];
@@ -966,7 +969,7 @@ function launchBotRaid(raid: BotLordAction): void {
 }
 
 function buildBotWatchtower(action: BotLordBuildAction): boolean {
-  const sites = [
+  const sites = activeMap.id===1? [[-90,-120],[80,-140],[-200,100],[20,170],[150,-100],[-230,-20]].map(([x,y])=>({x:activeMap.start.enemyKeep.x+x!,y:activeMap.start.enemyKeep.y+y!})): [
     { x: 2160, y: 400 }, { x: 2330, y: 380 },
     { x: 2050, y: 620 }, { x: 2270, y: 690 },
     { x: 2400, y: 420 }, { x: 2020, y: 500 }
@@ -1615,7 +1618,7 @@ function findProductionSource(type: ProductionType, point: { x: number; y: numbe
   const recipe = PRODUCTION_RECIPES[type];
   if (recipe.source === "none") return point;
   if (recipe.source === "deer") {
-    const nearest = [...HUNTING_NODES].sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+    const nearest = [...activeMap.hunting].sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
     return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
   }
   if (recipe.source === "forest") {
@@ -2284,7 +2287,7 @@ function centerCamera(): void {
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
     applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
-  worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
+  if(activeMap.id===1)centerCameraOnPoint(activeMap.start.keep);else worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
   minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
@@ -2560,7 +2563,7 @@ function openOptions(): void {
     '<div class="dialog-row"><span>H G M B N I S</span><b>Skok do kluczowych budynków</b></div>' +
     '<h3>Stan rozgrywki</h3><div class="dialog-actions">' +
     '<button type="button" data-dialog-action="save">ZAPISZ GRĘ</button>' +
-    '<button type="button" data-dialog-action="load">WCZYTAJ ZAPIS</button></div>' +
+    '<button type="button" data-dialog-action="load">WCZYTAJ ZAPIS</button><button type="button" data-dialog-action="menu">MENU GŁÓWNE</button></div>' +
     '<p class="dialog-note">Zapis jest przechowywany lokalnie w tej przeglądarce. Koszt łapówek nie jest określony — ich premia nie zostanie przyznana bez konfiguracji kosztu.</p>');
 }
 
@@ -2571,6 +2574,7 @@ function runDialogAction(action: string): void {
   else if (action === "hud") { closeDialog(); toggleHud(); return; }
   else if (action === "save") { saveGame(); return; }
   else if (action === "load") { loadGame(); return; }
+  else if(action==="menu"){if(window.confirm("Wrócić do menu? Niezapisane postępy zostaną utracone."))window.location.reload();return;}
   const speedLabel = document.querySelector<HTMLElement>("#option-speed");
   if (speedLabel) speedLabel.textContent = String(simulation.speed);
 }
@@ -2795,6 +2799,7 @@ function saveGame(): void {
     });
     const snapshot: GameSave = {
       version: 4,
+      mapId: activeMap.id,
       savedAt: new Date().toISOString(),
       simulation: { ...simulation },
       entities: savedEntities,
@@ -2817,7 +2822,7 @@ function saveGame(): void {
       flattenLatched,
       hudVisible
     };
-    localStorage.setItem("dominium.save.v1", JSON.stringify(snapshot));
+    localStorage.setItem(mapSaveKey(activeMap.id), JSON.stringify(snapshot));
     closeDialog();
     setStatus("Zapisano rozgrywkę lokalnie w tej przeglądarce.");
   } catch (error) {
@@ -2830,7 +2835,7 @@ function saveGame(): void {
 function loadGame(): void {
   let parsed: unknown;
   try {
-    const raw = localStorage.getItem("dominium.save.v1");
+    const raw = localStorage.getItem(mapSaveKey(activeMap.id));
     if (!raw) { closeDialog(); setStatus("Nie znaleziono zapisu tej rozgrywki w tej przeglądarce."); return; }
     parsed = JSON.parse(raw);
   } catch (error) {
@@ -2839,7 +2844,7 @@ function loadGame(): void {
     return;
   }
 
-  if (!isRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4) || !isRecord(parsed.simulation) ||
+  if (!isRecord(parsed) || (parsed.mapId ?? 0) !== activeMap.id || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4) || !isRecord(parsed.simulation) ||
       !Array.isArray(parsed.entities) || !isCameraState(parsed.camera) ||
       typeof parsed.flattenLatched !== "boolean" || typeof parsed.hudVisible !== "boolean") {
     closeDialog(); setStatus("Nieprawidłowy lub nieobsługiwany format zapisu.");
@@ -2925,12 +2930,12 @@ function loadGame(): void {
 
   savedRecords.splice(0, savedRecords.length, ...expandLegacyUnitRecords(savedRecords));
   if (!savedRecords.some((entry) => entry.id === "stockpile")) {
-    savedRecords.push({ id: "stockpile", x: 715, y: 1080, health: 100 });
+    savedRecords.push({ id: "stockpile", ...activeMap.start.stockpile, health: 100 });
   }
   // Version-1 saves from before the Lord system are upgraded in place.
   if (parsed.gameOutcome === undefined) {
-    if (!savedRecords.some((entry) => entry.id === "lord")) savedRecords.push({ id: "lord", x: 1240, y: 890, health: 100 });
-    if (!savedRecords.some((entry) => entry.id === "enemy-lord")) savedRecords.push({ id: "enemy-lord", x: 2310, y: 930, health: 100 });
+    if (!savedRecords.some((entry) => entry.id === "lord")) savedRecords.push({ id: "lord", ...activeMap.start.lord, health: 100 });
+    if (!savedRecords.some((entry) => entry.id === "enemy-lord")) savedRecords.push({ id: "enemy-lord", ...activeMap.start.enemyLord, health: 100 });
   }
   if (savedRecords.length === 0 || savedRecords.length > 1000) {
     closeDialog(); setStatus("Zapis nie zawiera prawidłowych obiektów rozgrywki.");

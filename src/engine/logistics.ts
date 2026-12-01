@@ -1,3 +1,4 @@
+import { activeMap } from "../maps/active-map.ts";
 /** Physical storage, resource accounting, recipes and manual market for DOMINIUM. */
 export type StorageType = "stockpile" | "granary" | "armory";
 export type ResourceId =
@@ -78,12 +79,12 @@ export function createInitialLogistics(): LogisticsState {
   return {
     storages: [
       {
-        id: "stockpile", type: "stockpile", x: 715, y: 1080,
+        id: "stockpile", type: "stockpile", x: activeMap.start.stockpile.x+(activeMap.id===1?12.5:0), y: activeMap.start.stockpile.y+(activeMap.id===1?12.5:0),
         capacitySlots: DEFAULT_STORAGE_CAPACITY, moduleCount: 0,
         inventory: { wood: 340, stone: 210 }
       },
       {
-        id: "storehouse", type: "granary", x: 875, y: 1100,
+        id: "storehouse", type: "granary", ...activeMap.start.storehouse,
         capacitySlots: DEFAULT_STORAGE_CAPACITY, moduleCount: 0,
         inventory: { apples: 860 }
       }

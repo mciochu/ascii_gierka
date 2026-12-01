@@ -8,7 +8,32 @@
     <title>DOMINIUM — Państwo Zakonne</title>
   </head>
   <body>
-    <div id="app">
+    <main id="start-menu" class="start-menu">
+      <section class="start-panel" aria-label="Menu główne">
+        <div class="start-emblem" aria-hidden="true">✠</div>
+        <p class="start-kicker">PAŃSTWO ZAKONNE</p>
+        <h1>DOMINIUM</h1>
+        <p class="start-subtitle">Strategia czasu rzeczywistego</p>
+        <div id="start-home" class="start-actions">
+          <button id="demo-maps-button" type="button">Mapy demonstracyjne</button>
+        </div>
+        <div id="start-maps" hidden>
+          <h2>Wybierz mapę</h2>
+          <button class="demo-map-card" type="button" data-demo-map="1">
+            <canvas id="demo-map-preview" width="160" height="80" aria-hidden="true"></canvas>
+            <span><small>MAPA 01 · IMPORT TESTOWY</small><strong>A piece of Heaven</strong><small>200 × 200 · 2 strony</small></span>
+          </button>
+          <button class="demo-map-card" type="button" data-demo-map="0">
+            <span class="demo-map-icon" aria-hidden="true">♜</span>
+            <span><small>MAPA 00 · KLASYCZNA</small><strong>Zamek graniczny</strong><small>200 × 200 · 2 strony</small></span>
+          </button>
+          <button id="start-back" class="start-back" type="button">Powrót</button>
+        </div>
+        <p id="start-status" role="status" aria-live="polite"></p>
+        <small class="start-footer">WERSJA DEMONSTRACYJNA</small>
+      </section>
+    </main>
+    <div id="app" hidden>
       <header class="topbar">
         <a class="brand" href="/dominium/" aria-label="DOMINIUM">
           <span class="brand-mark" aria-hidden="true">✠</span>
@@ -157,7 +182,7 @@
         </section>
       </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/menu.ts"></script>
     <link rel="stylesheet" href="/src/interface.css" />
   </body>
 </html>

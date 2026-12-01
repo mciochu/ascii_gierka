@@ -59,8 +59,8 @@ test("panel wojska wystawia wszystkie trzy postawy", () => {
 test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => {
   assert.match(main, /data-dialog-action="save"/);
   assert.match(main, /data-dialog-action="load"/);
-  assert.match(main, /localStorage\.setItem\("dominium\.save\.v1"/);
-  assert.match(main, /localStorage\.getItem\("dominium\.save\.v1"/);
+  assert.match(main, /localStorage\.setItem\(mapSaveKey\(activeMap.id\)/);
+  assert.match(main, /localStorage\.getItem\(mapSaveKey\(activeMap.id\)/);
   assert.match(main, /parsed\.version !== 1/);
   assert.match(main, /parsed\.version !== 3/);
   assert.match(main, /const legacyGrid = parsed\.version < 3/);

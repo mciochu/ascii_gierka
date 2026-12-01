@@ -1,0 +1,21 @@
+.start-menu{position:fixed;inset:0;z-index:100;display:grid;place-items:center;overflow:auto;padding:24px;background:radial-gradient(ellipse at 50% 30%,#27271b 0%,#11120d 38%,#050605 78%);}
+.start-panel{width:min(100%,440px);padding:30px 32px 22px;text-align:center;border:1px solid #665332;box-shadow:0 12px 60px #000b,inset 0 0 30px #0004;background:linear-gradient(160deg,#1b1b14,#0b0c09);border-radius:3px;}
+.start-emblem{font:48px Georgia,serif;color:#d4b16b;line-height:1;text-shadow:0 0 20px #a7854430}
+.start-kicker,.start-footer{letter-spacing:.22em;color:#a89c83;font-size:10px;}
+.start-kicker{margin:12px 0 2px}
+.start-panel h1{font-family:Georgia,serif;font-weight:500;letter-spacing:.13em;font-size:clamp(28px,7vw,46px);margin:8px 0;color:#e5cea0}
+.start-subtitle{font-size:13px;color:#aca28f;margin:6px 0 28px}
+.start-actions button,.start-back{display:block;width:100%;padding:13px 10px;background:#28271b;border:1px solid #8a7047;color:#e5d4b1;font-weight:600;letter-spacing:.02em;}
+.start-actions button:hover,.start-back:hover,.demo-map-card:hover{border-color:#e4c487;background:#343023}
+#start-maps h2{font-size:15px;letter-spacing:.07em;color:#d8c49b;margin:0 0 12px;font-weight:500}
+.demo-map-card{display:flex;align-items:center;gap:14px;width:100%;min-height:88px;margin:9px 0;padding:10px;text-align:left;background:#171912;border:1px solid #564c36;color:#e7d5af}
+.demo-map-card canvas,.demo-map-icon{flex:0 0 112px;width:112px;height:56px;background:#080b09;border:1px solid #484535;object-fit:contain}
+.demo-map-icon{display:grid;place-items:center;color:#b29c70;font-size:28px}
+.demo-map-card span:last-child{display:flex;flex-direction:column;gap:5px;min-width:0}
+.demo-map-card small{font-size:10px;color:#a59a80}
+.demo-map-card strong{font-size:14px;line-height:1.3}
+.start-back{margin-top:14px;font-size:13px;padding:10px}
+#start-status{color:#d2ba89;min-height:18px;font-size:12px;margin:14px 0 10px}
+.game-loading{visibility:hidden}
+@media(max-width:480px){.start-menu{padding:14px}.start-panel{padding:24px 16px 18px}.demo-map-card{gap:9px}.demo-map-card canvas,.demo-map-icon{flex-basis:88px;width:88px;height:44px}}
+@media(max-height:500px){.start-panel{padding:14px}.start-emblem{font-size:28px}.start-panel h1{font-size:28px}.start-subtitle{margin-bottom:14px}.start-menu{place-items:start center}}

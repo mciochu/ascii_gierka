@@ -1,13 +1,15 @@
 import { Container, Graphics } from "pixi.js";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
-import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
+import { type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
 import { createWorldGrid, DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
 import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint, type FootprintPlacement } from "./placement";
 import { unitSpawnPosition } from "./unit-spawn.ts";
 import { repairInvalidPosition } from "./movement.ts";
 import { unitCombatState } from "./warfare.ts";
+import { createMapOneGrid } from "../maps/map-01";
+import { activeMap } from "../maps/active-map";
 export { unitSpawnPosition } from "./unit-spawn.ts";
 
 export type EntityKind = "building" | "unit";
@@ -492,7 +494,7 @@ export function addRestoredBuildingFootprintOutline(target: GameEntity, grid: Wo
 }
 
 export function createWorld(root: Container): WorldState {
-  const grid = createWorldGrid();
+  const grid = activeMap.id===1?createMapOneGrid():createWorldGrid();
   const entitiesLayer = new Container();
   entitiesLayer.sortableChildren = true;
   const layers: WorldLayers = {
@@ -527,72 +529,72 @@ export function createWorld(root: Container): WorldState {
     for (const target of entities) updateEntityVisualElevation(target);
   };
 
-  const keepX = 1190;
-  const keepY = 915;
+  const keepX = activeMap.start.keep.x;
+  const keepY = activeMap.start.keep.y;
   const keep = makeKeep(layers.structures, keepX, keepY);
   entities.push(entity(keep, "keep", "Donżon Castellum", "building", "Główna siedziba władcy. Serce twierdzy i symbol władzy nad doliną.", "TWIERDZA · CENTRUM WŁADZY", keepX, keepY, 100));
 
-  const barracksX = 930;
-  const barracksY = 760;
+  const barracksX = activeMap.start.barracks.x;
+  const barracksY = activeMap.start.barracks.y;
   const barracks = makeBarracks(layers.structures, barracksX, barracksY);
   entities.push(entity(barracks, "barracks", "Koszary", "building", "Szkolą i kwaterują straż zamkową. Stąd rekrutuje się pojedynczych obrońców.", "WOJSKO · REKRUTACJA", barracksX, barracksY, 94));
 
-  const millX = 1455;
-  const millY = 1100;
+  const millX = activeMap.start.mill.x;
+  const millY = activeMap.start.mill.y;
   const mill = makeMill(layers.structures, millX, millY);
   entities.push(entity(mill, "mill", "Młyn nad traktem", "building", "Przetwarza zboże na mąkę i wspiera zaopatrzenie okolicznych osad.", "GOSPODARKA · ŻYWNOŚĆ", millX, millY, 86));
 
-  const storeX = 875;
-  const storeY = 1100;
+  const storeX = activeMap.start.storehouse.x;
+  const storeY = activeMap.start.storehouse.y;
   const store = makeStorehouse(layers.structures, storeX, storeY);
   entities.push(entity(store, "storehouse", "Spichlerz", "building", "Centralny magazyn żywności. Produkty trafiają tu pieszo z gospodarstw.", "GOSPODARKA · SPICHLERZ", storeX, storeY, 100));
-  const stockpile = createStorageBuilding(layers.structures, "stockpile", 0, 715, 1080);
+  const stockpile = createStorageBuilding(layers.structures, "stockpile", 0, activeMap.start.stockpile.x, activeMap.start.stockpile.y);
   entities.push(stockpile);
 
-  const enemyKeepX = 2250;
-  const enemyKeepY = 520;
+  const enemyKeepX = activeMap.start.enemyKeep.x;
+  const enemyKeepY = activeMap.start.enemyKeep.y;
   const enemyKeep = makeEnemyStructure(layers.structures, "keep", enemyKeepX, enemyKeepY, "WROGI DONŻON");
   entities.push(entity(enemyKeep, "enemy-keep", "Donżon przeciwnika", "building",
     "Główna siedziba wrogiego Lorda. Można ją zniszczyć, aby przełamać obronę.",
     "TWIERDZA · SIEDZIBA WROGA", enemyKeepX, enemyKeepY, 100, undefined, "enemy"));
-  const enemyStockpileX = 2400;
-  const enemyStockpileY = 650;
+  const enemyStockpileX = activeMap.start.enemyStockpile.x;
+  const enemyStockpileY = activeMap.start.enemyStockpile.y;
   const enemyStockpile = makeEnemyStructure(layers.structures, "stockpile", enemyStockpileX, enemyStockpileY, "SKŁAD WROGA");
   entities.push(entity(enemyStockpile, "enemy-stockpile", "Skład przeciwnika", "building",
     "Wrogie zaplecze zaopatrzenia. Drewniana zabudowa może zająć się ogniem.",
     "GOSPODARKA · WRÓG", enemyStockpileX, enemyStockpileY, 100, undefined, "enemy"));
-  const enemyBarracksX = 2135;
-  const enemyBarracksY = 700;
+  const enemyBarracksX = activeMap.start.enemyBarracks.x;
+  const enemyBarracksY = activeMap.start.enemyBarracks.y;
   const enemyBarracks = makeEnemyStructure(layers.structures, "barracks", enemyBarracksX, enemyBarracksY, "KOSZARY WROGA");
   entities.push(entity(enemyBarracks, "enemy-barracks", "Koszary przeciwnika", "building",
     "Wrogie koszary. Stanowią cel dla piechoty oraz źródło kolejnych fal.",
     "WOJSKO · WRÓG", enemyBarracksX, enemyBarracksY, 100, undefined, "enemy"));
 
-  for (const [index, node] of HUNTING_NODES.entries()) {
+  for (const [index, node] of activeMap.hunting.entries()) {
     addGlyph(layers.details, { char: "♞", x: node.x, y: node.y, size: 23, color: "#c2ad83", alpha: 0.88, stroke: "#10140f", strokeWidth: 1 });
     addWord(layers.details, "JELENIE " + (index + 1), node.x, node.y + 20, 7, "#c2ad83", 0.72);
   }
 
-  const guards = createCombatUnits(layers.actors, "guard", "pikemen", 12, 1090, 660, "player");
+  const guards = createCombatUnits(layers.actors, "guard", "pikemen", 12, activeMap.start.guard.x, activeMap.start.guard.y, "player");
   entities.push(...guards);
 
-  const archers = createCombatUnits(layers.actors, "archers", "archers", 8, 1515, 825, "player");
+  const archers = createCombatUnits(layers.actors, "archers", "archers", 8, activeMap.start.archers.x, activeMap.start.archers.y, "player");
   entities.push(...archers);
 
-  const riders = createCombatUnits(layers.actors, "riders", "scouts", 5, 775, 1300, "player");
+  const riders = createCombatUnits(layers.actors, "riders", "scouts", 5, activeMap.start.riders.x, activeMap.start.riders.y, "player");
   entities.push(...riders);
 
-  const raiders = createCombatUnits(layers.actors, "raiders", "raiders", 9, 2150, 1050, "enemy");
+  const raiders = createCombatUnits(layers.actors, "raiders", "raiders", 9, activeMap.start.raiders.x, activeMap.start.raiders.y, "enemy");
   for (const raider of raiders) raider.stance = "aggressive";
   entities.push(...raiders);
 
-  const playerLord = createCombatUnit(layers.actors, "lord", "lord", 1240, 890, "player");
+  const playerLord = createCombatUnit(layers.actors, "lord", "lord", activeMap.start.lord.x, activeMap.start.lord.y, "player");
   playerLord.lordSide = "player";
   playerLord.stance = "defensive";
   playerLord.stanceReturnTarget = { x: playerLord.x, y: playerLord.y };
   entities.push(playerLord);
 
-  const enemyLord = createCombatUnit(layers.actors, "enemy-lord", "lord", 2310, 930, "enemy");
+  const enemyLord = createCombatUnit(layers.actors, "enemy-lord", "lord", activeMap.start.enemyLord.x, activeMap.start.enemyLord.y, "enemy");
   enemyLord.lordSide = "enemy";
   enemyLord.stance = "stand-ground";
   enemyLord.holdPosition = true;
@@ -605,6 +607,8 @@ export function createWorld(root: Container): WorldState {
     if (!anchor) continue;
     const footprint = resolveFootprintPlacement(grid, anchor.col, anchor.row, buildingFootprintForId(structure.id));
     if (footprint && reserveBuildingFootprint(grid, structure, footprint)) {
+      if(activeMap.id===1){structure.x = footprint.center.x; structure.y = footprint.center.y;
+      updateEntityVisualElevation(structure);}
       addBuildingFootprintOutline(structure, grid, footprint);
     }
   }

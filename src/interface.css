@@ -274,3 +274,26 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 }
 #app.hud-hidden #hud-reveal:focus-visible{opacity:1;width:auto;padding:8px}
 @media(pointer:fine){#app.hud-hidden #hud-reveal:not([hidden]){pointer-events:none}}
+
+.market-thresholds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+.market-thresholds label {
+  display: grid;
+  gap: 3px;
+  font: 11px var(--ui);
+  color: #d5d6c6;
+}
+.market-thresholds input,
+[data-granary-ration] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px;
+  background: #171814;
+  color: #f1e7d0;
+  border: 1px solid #625841;
+}

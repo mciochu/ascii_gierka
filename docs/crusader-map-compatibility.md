@@ -17,9 +17,15 @@ SHA-256 0d44b9e75d4bda0435f98ea2e420d0ac1522290c9ad43d8fe16b7aba1bc5f4b6,
 1,286,901 input bytes, size field 400, 122 sections, 25,168,385 expanded bytes.
 All sections were readable; all compressed section CRCs matched.
 
-Next compatibility stages (not implemented by this reader):
-- Source coordinate topology and full-resolution terrain, movement masks,
-  height, resource and vegetation layers, without downsampling.
+Stage 2 foundation: `crusader-topology.mjs` preserves all 80,400 serialized
+source coordinates and exposes ten native layers without resampling. All
+804,000 individual layer values matched the uploaded original in a local test;
+the index/coordinate mapping round-tripped all 80,400 tiles. This does not
+establish full semantic interpretation or playable compatibility.
+
+Next compatibility stages (not implemented by these readers):
+- Connect native terrain, movement masks, height, resource and vegetation
+  layers to the actual DOMINIUM world, renderer and pathfinding without downsampling.
 - Stable source identifiers mapped to actual building/unit/player records.
 - Multiple factions and AI, per-player economy, spawn points, restrictions,
   starting goods and scenario conditions/events.

@@ -1,7 +1,9 @@
+import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle} from "../src/engine/economy-rules.ts";
+import {horseStockAfter} from "../src/engine/special-buildings.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "../src/engine/grid.ts";
-import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint} from "../src/engine/placement.ts";
+import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,buildingAllowedTerrainForId} from "../src/engine/placement.ts";
 import {unitCombatStats,armorDamageMultiplier,unitAttackInterval} from "../src/engine/warfare.ts";
-import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP} from "../src/multiplayer/rules.ts";
+import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,foodTotal} from "../src/multiplayer/rules.ts";
 
 const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=70, MAX_ORDERS=64;
 const WIDTH=MATCH_MAP.size*25;
@@ -16,30 +18,32 @@ function gridForMatch(){
  baseGrid??=createWorldGrid(MATCH_MAP.size);
  return {...baseGrid,tiles:baseGrid.tiles.map(t=>({...t}))};
 }
-function stock(){return {gold:600,wood:340,stone:210,food:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2};}
+
 function targetDistance(unit,target){
  if(target.kind==="unit")return distance(unit,target);
- const h=target.size*12.5;
- return Math.hypot(Math.max(0,Math.abs(unit.x-target.x)-h),Math.max(0,Math.abs(unit.y-target.y)-h));
+ return Math.hypot(Math.max(0,Math.abs(unit.x-target.x)-(target.width??target.size)*12.5),Math.max(0,Math.abs(unit.y-target.y)-(target.height??target.size)*12.5));
 }
 export function createMatch(players,now=Date.now()){
  const grid=gridForMatch(),entities=new Map();
- const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:stock(),population:12,housing:20,popProgress:0,connected:true}));
+ const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,popProgress:0,connected:true}));
  let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeBudget=0,routeCursor=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
  function buildingAt(type,side,x,y,initial=false){
   const r=MATCH_BUILDINGS[type],t=worldToCell(grid,{x,y});if(!t)return null;
-  let footprint=resolveFootprintPlacement(grid,t.col,t.row,{width:r.size,height:r.size});
+  const allowed=buildingAllowedTerrainForId(type)??(r.production&&PRODUCTION_RECIPES[r.production].source==="oasis"?"oasis":undefined);
+  if(!initial&&allowed&&t.terrain!==allowed)return null;
+  if(!initial&&type==="woodcutter"&&!grid.tiles.some(q=>q.terrain==="forest"&&Math.hypot((q.col+.5)*25-x,(q.row+.5)*25-y)<=PRODUCTION_RECIPES.woodcutter.sourceRange))return null;
+  let footprint=resolveFootprintPlacement(grid,t.col,t.row,r,allowed);
   if(initial&&!footprint){
    for(let radius=1;radius<=20&&!footprint;radius++)for(let dy=-radius;dy<=radius&&!footprint;dy++)for(let dx=-radius;dx<=radius&&!footprint;dx++){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
-    footprint=resolveFootprintPlacement(grid,t.col+dx,t.row+dy,{width:r.size,height:r.size});
+    footprint=resolveFootprintPlacement(grid,t.col+dx,t.row+dy,r,allowed);
    }
   }
   if(!footprint)return null;
   if(!initial&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&footprint.cells.some(c=>c.col===Math.floor(e.x/25)&&c.row===Math.floor(e.y/25))))return null;
-  const e={id:"e"+(++serial),side,kind:"building",type,x:footprint.center.x,y:footprint.center.y,hp:r.hp,maxHp:r.hp,size:r.size,output:r.output,cooldown:0};
+  const e={id:"e"+(++serial),side,kind:"building",type,x:footprint.center.x,y:footprint.center.y,hp:r.hp,maxHp:r.hp,size:r.size,width:r.width,height:r.height,passable:r.passable,output:r.production?PRODUCTION_RECIPES[r.production].output.resource:undefined,cooldown:0,progress:0,cycles:0,workers:0,gateOpen:false};
   if(!reserveBuildingFootprint(grid,e,footprint))return null;
   entities.set(e.id,e);return e;
  }
@@ -65,6 +69,9 @@ export function createMatch(players,now=Date.now()){
   buildingAt("hovel",side,x-dir*150,y+125,true);
   buildingAt("apple-orchard",side,x+dir*150,y+150,true);
   buildingAt("woodcutter",side,x-dir*240,y+200,true);
+  buildingAt("stockpile",side,x-dir*250,y-230,true);
+  buildingAt("granary",side,x+dir*230,y-230,true);
+  buildingAt("armory",side,x+dir*200,y+245,true);
   spawn("lord",side,keep);
   for(let i=0;i<5;i++)spawn("spearmen",side,barracks);
   for(let i=0;i<4;i++)spawn("archers",side,barracks);
@@ -94,13 +101,14 @@ export function createMatch(players,now=Date.now()){
  function hit(attacker,target,damage){
   const ranged=attacker.kind==="building"||unitCombatStats(attacker.type).range>80;
   const multiplier=target.kind==="unit"?armorDamageMultiplier(attacker.type,target.type,ranged):1;
-  target.hp=Math.max(0,target.hp-damage*multiplier);
+  target.hp=Math.max(0,target.hp-damage*multiplier*(attacker.type==="miners"&&target.kind==="building"&&/^(wall-|gate-|tower|watchtower)/.test(target.type)?8:1));
  }
  function tickOnce(){
   tick++;elapsed+=STEP;routeBudget=8;
   const live=[...entities.values()].filter(e=>e.hp>0);
   for(const s of sides){
-   if(s.stock.food>0){s.stock.gold=Math.min(99999,s.stock.gold+1.4*STEP);s.stock.food=Math.max(0,s.stock.food-s.population*0.018*STEP);s.popProgress+=STEP;}
+   if(foodTotal(s.stock)>0){s.stock.gold=Math.min(99999,s.stock.gold+1.4*STEP);let need=s.population*0.018*STEP;for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.food)continue;const n=Math.min(need,s.stock[id]);s.stock[id]-=n;need-=n;}s.popProgress+=STEP;}
+   s.employed=0;
    if(s.popProgress>=8&&s.population<s.housing){s.population++;s.popProgress=0;}
    if(s.population>=s.housing)s.popProgress=0;
   }
@@ -110,18 +118,36 @@ export function createMatch(players,now=Date.now()){
   for(const e of live.filter(e=>e.kind==="building")){
    if(e.hp<=0)continue;
    const rule=MATCH_BUILDINGS[e.type],s=sides[e.side];
-   if(e.output&&rule.rate){
-    // Simplified direct production; weapons consume wood, horses consume food.
-    const cap=e.output==="horse"?4*owned(e.side,"building").filter(b=>b.type==="stables").length:99999;
-    const n=Math.min(rule.rate*STEP,Math.max(0,cap-s.stock[e.output]));
-    const cost=e.output==="horse"?"food":!["gold","food","wood","stone"].includes(e.output)?"wood":null;
-    if(!cost||s.stock[cost]>=n){s.stock[e.output]+=n;if(cost)s.stock[cost]-=n;}
+   if(rule.production){
+    const recipe=productionCycle(rule.production,e.output);
+    e.workers=Math.min(recipe.workers,Math.max(0,s.population-s.employed));s.employed+=e.workers;
+    const ox=recipe.requiresOx&&!live.some(o=>o.side===e.side&&o.hp>0&&o.type==="ox-tether"&&distance(o,e)<300);
+    const input=recipe.input;
+    e.waiting=e.workers<recipe.workers?"Brak pracowników":ox?"Brak wołu":input&&s.stock[input.resource]<input.amount?"Brak surowca":!live.some(o=>o.side===e.side&&o.hp>0&&MATCH_BUILDINGS[o.type]?.storage===recipe.output.storage)?"Brak magazynu":"";
+    if(!e.waiting){
+     e.progress+=STEP;
+     if(e.progress+1e-8>=recipe.cycleSeconds){e.progress=0;e.cycles++;
+      if(input)s.stock[input.resource]-=input.amount;
+      s.stock[recipe.output.resource]=Math.min(99999,s.stock[recipe.output.resource]+recipe.output.amount);
+      if(recipe.byproduct&&e.cycles%recipe.byproduct.everyCycles===0)s.stock[recipe.byproduct.resource]+=recipe.byproduct.amount;
+     }
+    }
+   }
+   if(e.type==="stables"){
+    const cap=4*live.filter(o=>o.side===e.side&&o.type==="stables"&&o.hp>0).length;
+    const next=horseStockAfter(s.stock.horse,e.progress,STEP,cap);
+    s.stock.horse=next.stock;e.progress=next.progress;
+   }
+   if(e.type==="wolf-pit"){
+    const enemy=units.find(u=>u.side!==e.side&&u.hp>0&&Math.floor(u.x/25)===Math.floor(e.x/25)&&Math.floor(u.y/25)===Math.floor(e.y/25));
+    if(enemy){enemy.hp=Math.max(0,enemy.hp-90);e.hp=0;continue;}
    }
    e.cooldown=Math.max(0,e.cooldown-STEP);
+   if(e.type==="apothecary"&&e.cooldown===0){const patient=units.find(u=>u.side===e.side&&u.hp>0&&u.hp<u.maxHp&&distance(u,e)<(rule.range??150));if(patient){patient.hp=Math.min(patient.maxHp,patient.hp+8);e.cooldown=rule.interval??2;}}
    if(rule.damage&&e.cooldown===0){
     let target,range=rule.range;
     for(const enemy of units)if(enemy.side!==e.side&&enemy.hp>0&&distance(e,enemy)<=range){target=enemy;range=distance(e,enemy);}
-    if(target){hit(e,target,rule.damage);e.cooldown=1.2;}
+    if(target){hit(e,target,rule.damage);e.cooldown=rule.interval??1.2;}
    }
   }
   for(const u of ordered){
@@ -206,7 +232,7 @@ export function createMatch(players,now=Date.now()){
    if(!b||b.side!==side||b.kind!=="building"||b.hp<=0||MATCH_BUILDINGS[b.type]?.source!==recipe.source)fail("Wymagany własny budynek rekrutacji.",403);
    if(owned(side,"unit").length>=MAX_UNITS)fail("Limit jednostek.");
    const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
-   if(s.population<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
+   if(s.population-s.employed<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
    if(!spawn(c.unit,side,b))fail("Brak miejsca przy budynku.");
    s.population--;s.stock.gold-=recipe.goldCost;for(const r of req)s.stock[r]--;return;
   }
@@ -215,6 +241,28 @@ export function createMatch(players,now=Date.now()){
    if(!b||b.side!==side||!OUTPUT_VARIANTS[b.type]?.includes(c.resource))fail("Nieprawidłowy warsztat lub produkt.",403);
    b.output=c.resource;return;
   }
+  if(c.type==="gate"){
+   const b=find(c.building);if(!b||b.side!==side||!b.type.startsWith("gate-"))fail("Wymagana własna brama.",403);
+   const tile=worldToCell(grid,b);
+   if(b.gateOpen&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&worldToCell(grid,e)===tile))fail("Brama jest zajęta.");
+   b.gateOpen=!b.gateOpen;tile.walkable=b.gateOpen;return;
+  }
+  if(c.type==="trade"){
+   const b=find(c.building),r=RESOURCE_DEFINITIONS[c.resource];
+   if(!b||b.side!==side||b.type!=="market"||!has(RESOURCE_DEFINITIONS,c.resource)||!r||!["buy","sell"].includes(c.direction)||![1,5].includes(c.quantity)||!r.buyPrice||!r.sellPrice)fail("Nieprawidłowa transakcja.");
+   const n=c.quantity,price=n*(c.direction==="buy"?r.buyPrice:r.sellPrice);
+   if(c.direction==="buy"){
+    if(s.stock.gold<price||!owned(side,"building").some(o=>MATCH_BUILDINGS[o.type].storage===r.storage))fail("Brak złota lub magazynu.");
+    s.stock.gold-=price;s.stock[c.resource]+=n;
+   }else{if(s.stock[c.resource]<n)fail("Brak towaru.");s.stock.gold+=price;s.stock[c.resource]-=n;}return;
+  }
+  if(c.type==="repair"){
+   const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.hp>=b.maxHp)fail("Nieprawidłowa naprawa.");
+   const rule=MATCH_BUILDINGS[b.type],fraction=(b.maxHp-b.hp)/b.maxHp;
+   const wood=Math.ceil(rule.wood*fraction),stone=Math.ceil(rule.stone*fraction),gold=Math.max(1,Math.ceil(rule.gold*fraction));
+   if(s.stock.wood<wood||s.stock.stone<stone||s.stock.gold<gold)fail("Brak surowców na naprawę.");
+   s.stock.wood-=wood;s.stock.stone-=stone;s.stock.gold-=gold;b.hp=b.maxHp;return;
+  }
   if(c.type==="demolish"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
    b.hp=0;releaseBuildingFootprint(grid,b);entities.delete(b.id);s.housing=Math.max(8,s.housing-(MATCH_BUILDINGS[b.type].housing??0));return;
@@ -222,8 +270,8 @@ export function createMatch(players,now=Date.now()){
   fail("Nieznany rozkaz.");
  }
  function snapshot(side){
-  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,connected})=>({side,nick,stock:{...stock},population,housing,connected})),
-   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,output,target})=>({id,side,kind,type,x,y,hp,maxHp,size,output,target}))};
+  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected})=>({side,nick,stock:{...stock},population,housing,employed,connected})),
+   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target,gateOpen,progress,workers,waiting})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target,gateOpen,progress,workers,waiting}))};
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
 }

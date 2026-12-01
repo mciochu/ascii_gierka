@@ -28,7 +28,8 @@ test("all fractional resource display paths use the shared integer formatter wit
  const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
  assert.doesNotMatch(main,/\.toFixed\(|maximumFractionDigits:\s*[1-9]/);
  for(const value of ["gold","food","wood","stone","amount","owned","simulation.gold"])assert.ok(main.includes("wholeStock("+value+")"),value);
- assert.match(main,/signedWhole\(latest.taxes\)/);
+ const reports=readFileSync(new URL("../src/ui/session-reports.ts",import.meta.url),"utf8");
+ assert.match(reports,/signedWhole\(m\.taxes\)/);
  assert.match(main,/wholeNumber\(report.foodConsumed\)/);
  assert.match(main,/wholeStock\(stocks\[index\] \?\? 0\)/);
  assert.match(main,/entity.health\/Math.max\(1,entity.maxHealth\)\*100/);

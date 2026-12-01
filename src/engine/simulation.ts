@@ -1,3 +1,4 @@
+import { productionOutput } from "./economy-rules.ts";
 import { activeMap } from "../maps/active-map.ts";
 /** Deterministic economy, civilian population, religion and fear systems for DOMINIUM. */
 import {
@@ -480,7 +481,7 @@ export function advanceProduction(state: SimulationState, deltaSeconds: number):
       site.productionProgress = 0;
       site.productionCycles = (site.productionCycles ?? 0) + 1;
       const outputs: { resource: ResourceId; amount: number }[] = [{
-        resource: site.outputVariant && site.outputVariant in RESOURCE_DEFINITIONS ? site.outputVariant : recipe.output.resource,
+        resource: productionOutput(site.productionType, site.outputVariant),
         amount: recipe.output.amount
       }];
       if (recipe.byproduct && site.productionCycles % recipe.byproduct.everyCycles === 0) {

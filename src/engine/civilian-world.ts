@@ -44,7 +44,7 @@ function advanceVillagerRoute(grid:WorldGrid,villager: Villager, gameDelta: numb
 }
 
 export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,gameDelta:number):void{
-  if(gameDelta>0)advanceProduction(simulation,gameDelta);
+  if (gameDelta > 0) advanceProduction(simulation, gameDelta);
   const getWorksite = (villager: Villager) =>
     simulation.worksites.find((site) => site.id === (villager.returnWorksiteId ?? villager.worksiteId));
   const getStorage = (storageId: string | undefined) =>

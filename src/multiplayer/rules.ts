@@ -1,7 +1,7 @@
 import { RECRUITMENT_RECIPES } from "../engine/warfare.ts";
 import { SPECIAL_BUILDINGS,type SpecialBuildingSpec } from "../engine/special-buildings.ts";
 import { RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,STAGE4_BUILD_COSTS,PRODUCTION_VARIANTS,type ResourceId,type ProductionType,type StorageType } from "../engine/economy-rules.ts";
-import {TOWN_BUILD_COSTS} from "../engine/town-rules.ts";
+import {TOWN_BUILD_COSTS,WATCHTOWER_COST,WATCHTOWER_HEALTH} from "../engine/town-rules.ts";
 import {FORTIFICATION_COSTS} from "../engine/fortifications.ts";
 import {buildingFootprintForId} from "../engine/placement.ts";
 import {BUILD_CATEGORIES} from "../ui/catalog.ts";
@@ -31,7 +31,7 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  "wall-low":build("wall-low",FORTIFICATION_COSTS["wall-low"],240,{width:1,height:1,size:1}),
  "gate-small":build("gate-small",FORTIFICATION_COSTS["gate-small"],320,{width:1,height:1,size:1}),
  "gate-large":build("gate-large",FORTIFICATION_COSTS["gate-large"],420,{width:1,height:1,size:1}),
- watchtower:build("watchtower",{wood:70,stone:30,gold:0},320,{damage:12,range:280,interval:1.2}),
+ watchtower:build("watchtower",WATCHTOWER_COST,WATCHTOWER_HEALTH,{damage:12,range:280,interval:1.2}),
  ...Object.fromEntries(Object.entries(PRODUCTION_RECIPES).map(([id])=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{production:id as ProductionType})])),
  ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{storage:id})])),
  market:build("market",STAGE4_BUILD_COSTS.market!,100),

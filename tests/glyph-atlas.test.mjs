@@ -63,9 +63,13 @@ test("direct glyph shader writes the original atlas mask and authored tint to on
 test("render graph attaches each world layer directly and has no flattened ASCII postprocess", async () => {
   const graph = await readSource("../src/engine/render-graph.ts");
   assert.match(graph, /createGlyphBatchRenderer\(\[/);
-  for (const layer of ["terrain", "details", "structures", "actors", "effects"]) {
+  for (const layer of ["terrain", "details", "structures", "effects"]) {
     assert.ok(graph.includes("layers." + layer), "missing direct layer " + layer);
   }
+  const world = await readSource("../src/engine/world.ts");
+  assert.match(world, /structures: entitiesLayer,[\s\S]*actors: entitiesLayer/);
+  assert.match(world, /entitiesLayer\.sortableChildren = true/);
+  assert.doesNotMatch(graph, /root: layers\.actors/);
   assert.match(graph, /glyphBatches\.setRoots\(roots\)/);
   assert.match(graph, /glyphBatches\.update\(\)/);
   assert.match(graph, /output: worldRoot/);
@@ -78,13 +82,17 @@ test("zoom changes only world geometry; glyph identity and local dimensions are 
   const main = await readSource("../src/main.ts");
   assert.match(batch, /const character = record\.character/);
   assert.match(batch, /clipGlyphRecord\(record\)/);
-  assert.match(batch, /const width = \(clipped\.right - clipped\.left\) \* Math\.abs\(transform\.scaleX\)/);
-  assert.match(batch, /const height = \(clipped\.bottom - clipped\.top\) \* Math\.abs\(transform\.scaleY\)/);
+  assert.match(batch, /const glyphScaleX = transform\.scaleX/);
+  assert.match(batch, /const glyphScaleY = transform\.scaleY \* 2/);
+  assert.match(batch, /const width = \(clipped\.right - clipped\.left\) \* Math\.abs\(glyphScaleX\)/);
+  assert.match(batch, /const height = \(clipped\.bottom - clipped\.top\) \* Math\.abs\(glyphScaleY\)/);
   assert.match(glyph, /record\.size \* 0\.4/);
   assert.match(glyph, /record\.size \* 0\.575/);
   assert.doesNotMatch(batch, /record\.lod|strategicGlyph|minScreenCells|screenSpaceGlyphMinimum|profile\.unitScale|lodTier/);
   assert.doesNotMatch(glyph, /GlyphLod|strategicGlyph|minScreenCells|setLod/);
-  assert.match(main, /worldRoot\.scale\.set\(zoom\)/);
+  assert.match(main, /worldRoot\.scale\.set\(zoom \* ISO_PROJECTION\.baseScale\)/);
+  assert.match(main, /worldRoot\.rotation = ISO_PROJECTION\.rotation/);
+  assert.match(main, /applyIsometricCameraTransform\(\)/);
   assert.match(main, /worldRoot\.position\.set\(px - offset\.x, py - offset\.y\)/);
   assert.doesNotMatch(main, /if \(zoom <= 0\.68\)/);
 });

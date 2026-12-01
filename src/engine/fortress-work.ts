@@ -122,7 +122,7 @@ export function advanceMoatWork(grid:WorldGrid,entities:GameEntity[],deltaSecond
   }
 
   for (const { target, diggers, fillers } of working.values()) {
-    const amount = (diggers - fillers) * 22 * deltaSeconds;
+    const amount = (diggers + fillers) * 22 * deltaSeconds;
     target.workProgress = Math.max(0, Math.min(100, (target.workProgress ?? 0) + amount));
     if (target.fortificationKind === "moat-plan" && target.workProgress >= 100) {
       if (complete(target)) {

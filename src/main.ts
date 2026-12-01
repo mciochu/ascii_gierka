@@ -1,4 +1,3 @@
-import {advanceWorldFrame} from "./engine/game-core";
 import {activateSpecial} from "./engine/special-actions";
 import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,assignMoatWorkCore,finishMoatWorkCore} from "./engine/fortress-work";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
@@ -29,7 +28,6 @@ import {
 } from "./engine/effulgence";
 import { addGlyph, setGlyphTreeTerrainLift, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
-import { createBotLordState, type BotLordState } from "./engine/bot-lord";
 import {
   createBotLordEconomyState, restoreBotLordEconomyState, type BotLordEconomyState
 } from "./engine/bot-economy";
@@ -45,11 +43,10 @@ import { MinimapRenderer } from "./ui/minimap";
 import { installRoute, formationDestinations, repairInvalidPosition } from "./engine/movement";
 import { distance } from "./engine/unit-ai";
 import {
-  createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
+  createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createFortification, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
 } from "./engine/world";
 import {
-  advanceSimulation,
   assignAvailableWorkers,
   calculateFearFactor,
   CAMPFIRE,
@@ -72,7 +69,7 @@ import {
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
 import { specialBuildingType, specialSpec, type SpecialBuildingType } from "./engine/special-buildings";
 import {
-  canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
+  canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, unitCombatState,
   type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
 } from "./engine/warfare";
 import {
@@ -301,7 +298,6 @@ interface CombatProjectile {
 }
 const combatProjectiles: CombatProjectile[] = [];
 const simulation = createSimulation();
-let botLordState: BotLordState = createBotLordState(simulation.elapsedSeconds);
 let botEconomy: BotLordEconomyState = createBotLordEconomyState(simulation.elapsedSeconds);
 let fireSystem: FireSystemState = createFireSystemState();
 const fireVisuals = new Map<string, GlyphDisplay>();
@@ -2951,7 +2947,6 @@ function loadGame(): void {
   specialBuildingCounter=0;
   recruitedUnitCounter = 0;
   botRaidCounter = 0;
-  botLordState = createBotLordState(0);
   botEconomy = restoreBotLordEconomyState(parsed.botEconomy, Number(savedSimulation.elapsedSeconds) || 0);
   fortificationCounter = 0;
 
@@ -3122,7 +3117,6 @@ function loadGame(): void {
 
   Object.assign(simulation, savedSimulation);
   marketThresholds = normalizeMarketThresholds(parsed.marketThresholds);
-  botLordState = createBotLordState(simulation.elapsedSeconds);
   simulation.logistics = restoredLogistics;
   if (legacyCivilianSave) {
     const defaults = createSimulation();
@@ -3360,7 +3354,6 @@ canvas.addEventListener("wheel", (event) => {
   zoomAt(zoom * (event.deltaY < 0 ? 1.1 : 0.91), event.clientX, event.clientY);
 }, { passive: false });
 
-let movementRoundRobin = 0;
 
 function assignMoatWork(unit:GameEntity,target:GameEntity,mode:"dig"|"fill"):boolean{return assignMoatWorkCore(world.grid,entities,unit,target,mode);}
 function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
@@ -3384,17 +3377,6 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
 }
 
 function finishMoatWork(targetId:string):void{finishMoatWorkCore(entities,targetId);}
-function removeFilledMoat(target:GameEntity):void{
- const index=entities.indexOf(target);if(index>=0)entities.splice(index,1);
- selectedIds.delete(target.id);target.group.destroy({children:true});placedStructures.delete(target.id);
- const i=undoStack.lastIndexOf(target.id);if(i>=0)undoStack.splice(i,1);
- setStatus("Zasypano fosę. Przejście przez teren jest ponownie otwarte.");updateSelection();renderMinimap(true);
-}
-function clearCombatProjectiles(): void {
-  for (const projectile of combatProjectiles) projectile.glyph.destroy({ children: true });
-  combatProjectiles.length = 0;
-}
-
 function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: number): void {
   const projectile=createBattleProjectile(unit,target,damage,entities);
   const crossbow=unit.unitClass==="crossbowmen",sling=unit.unitClass==="slingers",incendiary=projectile.incendiary;
@@ -3475,65 +3457,6 @@ function specialAction(entity:GameEntity):void{
   spawnDog:(building)=>{const spawn=recruitmentSpawnPoint(building.id);if(!spawn)return;const dog=createCombatUnit(world.layers.actors,"recruit-dogs-"+(++recruitedUnitCounter),"dogs",spawn.x,spawn.y,building.team);entities.push(dog);return dog;}
  }));setResources();renderSelectionPanel();
 }
-function updateCombat(deltaSeconds:number):void{
- movementRoundRobin=advanceWorldFrame({grid:world.grid,entities,fireSystem,projectiles:combatProjectiles,hooks:{
-  launch:launchRangedProjectile,
-  projectileMoved:(projectile,point,target)=>{const glyph=(projectile as CombatProjectile).glyph;glyph.position.set(point.x,point.y);glyph.rotation=Math.atan2(target.y-point.y,target.x-point.x);},
-  projectileRemoved:projectile=>(projectile as CombatProjectile).glyph.destroy({children:true}),
-  visibility:(entity,index)=>{if(entity.team!=="enemy")return;const visible=index.visibleTo(world.grid,entity,"player");entity.group.visible=visible;if(!visible&&selectedIds.delete(entity.id))updateSelection();},
-  gatesChanged:()=>{renderMinimap();if([...selectedIds].some(id=>entities.find(e=>e.id===id)?.fortificationKind?.includes("gate")))updateSelection();},
-  fireChanged:syncFireVisuals,
-  fillMoat:(unit,moat)=>{assignMoatWork(unit,moat,"fill");},
-  fearMultiplier:unit=>unit.team==="player"?getFearDamageMultiplier(simulation.fear):1,
-  isBot:unit=>unit.team==="enemy"
- }},deltaSeconds,movementRoundRobin,{
- removeDefeated:removeDefeatedUnits,
- moved:(unit,before)=>{unit.group.rotation=Math.atan2(unit.y-before.y,unit.x-before.x)*0.08;world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;},
- garrisonMoved:refreshGarrisonVisual,
- completeMoat:target=>completeMoatPlan(world.grid,target),fillMoat:removeFilledMoat,
- dugMoat:()=>{setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");updateSelection();renderMinimap(true);}
- });
-}
-function removeDefeatedUnits(defeated:GameEntity[]):void{
-
-  for (const entity of new Set(defeated)) {
-    releaseGarrisonOf(entity);
-    if (entity.fortificationKind) {
-      removeFortificationFromTile(world.grid, entity);
-      if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") invalidateTerrainVisuals();
-    } else releaseBuildingFootprint(world.grid, entity);
-    const index = entities.findIndex((candidate) => candidate.id === entity.id);
-    if (index >= 0) entities.splice(index, 1);
-    selectedIds.delete(entity.id);
-    entity.group.destroy({ children: true });
-    setStatus(entity.name + " został zniszczony.");
-  }
-  if (defeated.length > 0) updateSelection();
-
-  const nextOutcome = resolveLordOutcome(
-    entities.some((candidate) => candidate.lordSide === "player" && candidate.health > 0),
-    entities.some((candidate) => candidate.lordSide === "enemy" && candidate.health > 0)
-  );
-  if (gameOutcome === "playing" && nextOutcome !== "playing") {
-    gameOutcome = nextOutcome;
-    paused = true;
-    const pauseButton = document.querySelector<HTMLButtonElement>("#pause-button");
-    if (pauseButton) {
-      pauseButton.innerHTML = "<span>Ⅱ</span><small>KONIEC</small>";
-      pauseButton.classList.add("paused");
-    }
-    const headings: Record<Exclude<GameOutcome, "playing">, { title: string; kicker: string; message: string }> = {
-      victory: { title: "ZWYCIĘSTWO", kicker: "LORD PRZECIWNIKA POKONANY", message: "Twierdza przeciwnika upadła. Lord Castellum żyje, a dolina pozostaje pod Twoją kontrolą." },
-      defeat: { title: "PORAŻKA", kicker: "LORD CASTELLUM POLEGŁ", message: "Władca nie żyje. Rozgrywka została zakończona." },
-      draw: { title: "REMIS", kicker: "OBAJ LORDOWIE POLEGLI", message: "Obaj władcy zginęli w tym samym starciu. Rozgrywka została zakończona." }
-    };
-    const result = headings[gameOutcome];
-    openDialog(result.title, result.kicker, '<p>' + result.message + '</p><p class="dialog-note">Zapisz stan końcowy przez menu opcji. Wczytanie starszego zapisu przywraca jego stan rozgrywki.</p>');
-    setStatus(result.title + ". Symulacja została zatrzymana.");
-    updateSelection();
-  }
-}
-
 function panCamera(deltaSeconds: number): void {
   const speed = 520 * deltaSeconds;
   let dx = 0;

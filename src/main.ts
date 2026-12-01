@@ -78,7 +78,8 @@ import {
   DEFAULT_STORAGE_CAPACITY, PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, STAGE4_BUILD_COSTS,
   STORAGE_MODULE_CAPACITY, STORAGE_MODULE_COST, canStoreResource, expandStorage,
   normalizeLogistics, removeStorage, storageFreeSlots, storageUsedSlots, tradeAtMarket,
-  type ProductionType, type ResourceId, type StorageType
+  MARKET_TARGET_MAX, normalizeMarketThresholds, runMarketOrders,
+  type MarketThresholds, type ProductionType, type ResourceId, type StorageType
 } from "./engine/logistics";
 import {
   findGridPath,
@@ -106,6 +107,10 @@ import {
 await Promise.all([initRustEngine(),activeMap.id===1?initializeMapOne():Promise.resolve()]);
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
+const RATION_OPTIONS: [number, string][] = [
+  [0, "Brak racji · −8"], [0.5, "Połowa · −4"], [1, "Normalne · 0"],
+  [1.5, "Dodatkowe · +4"], [2, "Podwójne · +8"]
+];
 const MIN_CAMERA_ZOOM = 0.15;
 const MAX_CAMERA_ZOOM = 2.0;
 type CameraState = { x: number; y: number; zoom: number; rotation: number; center?:{x:number;y:number} };
@@ -135,6 +140,7 @@ interface GameSave {
   simulation: ReturnType<typeof createSimulation>;
   entities: SavedEntity[];
   fires?: FireCellSave[];
+  marketThresholds?: MarketThresholds;
   botBaseInitialized?: boolean;
   botEconomy?: BotLordEconomyState;
   selectedIds: string[];
@@ -307,6 +313,8 @@ let minimapPointerId: number | null = null;
 let lastSelectedGroupKey: { number: number; at: number } | null = null;
 let lastCameraBeforeJump: CameraState | null = null;
 const cameraBookmarks = new Map<number, CameraState>();
+let marketThresholds: MarketThresholds = {};
+let nextMarketTrade = 5;
 const placedStructures = new Map<string, PlacedStructureCost>();
 const undoStack: string[] = [];
 let townBuildingCounter = 0;
@@ -1031,6 +1039,44 @@ function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): 
   setStatus("Wynajęto " + recipe.label + " za " + recipe.goldCost + " złota. Najemnik nie zużywa chłopa ani wyposażenia.");
 }
 
+function buildingRepairCost(entity: GameEntity): Pick<PlacedStructureCost, "wood" | "stone" | "gold"> | undefined {
+  if (entity.kind !== "building" || entity.team !== "player" || entity.health <= 0 ||
+      entity.health >= entity.maxHealth || entity.fortificationKind === "moat-plan" ||
+      entity.fortificationKind === "moat") return;
+  const construction = placedStructures.get(entity.id) ?? { wood: 0, stone: 30, gold: 0 };
+  const damage = 1 - entity.health / entity.maxHealth;
+  const cost = {
+    wood: Math.ceil(construction.wood * damage / 2),
+    stone: Math.ceil(construction.stone * damage / 2),
+    gold: Math.ceil(construction.gold * damage / 2)
+  };
+  if (!cost.wood && !cost.stone && !cost.gold) cost.stone = 1;
+  return cost;
+}
+
+function repairBuilding(entity: GameEntity): void {
+  const cost = buildingRepairCost(entity);
+  if (!cost || paused || gameOutcome !== "playing") return;
+  if (entities.some((other) => other.team === "enemy" && other.kind === "unit" && other.health > 0 &&
+      Math.hypot(other.x - entity.x, other.y - entity.y) < 150)) {
+    setStatus("Odpędź wrogie jednostki, aby naprawić budowlę.");
+    return;
+  }
+  if (totalResource(simulation, "wood") < cost.wood || totalResource(simulation, "stone") < cost.stone ||
+      simulation.gold < cost.gold) {
+    setStatus("Brakuje surowców do naprawy.");
+    renderSelectionPanel();
+    return;
+  }
+  if (cost.wood) spendStoredResource(simulation, "wood", cost.wood);
+  if (cost.stone) spendStoredResource(simulation, "stone", cost.stone);
+  simulation.gold -= cost.gold;
+  entity.health = entity.maxHealth;
+  setResources();
+  renderSelectionPanel();
+  setStatus("Naprawiono: " + entity.name + ".");
+}
+
 function renderSelectionPanel(): void {
   const selection = allSelected();
   const units = selection.filter((entity) => entity.kind === "unit");
@@ -1110,16 +1156,39 @@ function renderSelectionPanel(): void {
         (paused ? ' disabled' : '') + '>' + (worksite.enabled === false ? '▶ WZNÓW PRACĘ' : 'Ⅱ WSTRZYMAJ PRACĘ') + '</button></div>'
       : '';
     const marketResources: ResourceId[] = ["wood", "stone", "iron", "pitch", "wheat", "flour", "hops", "beer", "apples", "cheese", "meat", "bread", "bow", "crossbow", "spear", "pike", "mace", "sword", "leatherArmor", "plateArmor"];
-    const marketMarkup = entity.id.startsWith("market-")
-      ? '<div class="market-panel"><div class="selection-meta">HANDEL RĘCZNY · CENA ZAKUPU / SPRZEDAŻY</div>' +
+    const repairCost = buildingRepairCost(entity);
+    const repairMarkup = repairCost
+      ? '<div class="worksite-controls"><button type="button" data-building-repair' + (paused ? ' disabled' : '') +
+        '>NAPRAW · ' + [
+          repairCost.wood ? repairCost.wood + ' drewna' : '',
+          repairCost.stone ? repairCost.stone + ' kamienia' : '',
+          repairCost.gold ? repairCost.gold + ' zł' : ''
+        ].filter(Boolean).join(' / ') + '</button></div>'
+      : '';
+    const rationMarkup = storage?.type === "granary" && entity.team === "player"
+      ? '<div class="worksite-controls"><label>Racje żywnościowe <select data-granary-ration' +
+        (paused ? ' disabled' : '') + '>' + RATION_OPTIONS.map(([value, label]) =>
+          '<option value="' + value + '"' + (simulation.ration === value ? ' selected' : '') + '>' + label + '</option>'
+        ).join('') + '</select></label></div>'
+      : '';
+    const marketMarkup = entity.team === "player" && entity.id.startsWith("market-")
+      ? '<div class="market-panel"><div class="selection-meta">CENA ZAKUPU / SPRZEDAŻY</div><p class="dialog-note">Ustaw zapas, do którego targowisko dokupuje towar, lub próg sprzedaży nadwyżek. Puste pole wyłącza próg.</p>' +
         marketResources.filter((resource) => RESOURCE_DEFINITIONS[resource].buyPrice > 0).map((resource) => {
           const info = RESOURCE_DEFINITIONS[resource];
           const owned = totalResource(simulation, resource);
-          return '<div class="market-row"><span>' + info.name + '<small>Masz: ' + wholeStock(owned) + ' · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span><div>' +
+          const thresholds = marketThresholds[resource];
+          const thresholdInput = (direction: "buy" | "sell", label: string) =>
+            '<label>' + label + ' <input type="number" step="1" min="' + (direction === 'buy' ? 1 : 0) +
+            '" max="' + MARKET_TARGET_MAX + '" data-market-threshold="' + direction + '" data-market-resource="' + resource +
+            '" aria-label="' + info.name + ' · ' + label + '" value="' + (thresholds?.[direction] ?? '') +
+            '"' + (paused ? ' disabled' : '') + '></label>';
+          return '<div class="market-row"><span>' + info.name + '<small>Masz: <b data-market-stock="' + resource + '">' +
+            wholeStock(owned) + '</b> · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span><div>' +
             '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>+1</button>' +
             '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>+5</button>' +
             '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>−1</button>' +
-            '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>−5</button></div></div>';
+            '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>−5</button></div></div><div class="market-thresholds">' +
+            thresholdInput("buy", "Kupuj do") + thresholdInput("sell", "Sprzedawaj powyżej") + '</div>';
         }).join("") + '</div>'
       : '';
     const barracksMarkup = entity.id === "barracks"
@@ -1175,7 +1244,7 @@ function renderSelectionPanel(): void {
       entity.description + '</p><div class="selection-health"><span style="width:' + health +
       '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
       '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + healthPercent(health) + '%</b></div>' +
-      storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + botEconomyMarkup + moatWorkMarkup + gateMarkup +
+      repairMarkup + storageMarkup + rationMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + botEconomyMarkup + moatWorkMarkup + gateMarkup +
       (entity.kind === "unit" && entity.team === "player" ?
         '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
         '</small><div><button type="button" data-stance="stand-ground">▣ UTRZYMAĆ POZYCJĘ</button>' +
@@ -1213,6 +1282,33 @@ function renderSelectionPanel(): void {
       site.outputVariant = variant;
       renderSelectionPanel();
       setStatus("Zmieniono produkowany towar na: " + (variantNamesForMain[variant] ?? variant) + ".");
+    });
+  });
+  contextContent.querySelector("[data-building-repair]")?.addEventListener("click", () => {
+    const target = allSelected()[0];
+    if (target) repairBuilding(target);
+  });
+  const rationSelect = contextContent.querySelector<HTMLSelectElement>("[data-granary-ration]");
+  rationSelect?.addEventListener("change", () => {
+    if (!paused && gameOutcome === "playing") setRation(Number(rationSelect.value));
+  });
+  contextContent.querySelectorAll<HTMLInputElement>("[data-market-threshold]").forEach((input) => {
+    input.addEventListener("change", () => {
+      if (paused || gameOutcome !== "playing") return;
+      const resource = input.dataset.marketResource as ResourceId;
+      const direction = input.dataset.marketThreshold;
+      if (direction !== "buy" && direction !== "sell") return;
+      const next = { ...marketThresholds[resource] };
+      const target = input.value === "" ? undefined : input.valueAsNumber;
+      next[direction] = target;
+      if (!input.validity.valid || (next.buy !== undefined && next.sell !== undefined && next.buy > next.sell)) {
+        input.value = String(marketThresholds[resource]?.[direction] ?? "");
+        setStatus("Podaj całkowity próg w zakresie 0–" + MARKET_TARGET_MAX + ". Próg zakupu musi być dodatni i nie może przekraczać progu sprzedaży.");
+        return;
+      }
+      if (next.buy === undefined && next.sell === undefined) delete marketThresholds[resource];
+      else marketThresholds[resource] = next;
+      setStatus("Zapisano próg handlu dla towaru: " + RESOURCE_DEFINITIONS[resource].name + ".");
     });
   });
   contextContent.querySelectorAll<HTMLButtonElement>("[data-market-direction]").forEach((button) => {
@@ -1753,7 +1849,7 @@ function placeStage4Building(itemId: string, x: number, y: number): void {
   renderMinimap();
   const note = storageType
     ? "Utworzono fizyczny magazyn. Pojemność początkowa: " + DEFAULT_STORAGE_CAPACITY + " pól."
-    : itemId === "market" ? "Targowisko jest gotowe do ręcznego handlu." : "Załoga została przydzielona. Produkcja czeka na surowce i wolne miejsce w magazynie.";
+    : itemId === "market" ? "Ustaw progi automatycznego zakupu i sprzedaży w panelu targowiska." : "Załoga została przydzielona. Produkcja czeka na surowce i wolne miejsce w magazynie.";
   setStatus(building.name + " wzniesiono. " + note);
 }
 
@@ -2556,11 +2652,13 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
   return true;
 }
 
+function setRation(value: number): void {
+  if (![0, 0.5, 1, 1.5, 2].includes(value)) return;
+  simulation.ration = value as typeof simulation.ration;
+  setStatus("Zmieniono poziom racji. Nowy bilans będzie rozliczony w kolejnym miesiącu.");
+}
+
 function openOptions(): void {
-  const rationValues: [number, string][] = [
-    [0, "Brak racji · −8"], [0.5, "Połowa · −4"], [1, "Normalne · 0"],
-    [1.5, "Dodatkowe · +4"], [2, "Podwójne · +8"]
-  ];
   const taxValues: [string, string][] = [
     ["bribe-generous", "Hojna łapówka · +7"], ["bribe-large", "Duża łapówka · +5"],
     ["bribe-small", "Mała łapówka · +3"], ["none", "Brak podatków · +1"],
@@ -2568,7 +2666,7 @@ function openOptions(): void {
     ["high", "Wysokie podatki · −6"], ["heavy", "Uciążliwe podatki · −8"],
     ["extortionate", "Złodziejskie podatki · −12"], ["cruel", "Okrutne podatki · −16"]
   ];
-  const rationOptions = rationValues.map(([value, label]) =>
+  const rationOptions = RATION_OPTIONS.map(([value, label]) =>
     '<option value="' + value + '"' + (simulation.ration === value ? " selected" : "") + '>' + label + '</option>'
   ).join("");
   const taxOptions = taxValues.map(([value, label]) =>
@@ -2756,11 +2854,7 @@ dialogContent.addEventListener("change", (event) => {
   const control = event.target as HTMLSelectElement | HTMLInputElement;
   if (updateEffulgenceControl(control)) return;
   if (control.matches("[data-option-ration]")) {
-    const value = Number(control.value);
-    if ([0, 0.5, 1, 1.5, 2].includes(value)) {
-      simulation.ration = value as 0 | 0.5 | 1 | 1.5 | 2;
-      setStatus("Zmieniono poziom racji. Nowy bilans będzie rozliczony w kolejnym miesiącu.");
-    }
+    setRation(Number(control.value));
   } else if (control.matches("[data-option-tax]")) {
     if (control.value in TAX_RULES) {
       simulation.tax = control.value as typeof simulation.tax;
@@ -2850,6 +2944,7 @@ function saveGame(): void {
       simulation: { ...simulation },
       entities: savedEntities,
       fires: serializeFireSystem(fireSystem),
+      marketThresholds,
       botBaseInitialized: true,
       botEconomy: { ...botEconomy },
       selectedIds: [...selectedIds],
@@ -3229,6 +3324,8 @@ function loadGame(): void {
   syncFireVisuals();
 
   Object.assign(simulation, savedSimulation);
+  marketThresholds = normalizeMarketThresholds(parsed.marketThresholds);
+  nextMarketTrade = simulation.elapsedSeconds + 5;
   botLordState = createBotLordState(simulation.elapsedSeconds);
   simulation.logistics = restoredLogistics;
   if (legacyCivilianSave) {
@@ -4019,6 +4116,20 @@ app.ticker.add((ticker) => {
   }
   const populationBeforeTick = simulation.population;
   const reports = advanceSimulation(simulation, deltaSeconds);
+  if (simulation.elapsedSeconds >= nextMarketTrade) {
+    nextMarketTrade = simulation.elapsedSeconds + 5;
+    if (gameOutcome === "playing" && Object.keys(marketThresholds).length && entities.some((entity) =>
+      entity.team === "player" && entity.kind === "building" && entity.health > 0 && entity.id.startsWith("market-")
+    )) {
+      simulation.gold = runMarketOrders(simulation.logistics, simulation.gold, marketThresholds);
+      syncResourceCounters(simulation);
+      setResources();
+      contextContent.querySelectorAll<HTMLElement>("[data-market-stock]").forEach((label) => {
+        const resource = label.dataset.marketStock as ResourceId;
+        label.textContent = wholeStock(totalResource(simulation, resource));
+      });
+    }
+  }
   const botBuilds = advanceBotLordEconomy(botEconomy, simulation.elapsedSeconds);
   for (const build of botBuilds) {
     if (build.kind === "watchtower" && !buildBotWatchtower(build)) {

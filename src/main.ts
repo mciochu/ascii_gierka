@@ -109,7 +109,14 @@ import {
   type FootprintPlacement
 } from "./engine/placement";
 
+function ensureSessionPrepared(runtime: ReturnType<typeof takeNetworkRuntime>): void {
+  if (!runtime) {
+    throw new Error("Nie przygotowano wspólnej sesji DOMINIUM. Uruchom grę ponownie z menu.");
+  }
+}
+
 const networkRuntime=takeNetworkRuntime();
+ensureSessionPrepared(networkRuntime);
 let networkState=networkRuntime?.initial;
 await Promise.all([initRustEngine(),(activeMap.id===1||networkState?.scenario?.id==="imported-map-one")?initializeMapOne():Promise.resolve()]);
 

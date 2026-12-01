@@ -671,6 +671,33 @@ function renderSelectionOverlay():void {
   selectionOverlay.render(world.grid,selectionCamera(),flattenLatched||temporaryFlatten);
 }
 
+function renderCivilianViews(villagers:readonly {id:string;x:number;y:number;role:string;status:string;cargo:boolean}[]):void{
+  const activeIds = new Set(villagers.map((villager) => villager.id));
+  for (const [id, glyph] of villagerViews) {
+    if (!activeIds.has(id)) { glyph.destroy(); villagerViews.delete(id); }
+  }
+
+  for (const villager of villagers) {
+    let glyph = villagerViews.get(villager.id);
+    if (!glyph) {
+      glyph = addGlyph(world.layers.actors, {
+        char: villager.role === "priest" ? "♙" : "♟",
+        x: villager.x, y: villager.y, size: 19,
+        color: villager.status === "leaving" ? "#96372f" : villager.cargo ? "#d1b16e" : villager.role === "priest" ? "#eee4c9" : "#9aa36d",
+        alpha: 0.96, stroke: "#10140f", strokeWidth: 1,
+        material: "unit", height: 0.24, entityId: villager.id,
+      });
+      villagerViews.set(villager.id, glyph);
+    }
+    glyph.text = villager.role === "priest" ? "♙" : "♟";
+    glyph.style.fill = villager.status === "leaving" ? "#96372f" : villager.cargo ? "#d1b16e" : villager.role === "priest" ? "#eee4c9" : "#9aa36d";
+
+    glyph.position.set(villager.x, villager.y);
+    const terrainRise = Math.max(0,worldToCell(world.grid,villager)?.elevation??0)*world.grid.heightStep;
+    setGlyphTreeTerrainLift(glyph, flattenLatched||temporaryFlatten?0:terrainRise);
+  }
+
+}
 function updateVillagerVisuals(realDeltaSeconds: number, forceUiRefresh = realDeltaSeconds === 0): void {
   const safeDelta = Number.isFinite(realDeltaSeconds) ? Math.max(0, realDeltaSeconds) : 0;
   villagerUiRefreshAccumulator += safeDelta;
@@ -678,31 +705,7 @@ function updateVillagerVisuals(realDeltaSeconds: number, forceUiRefresh = realDe
   if (refreshUi) villagerUiRefreshAccumulator %= 0.2;
   const gameDelta = paused ? 0 : safeDelta * (simulation.speed / 40);
   advanceCivilianWorld(simulation,world.grid,gameDelta);
-  const activeIds = new Set(simulation.villagers.map((villager) => villager.id));
-  for (const [id, glyph] of villagerViews) {
-    if (!activeIds.has(id)) { glyph.destroy(); villagerViews.delete(id); }
-  }
-
-  for (const villager of simulation.villagers) {
-    let glyph = villagerViews.get(villager.id);
-    if (!glyph) {
-      glyph = addGlyph(world.layers.actors, {
-        char: villager.role === "priest" ? "♙" : "♟",
-        x: villager.x, y: villager.y, size: 19,
-        color: villager.status === "leaving" ? "#96372f" : villager.cargo?.length ? "#d1b16e" : villager.role === "priest" ? "#eee4c9" : "#9aa36d",
-        alpha: 0.96, stroke: "#10140f", strokeWidth: 1,
-        material: "unit", height: 0.24, entityId: villager.id,
-      });
-      villagerViews.set(villager.id, glyph);
-    }
-    glyph.text = villager.role === "priest" ? "♙" : "♟";
-    glyph.style.fill = villager.status === "leaving" ? "#96372f" : villager.cargo?.length ? "#d1b16e" : villager.role === "priest" ? "#eee4c9" : "#9aa36d";
-
-    glyph.position.set(villager.x, villager.y);
-    const terrainRise = Math.max(0,worldToCell(world.grid,villager)?.elevation??0)*world.grid.heightStep;
-    setGlyphTreeTerrainLift(glyph, flattenLatched||temporaryFlatten?0:terrainRise);
-  }
-
+  renderCivilianViews(simulation.villagers.map(v=>({...v,cargo:!!v.cargo?.length})));
   if (refreshUi) {
     syncPopulationCounters(simulation);
     syncResourceCounters(simulation);
@@ -4375,11 +4378,13 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  const changed=replicatedWorld!.apply(snapshot);
  simulation.gold=p.stock.gold;simulation.wood=p.stock.wood;simulation.stone=p.stock.stone;simulation.food=foodTotal(p.stock);
  simulation.population=p.population;simulation.housing=p.housing;simulation.unemployed=p.population-p.employed;simulation.elapsedSeconds=snapshot.elapsed;
- simulation.month=1+Math.floor(snapshot.elapsed/30);
+ simulation.month=p.month;simulation.popularity=p.popularity;
+ renderCivilianViews(snapshot.civilians??[]);
  paused=snapshot.paused||snapshot.phase==="finished";
  setResources();
  const month=document.querySelector<HTMLElement>("#month-value"),population=document.querySelector<HTMLElement>("#population-value");
- if(month)month.textContent="M"+simulation.month;if(population)population.textContent=p.population+"/"+p.housing;
+ if(month)month.textContent="M"+simulation.month;
+ const popularity=document.querySelector<HTMLElement>("#popularity-value");if(popularity)popularity.textContent=wholeNumber(p.popularity);if(population)population.textContent=p.population+"/"+p.housing;
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
  if(changed){selectionOverlay.setSelection(allSelected());renderMinimap();}
  const selection=allSelected();

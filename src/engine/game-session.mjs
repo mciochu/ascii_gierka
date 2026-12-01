@@ -1,5 +1,5 @@
 import {advanceWorldFrame} from "./game-core.ts";
-import {advanceGarrisons,advanceMoatWork,assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,leaveGarrisonCore,finishMoatWorkCore} from "./fortress-work.ts";
+import {advanceGarrisons,advanceMoatWork,assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,leaveGarrisonCore,finishMoatWorkCore,assignMiningCore,isMiningTarget,cancelCrownTravel} from "./fortress-work.ts";
 import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeFortificationFromTile,setFortificationGate} from "./fortifications.ts";
 import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
@@ -296,9 +296,9 @@ export function createGameSession(players,now=0,options={}){
    if(c.type==="garrison"){const b=find(c.building);if(!b||!garrisonCapacity(b)||b.side!==side&&!["wall-high","wall-low"].includes(b.fortificationKind))fail("Nieprawidłowa fortyfikacja.");const result=issueGarrisonCore(grid,[...entities.values()],units,b);if(!units.some(u=>u.garrisonTargetId===b.id||u.garrisonId===b.id))fail(result);return;}
    if(c.type==="moat"){const b=find(c.building);if(!b||!["dig","fill"].includes(c.mode)||!units.map(u=>assignMoatWorkCore(grid,[...entities.values()],u,b,c.mode)).some(Boolean))fail("Brak dostępnej pracy przy fosie.");return;}
    if(c.type==="stance"&&!["stand-ground","defensive","aggressive"].includes(c.stance))fail("Nieprawidłowa postawa.");
-   if(c.type==="attack")for(const u of units)orderAttack(grid,u,target,leaveGarrison);
-   if(c.type==="stop")for(const u of units)orderStop(u);
-   if(c.type==="stance")for(const u of units)orderStance(u,c.stance);
+   if(c.type==="attack"){let accepted=0;for(const u of units){if(u.crownRoute?.length)cancelCrownTravel([...entities.values()],u);if(u.type==="miners"&&isMiningTarget(target)){if(assignMiningCore(grid,u,target))accepted++;}else{orderAttack(grid,u,target,leaveGarrison);accepted++;}}if(!accepted)fail("Brak dostępnej drogi do podkopu.");}
+   if(c.type==="stop")for(const u of units){cancelCrownTravel([...entities.values()],u);orderStop(u);}
+   if(c.type==="stance")for(const u of units){cancelCrownTravel([...entities.values()],u);orderStance(u,c.stance);}
    if(c.type==="move"||c.type==="attack-move")for(const {unit,point} of formationDestinations(grid,units,c)){if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,leaveGarrison);else orderAttackMove(unit,point,leaveGarrison);}
    return;
   }
@@ -400,14 +400,14 @@ export function createGameSession(players,now=0,options={}){
  function snapshot(side){
   if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);
   const index=new CombatSpatialIndex([...entities.values()]);
-  const team=teamOf(side);
+  const team=teamOf(side),teamSide=side;
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
   return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),inventory:{...w.inventory}}))}}:{})})),
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined}))};
  }
  function checkpoint(){
   const base=baseGridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];

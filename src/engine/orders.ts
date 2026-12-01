@@ -7,9 +7,10 @@ import {resetCombatTarget} from "./battle.ts";
 
 export function orderMove(unit:GameEntity,x:number,y:number,queued:boolean,leaveGarrison:(unit:GameEntity)=>void):boolean {
   leaveGarrison(unit);
-  if (unit.attackTargetId || unit.stanceReturnTarget || unit.attackMoveTarget || unit.moatWorkTargetId) clearMovementOrder(unit);
+  if (unit.attackTargetId || unit.stanceReturnTarget || unit.attackMoveTarget || unit.moatWorkTargetId || unit.miningTargetId) clearMovementOrder(unit);
   resetCombatTarget(unit);
   unit.attackMoveTarget = undefined;
+  unit.miningTargetId=undefined;unit.miningProgress=undefined;
   unit.moatWorkTargetId = undefined;
   unit.moatWorkMode = undefined;
   unit.stanceReturnTarget = undefined;
@@ -19,8 +20,9 @@ export function orderMove(unit:GameEntity,x:number,y:number,queued:boolean,leave
 }
 
 export function orderAttack(grid:WorldGrid,unit:GameEntity,target:GameEntity,leaveGarrison:(u:GameEntity)=>void):void{
-    if(unit.garrisonId&&canStrike(grid,unit,target)){resetCombatTarget(unit);unit.attackTargetId=target.id;unit.holdPosition=true;return;}
+    if(unit.garrisonId&&canStrike(grid,unit,target)){unit.miningTargetId=undefined;unit.miningProgress=undefined;resetCombatTarget(unit);unit.attackTargetId=target.id;unit.holdPosition=true;return;}
     leaveGarrison(unit);
+    unit.miningTargetId=undefined;unit.miningProgress=undefined;
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
     clearMovementOrder(unit);
@@ -35,6 +37,7 @@ export function orderAttack(grid:WorldGrid,unit:GameEntity,target:GameEntity,lea
 export function orderAttackMove(unit:GameEntity,point:WorldPoint,leaveGarrison:(u:GameEntity)=>void):void{
     leaveGarrison(unit);
     clearMovementOrder(unit);
+    unit.miningTargetId=undefined;unit.miningProgress=undefined;
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
     resetCombatTarget(unit);
@@ -46,6 +49,7 @@ export function orderAttackMove(unit:GameEntity,point:WorldPoint,leaveGarrison:(
 }
 export function orderStop(unit:GameEntity):void{
     unit.garrisonTargetId=undefined;
+    unit.miningTargetId=undefined;unit.miningProgress=undefined;
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
     unit.moveTarget = undefined;
@@ -58,6 +62,7 @@ export function orderStop(unit:GameEntity):void{
     unit.stanceReturnTarget = undefined;
 }
 export function orderStance(unit:GameEntity,stance:UnitStance):void{
+    unit.miningTargetId=undefined;unit.miningProgress=undefined;
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
     clearMovementOrder(unit);

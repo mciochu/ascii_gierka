@@ -11,7 +11,7 @@ export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RA
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
   target.health > 0 && target.team !== "neutral" && unit.team !== "neutral" && unit.team !== target.team &&
-  (!isSiegeMachine(unit.unitClass)||target.kind==="building") && target.fortificationKind !== "moat" && target.fortificationKind !== "moat-plan";
+  (!isSiegeMachine(unit.unitClass)||target.kind==="building") && !(unit.unitClass==="miners"&&target.kind==="building"&&(["wall-high","wall-low","gate-small","gate-large"].includes(target.fortificationKind??"")||target.structureType==="watchtower"||target.structureType?.startsWith("tower"))) && target.fortificationKind !== "moat" && target.fortificationKind !== "moat-plan";
 export const distance = (a: WorldPoint, b: WorldPoint): number => Math.hypot(a.x-b.x,a.y-b.y);
 
 /** Building combat uses its occupied perimeter, not its inaccessible center. */

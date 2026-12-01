@@ -30,6 +30,8 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs").slice(0,64);
  const single=units.length===1&&selection.length===1?units[0]:undefined;
  const unitRecord=single&&snapshot.entities.find(e=>e.id===single.id);
+ if(unitRecord?.miningTargetId){label.textContent="Podkop · "+Math.floor((unitRecord.miningProgress??0)/12*100)+"%";}
+ if(unitRecord?.crownRemaining){label.textContent="Przejście po murze · "+unitRecord.crownRemaining+" pól";}
  if(unitRecord?.siegeBuildRemaining||unitRecord?.siegeJobId){label.textContent="Budowa machiny · "+(unitRecord.siegeBuildRemaining?Math.ceil(unitRecord.siegeBuildRemaining)+" s":"inżynier zajęty");return;}
  if(single?.unitClass==="engineers"){for(const [id,spec] of Object.entries(SIEGE_MACHINES))button(spec.glyph,spec.label+" · "+spec.gold,()=>send({type:"construct-siege",engineer:single.id,machine:id as SiegeMachine}),own.stock.gold<spec.gold||own.stock.wood<spec.wood);}
  if(units.length){button("✋","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("➶","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["■","Utrzymaj pozycję","stand-ground"],["♜","Obronna","defensive"],["⚔","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}

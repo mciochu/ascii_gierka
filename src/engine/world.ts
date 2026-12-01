@@ -79,6 +79,9 @@ export interface GameEntity {
   specialProgress?: number;
   garrisonId?: string;
   garrisonTargetId?: string;
+  crownRoute?: string[];
+  miningTargetId?: string;
+  miningProgress?: number;
   group: Container;
 }
 

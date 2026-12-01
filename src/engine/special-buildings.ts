@@ -14,7 +14,7 @@ export const SPECIAL_BUILDINGS = {
   "tower-round":{name:"Wieża okrągła",art:"watchtower",glyph:"◉",wood:0,stone:80,gold:0,width:5,height:5,health:1000,range:420,damage:24,interval:1.5,capacity:10,note:"Najwytrzymalsza wieża z dziesięcioma miejscami na załogę."},
   barracks:{name:"Koszary",art:"barracks",glyph:"⚔",wood:0,stone:15,gold:0,width:4,height:4,health:350,note:"Rekrutacja europejskich żołnierzy z wyposażeniem."},
   "engineer-guild":{name:"Gildia inżynierów",art:"smithy",glyph:"⚒",wood:10,stone:0,gold:100,width:3,height:3,health:180,note:"Rekrutacja inżynierów i drabiniarzy."},
-  "diggers-guild":{name:"Gildia kopaczy",art:"poleturner",glyph:"⛏",wood:10,stone:0,gold:100,width:3,height:3,health:180,note:"Rekrutacja kopaczy, którzy zadają zwiększone obrażenia fortyfikacjom."},
+  "diggers-guild":{name:"Gildia kopaczy",art:"poleturner",glyph:"⛏",wood:10,stone:0,gold:100,width:3,height:3,health:180,note:"Rekrutacja kopaczy. Rozkaz ataku na fortyfikację uruchamia czasochłonny podkop."},
   stables:{name:"Stajnie",art:"stables",glyph:"♞",wood:20,stone:0,gold:400,width:4,height:4,health:200,capacity:4,note:"Hoduje do czterech koni; każdy rycerz wymaga jednego konia."},
   "dog-kennel":{name:"Klatka z psami",art:"camp",glyph:"🐕",wood:10,stone:0,gold:100,width:2,height:2,health:100,range:125,damage:14,interval:0.65,capacity:4,note:"Uwolnij psy w pobliżu wroga. Klatka odnawia zapas po czasie."},
   "tar-pit":{name:"Dół ze smołą",art:"pitch",glyph:"◉",wood:0,stone:0,gold:0,width:1,height:1,health:60,passable:true,note:"Zużywa jedną beczkę smoły. Zapala się po trafieniu ognistą strzałą."},

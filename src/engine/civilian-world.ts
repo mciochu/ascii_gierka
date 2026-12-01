@@ -1,8 +1,8 @@
 import type {GameEntity} from "./world.ts";
 import {specialSpec} from "./special-buildings.ts";
 import {fireCells,type FireSystemState} from "./fire-system.ts";
-import {type WorldGrid,worldToCell,worldPositionForCell} from "./grid.ts";
-import {repairInvalidPosition,planMovementRoute,installRoute,advanceUnitRoute} from "./movement.ts";
+import {type WorldGrid,worldToCell,worldPositionForCell,tileAt} from "./grid.ts";
+import {repairInvalidPosition,planMovementRoute,routeToExact,installRoute,advanceUnitRoute} from "./movement.ts";
 import {canStoreBatch,findStorageForBatch} from "./logistics.ts";
 import {collectProductionOutput,advanceProduction,storeResource,pickupProductionInput,completeProductionInputDelivery,syncPopulationCounters,assignAvailableWorkers,campfireIdlePosition,simulationCampfire,BLESSING_DURATION_SECONDS,VILLAGER_MOVE_SPEED,type SimulationState,type Villager} from "./simulation.ts";
 
@@ -11,7 +11,17 @@ import {collectProductionOutput,advanceProduction,storeResource,pickupProduction
  */
 function routeVillagerTo(grid:WorldGrid,villager: Villager, target: { x: number; y: number }): boolean {
   if (!repairInvalidPosition(grid, villager)) return false;
-  const route = planMovementRoute(grid, villager, target);
+  const tile=worldToCell(grid,target);if(!tile)return false;
+  let route: {x:number;y:number}[]|null=null;
+  if(tile.structureId&&!tile.walkable){
+    const candidates:{x:number;y:number}[]=[];
+    for(let row=tile.row-6;row<=tile.row+6;row++)for(let col=tile.col-6;col<=tile.col+6;col++){
+      if(!tileAt(grid,col,row)?.walkable||![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>tileAt(grid,col+dx!,row+dy!)?.structureId===tile.structureId))continue;
+      candidates.push(worldPositionForCell(grid,col,row)!);
+    }
+    candidates.sort((a,b)=>Math.hypot(a.x-villager.x,a.y-villager.y)-Math.hypot(b.x-villager.x,b.y-villager.y));
+    for(const p of candidates){route=routeToExact(grid,villager,p);if(route)break;}
+  }else route=planMovementRoute(grid,villager,target);
   if (!route) return false;
   installRoute(villager, route.length ? route : [{x:villager.x,y:villager.y}]);
   return true;
@@ -102,7 +112,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       const cargo=villager.cargo!;
       if(lostSite||!villager.worksiteId){if(!simulation.worksites.some(w=>w.id===villager.worksiteId&&w.enabled!==false)){villager.worksiteId=undefined;villager.role="laborer";}villager.returnWorksiteId=undefined;}
       const current=getStorage(villager.targetStorageId);
-      if(!current||villager.logisticsTask!=="deliver-output"){
+      if(!current||villager.logisticsTask!=="deliver-output"||!["hauling-output","waiting-at-storage","waiting-for-route"].includes(villager.status)){
         const storage=findStorageForBatch(simulation.logistics,cargo,villager);
         villager.targetStorageId=storage?.id;villager.logisticsTask="deliver-output";villager.moveTarget=undefined;villager.movementQueue=[];
         villager.status=storage?"hauling-output":"waiting-for-route";
@@ -177,12 +187,13 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
         const site=getWorksite(villager),target=villager.serviceTarget,spec=site?.serviceType&&specialSpec(site.serviceType);
         if(site&&target&&spec){
           if(site.serviceType==="apothecary"){const patient=services.entities.find(e=>e.id===target.id&&e.health>0&&e.team===services.team);if(patient&&Math.hypot(patient.x-villager.x,patient.y-villager.y)<=grid.tileWidth*1.6)patient.health=Math.min(patient.maxHealth,patient.health+8);}
-          else if(target.col!==undefined&&target.row!==undefined){const key=target.col+","+target.row,fire=services.fireSystem.cells.get(key);if(fire&&Math.hypot(target.x-villager.x,target.y-villager.y)<=grid.tileWidth*1.6){fire.intensity-=25;if(fire.intensity<=0)services.fireSystem.cells.delete(key);}}
+          else if(target.col!==undefined&&target.row!==undefined){const key=target.col+","+target.row,fire=services.fireSystem.cells.get(key);const burning=tileAt(grid,target.col,target.row),workerTile=worldToCell(grid,villager);const atEdge=!!burning?.structureId&&!!workerTile&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>tileAt(grid,workerTile.col+dx!,workerTile.row+dy!)?.structureId===burning.structureId);if(fire&&(atEdge||Math.hypot(target.x-villager.x,target.y-villager.y)<=grid.tileWidth*1.6)){fire.intensity-=25;if(fire.intensity<=0)services.fireSystem.cells.delete(key);}}
           villager.serviceReadyAt=simulation.elapsedSeconds+(spec.interval??1);
         }
         sendWorkerBack(villager);
+        continue;
       }
-      if(arrived&&villager.status==="collecting-output"){collectProductionOutput(simulation,villager.id);}
+      if(arrived&&villager.status==="collecting-output"){collectProductionOutput(simulation,villager.id);continue;}
       if(arrived&&villager.status==="gathering"){villager.status="working";villager.gatherReady=true;}
       if (arrived && villager.status === "walking-to-work") {
         villager.status = "working";

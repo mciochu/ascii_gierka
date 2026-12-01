@@ -60,7 +60,7 @@ export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeco
   if (unit.health <= 0 || unit.garrisonId || (!unit.moveTarget && !unit.movementOrders?.length)) return;
   const before = { x: unit.x, y: unit.y };
   const budget = (unit.moveSpeed ?? 92) * deltaSeconds;
-  if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId) {
+  if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId && !unit.miningTargetId) {
     tickMovementOrder(grid, unit, budget, deltaSeconds, allowPlan);
   } else {
     const destination = unit.movementQueue?.at(-1) ?? unit.moveTarget;
@@ -68,7 +68,7 @@ export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeco
     if (result === "blocked") {
       installRoute(unit, []);
       if (unit.attackTargetId) unit.combatRouteGoal = undefined;
-      else if (!unit.attackMoveTarget && !unit.stanceReturnTarget && destination) enqueueMovementOrder(unit, destination, false);
+      else if (!unit.attackMoveTarget && !unit.stanceReturnTarget && !unit.miningTargetId && destination) enqueueMovementOrder(unit, destination, false);
     }
     if (result === "arrived" && !unit.attackTargetId && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
   }
@@ -164,7 +164,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
   }
   let routeBudget = 8; // bound expensive replanning per simulation frame
   for (const unit of entities) {
-    if (!canFight(unit) || unit.moatWorkTargetId || unit.garrisonTargetId) continue;
+    if (!canFight(unit) || unit.moatWorkTargetId || unit.miningTargetId || unit.garrisonTargetId || unit.crownRoute?.length) continue;
     unit.attackCooldown = Math.max(0, (unit.attackCooldown ?? 0) - deltaSeconds);
     unit.combatThinkCooldown = Math.max(0, (unit.combatThinkCooldown ?? 0) - deltaSeconds);
     unit.combatBlockedCooldown = Math.max(0,(unit.combatBlockedCooldown??0)-deltaSeconds);
@@ -289,7 +289,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
         const isRanged = ranged;
         const uphillPenalty = isRanged && elevationDifference < 0 ? 0.5 : 1;
         const armorMultiplier = armorDamageMultiplier(unit.unitClass, target.unitClass, isRanged);
-        const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier * (unit.unitClass==="miners"&&target.kind==="building"&&(target.fortificationKind||garrisonCapacity(target)>0)?8:1);
+        const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier;
         if (isRanged) {
           hooks.launch(unit, target, damage);
           unit.attackCooldown = unitAttackInterval(unit.unitClass);

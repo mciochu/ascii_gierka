@@ -24,7 +24,7 @@ export class ReplicatedWorld {
   }else if(specialBuildingType(type))e=createSpecialBuilding(parent,specialBuildingType(type)!,index,x,y,team);
   else if(rule?.storage)e=createStorageBuilding(parent,rule.storage,index,x,y,false,team);
   else if(rule?.production||type==="market"||type==="ox-tether")e=createProductionBuilding(parent,type as LogisticsBuildingType,index,x,y,team);
-  else if(["hovel","cathedral","mercenary-camp"].includes(type))e=createTownBuilding(parent,type as TownBuildingType,index,x,y,team);
+  else if(["hovel","chapel","church","cathedral","inn","good","bad","mercenary-camp"].includes(type))e=createTownBuilding(parent,type as TownBuildingType,index,x,y,team);
   else return;
   e.id=id;e.group.label=id;e.team=team;e.health=record.hp;e.maxHealth=record.maxHp;
   if(record.type==="lord")e.lordSide=team;

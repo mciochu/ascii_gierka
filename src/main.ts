@@ -944,15 +944,16 @@ function recruitmentSpawnPoint(sourceBuildingId: string): { x: number; y: number
   return candidates[0] ? { x: candidates[0].x, y: candidates[0].y } : null;
 }
 
-function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
+function recruitAtBarracks(unitClass: RecruitableUnitClass, buildingId = "barracks"): void {
   if (paused || gameOutcome !== "playing") {
     setStatus("Rekrutacja jest dostępna wyłącznie podczas aktywnej rozgrywki.");
     return;
   }
   const recipe = RECRUITMENT_RECIPES[unitClass];
-  if (!recipe || recipe.source !== "barracks") return;
+  const source = buildingId === "barracks" ? "barracks" : buildingId.startsWith("cathedral-") ? "cathedral" : undefined;
+  if (!recipe || !source || recipe.source !== source || !entities.some(e=>e.id===buildingId&&e.team==="player"&&e.health>0)) return;
   const requirements = recipe.requirements;
-  const primaryStock = totalResource(simulation, requirements[0]!);
+  const primaryStock = requirements[0] ? totalResource(simulation, requirements[0]) : 1;
   const hasEquipment = requirements.every((resource) => totalResource(simulation, resource) >= 1);
   if (!canRecruitUnit(unitClass, simulation.unemployed, primaryStock, gameOutcome, simulation.gold) ||
       !hasEquipment || !simulation.villagers.some((villager) => villager.status === "idle")) {
@@ -960,9 +961,9 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
     renderSelectionPanel();
     return;
   }
-  const spawn = recruitmentSpawnPoint("barracks");
+  const spawn = recruitmentSpawnPoint(buildingId);
   if (!spawn) {
-    setStatus("Brak wolnego, dostępnego pola przy Koszarach. Oczyść miejsce na wymarsz żołnierza.");
+    setStatus("Brak wolnego, dostępnego pola przy budynku rekrutacji. Oczyść miejsce na wymarsz żołnierza.");
     return;
   }
   const spent: ResourceId[] = [];
@@ -997,7 +998,7 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   renderMinimap();
   replaceSelection([unit]);
   const equipment = requirements.map((resource) => RESOURCE_DEFINITIONS[resource].name).join(" + ");
-  setStatus("Zwerbowano " + recipe.label + ". Koszt: " + recipe.goldCost + " złota, 1 bezrobotny i " + equipment + ".");
+  setStatus("Zwerbowano " + recipe.label + ". Koszt: " + recipe.goldCost + " złota, 1 bezrobotny" + (equipment ? " i " + equipment : "") + ".");
 }
 
 function launchBotRaid(raid: BotLordAction): void {
@@ -1061,8 +1062,9 @@ function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): 
   const recipe = RECRUITMENT_RECIPES[unitClass];
   const camp = entities.find((entity) => entity.id === campId && entity.id.startsWith("mercenary-camp-"));
   if (!recipe || recipe.source !== "mercenary" || !camp) return;
-  if (!canHireMercenary(unitClass, simulation.gold, gameOutcome)) {
-    setStatus("Brakuje złota na wynajęcie: " + recipe.label + ".");
+  if (!canHireMercenary(unitClass, simulation.gold, gameOutcome, simulation.unemployed) ||
+      !simulation.villagers.some(v=>v.status==="idle")) {
+    setStatus("Brakuje złota lub bezrobotnego chłopa na wynajęcie: " + recipe.label + ".");
     renderSelectionPanel();
     return;
   }
@@ -1071,6 +1073,7 @@ function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): 
     setStatus("Brak wolnego pola przy obozie najemników.");
     return;
   }
+  if (!recruitFromCampfire(simulation)) { setStatus("Brak bezrobotnego chłopa."); return; }
   simulation.gold -= recipe.goldCost;
   recruitedUnitCounter += 1;
   const unit = createCombatUnit(
@@ -1082,10 +1085,12 @@ function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): 
     "player"
   );
   entities.push(unit);
+  syncPopulationCounters(simulation);
+  updateVillagerVisuals(0);
   setResources();
   renderMinimap();
   replaceSelection([unit]);
-  setStatus("Wynajęto " + recipe.label + " za " + recipe.goldCost + " złota. Najemnik nie zużywa chłopa ani wyposażenia.");
+  setStatus("Wynajęto " + recipe.label + " za " + recipe.goldCost + " złota. Najemnik zużywa jednego bezrobotnego, ale nie wyposażenie.");
 }
 
 function buildingRepairCost(entity: GameEntity): Pick<PlacedStructureCost, "wood" | "stone" | "gold"> | undefined {
@@ -1276,29 +1281,27 @@ function renderSelectionPanel(): void {
             '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>−5</button></div></div>');
         }).join("") + '</div>'
       : '';
-    const recruitSource = entity.id === "barracks" ? "barracks" : "mercenary";
+    const recruitSource = entity.id === "barracks" ? "barracks" : entity.id.startsWith("cathedral-") ? "cathedral" : "mercenary";
     const recruitTypes = (Object.keys(RECRUITMENT_RECIPES) as RecruitableUnitClass[])
       .filter((unitClass) => RECRUITMENT_RECIPES[unitClass].source === recruitSource);
     const recruitType = recruitTypes.find((unitClass) => unitClass === inspectedRecruit) ?? recruitTypes[0]!;
     const recruitPicker = '<select data-recruit-picker aria-label="Typ jednostki">' + recruitTypes.map((unitClass) =>
       '<option value="' + unitClass + '"' + (unitClass === recruitType ? ' selected' : '') + '>' +
       RECRUITMENT_RECIPES[unitClass].label + '</option>').join("") + '</select>';
-    const barracksMarkup = entity.id === "barracks"
-      ? '<div class="worksite-controls"><div class="selection-meta">KOSZARY · ŻOŁNIERZE Z WYPOSAŻENIEM</div>' +
+    const barracksMarkup = entity.team === "player" && (recruitSource === "barracks" || recruitSource === "cathedral")
+      ? '<div class="worksite-controls"><div class="selection-meta">' + (recruitSource === "cathedral" ? "KATEDRA · CZARNI MNISI" : "KOSZARY · ŻOŁNIERZE Z WYPOSAŻENIEM") + '</div>' +
         [recruitType].map((unitClass) => {
           const recipe = RECRUITMENT_RECIPES[unitClass];
-          if (recipe.source !== "barracks") return "";
-          const primary = recipe.requirements[0];
-          if (!primary) return "";
+          if (recipe.source !== recruitSource) return "";
           const stocks = recipe.requirements.map((resource) => totalResource(simulation, resource));
           const hasEquipment = stocks.every((amount) => amount >= 1);
-          const enabled = canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 0, gameOutcome, simulation.gold) &&
+          const enabled = canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 1, gameOutcome, simulation.gold) &&
             hasEquipment && simulation.villagers.some((villager) => villager.status === "idle") && !paused;
           const gear = recipe.requirements.map((resource, index) => RESOURCE_DEFINITIONS[resource].name + ": " + wholeStock(stocks[index] ?? 0)).join(" · ");
-          return '<div class="dialog-row"><span>' + recruitPicker + '<small>' + gear + ' · ' + recipe.goldCost + ' zł</small></span>' +
-            '<button type="button" data-recruit-unit="' + unitClass + '"' + (enabled ? '' : ' disabled') + '>ZWERBUJ</button></div>';
+          return '<div class="dialog-row"><span>' + recruitPicker + '<small>' + (gear ? gear + ' · ' : '') + recipe.goldCost + ' zł</small></span>' +
+            '<button type="button" data-recruit-unit="' + unitClass + '" data-recruit-building="' + entity.id + '"' + (enabled ? '' : ' disabled') + '>ZWERBUJ</button></div>';
         }).join("") +
-        '<p class="dialog-note">Koszary zużywają jednego bezrobotnego, wymagane wyposażenie z Zbrojowni i złoto.</p></div>'
+        '<p class="dialog-note">Rekrutacja zużywa jednego bezrobotnego, złoto oraz wymagane wyposażenie.</p></div>'
       : '';
     const mercenaryMarkup = entity.id.startsWith("mercenary-camp-")
       ? '<div class="worksite-controls"><div class="selection-meta">OBÓZ NAJEMNIKÓW · ZŁOTO</div>' +
@@ -1306,11 +1309,11 @@ function renderSelectionPanel(): void {
           const recipe = RECRUITMENT_RECIPES[unitClass];
           if (recipe.source !== "mercenary") return "";
           const mercenaryClass = unitClass as MercenaryUnitClass;
-          const enabled = canHireMercenary(mercenaryClass, simulation.gold, gameOutcome) && !paused;
+          const enabled = canHireMercenary(mercenaryClass, simulation.gold, gameOutcome, simulation.unemployed) && simulation.villagers.some(v=>v.status==="idle") && !paused;
           return '<div class="dialog-row"><span>' + recruitPicker + '</span>' +
             '<button type="button" data-hire-mercenary="' + mercenaryClass + '" data-camp-id="' + entity.id + '"' + (enabled ? '' : ' disabled') + '>' + recipe.goldCost + ' ZŁ</button></div>';
         }).join("") +
-        '<p class="dialog-note">Najemnicy pojawiają się od razu. Nie zużywają bezrobotnych mieszkańców ani wyposażenia.</p></div>'
+        '<p class="dialog-note">Najemnicy zużywają po jednym bezrobotnym, ale nie wyposażenie.</p></div>'
       : '';
     const botEconomyMarkup = entity.id === "enemy-stockpile"
       ? '<div class="selection-meta">ZAPASY BOTLORDA <b>' +
@@ -1461,7 +1464,7 @@ function renderSelectionPanel(): void {
   contextContent.querySelectorAll<HTMLButtonElement>("[data-recruit-unit]").forEach((button) => {
     button.addEventListener("click", () => {
       const unitClass = button.dataset.recruitUnit as RecruitableUnitClass | undefined;
-      if (unitClass && Object.hasOwn(RECRUITMENT_RECIPES, unitClass)) recruitAtBarracks(unitClass);
+      if (unitClass && Object.hasOwn(RECRUITMENT_RECIPES, unitClass)) recruitAtBarracks(unitClass, button.dataset.recruitBuilding);
     });
   });
   contextContent.querySelectorAll<HTMLButtonElement>("[data-hire-mercenary]").forEach((button) => {
@@ -1615,7 +1618,7 @@ function screenToWorld(screenX: number, screenY: number): { x: number; y: number
 function findEntityAt(x:number,y:number,screen?:{x:number;y:number}):GameEntity|null {
   const camera=selectionCamera();
   const point=screen??worldToViewport({x,y},camera);
-  const unit=screen ? pickVisibleUnit(entities,world.grid,camera,flattenLatched||temporaryFlatten,point,
+  const unit=screen ? pickVisibleUnit(entities.filter(e=>e.group.visible),world.grid,camera,flattenLatched||temporaryFlatten,point,
     Math.max(10,cellSizeForDensity(effulgence.getSettings().density)[1]*1.05,12.5*zoom)) : null;
   if(unit)return unit;
   // Buildings are picked by their reserved area rather than a fixed circular radius.
@@ -2837,7 +2840,7 @@ function invalidateTerrainVisuals():void {
 function renderMinimap(terrainChanged = false): void {
   if (terrainChanged) invalidateTerrainVisuals();
   world.surface.refresh(entities);
-  minimapRenderer.render(world.grid, entities, simulation.villagers, selectedIds,
+  minimapRenderer.render(world.grid, entities.filter(e=>e.group.visible), simulation.villagers, selectedIds,
     currentMinimapCamera(), minimapViewportSize(), CAMPFIRE);
 }
 
@@ -3190,7 +3193,7 @@ function loadGame(): void {
     isRecord(entry) && typeof entry.id === "string" &&
     (allowedBaseIds.has(entry.id) || /^(guard|archers|riders|raiders)-u\d+$/.test(entry.id) ||
       /^bot-(raiders|slaves)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      /^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks)-\d+(?:-u\d+)?$/.test(entry.id) ||
       /^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-\d+(?:-u\d+)?$/.test(entry.id) ||
       /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
       /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
@@ -3310,7 +3313,7 @@ function loadGame(): void {
       entity.stance = "aggressive";
       botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
     }
-    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights)-(\d+)(?:-u\d+)?$/) ??
+    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks)-(\d+)(?:-u\d+)?$/) ??
       id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-(\d+)(?:-u\d+)?$/);
     if (!entity && recruitedMatch) {
       entity = createCombatUnit(
@@ -3964,6 +3967,14 @@ function updateCombat(deltaSeconds: number): void {
   const alivePlayerUnits = aliveEntities.filter((entity) => entity.kind === "unit" && entity.team === "player");
   const aliveEnemyUnits = aliveEntities.filter((entity) => entity.kind === "unit" && entity.team === "enemy");
   const combatIndex = new CombatSpatialIndex(aliveEntities);
+  let concealedSelection = false;
+  for(const entity of aliveEnemyUnits) {
+    if(entity.unitClass!=="assassins")continue;
+    const visible = combatIndex.visibleTo(world.grid, entity, "player");
+    if(entity.group.visible!==visible) entity.group.visible=visible;
+    if(!visible && selectedIds.delete(entity.id)) concealedSelection=true;
+  }
+  if(concealedSelection) updateSelection();
   const entityById = new Map(entities.map((entity) => [entity.id, entity]));
   const moatTargets = entities.filter((entity) => entity.fortificationKind === "moat");
   // Keep an open gate passable until hostile units have cleared its tile.
@@ -4008,7 +4019,7 @@ function updateCombat(deltaSeconds: number): void {
     let target: GameEntity | undefined;
     let bestDistanceSquared = 280 * 280;
     for (const candidate of candidates) {
-      if (candidate.health <= (pendingProjectileDamage.get(candidate.id) ?? 0)) continue;
+      if (candidate.health <= (pendingProjectileDamage.get(candidate.id) ?? 0) || !combatIndex.visibleTo(world.grid,candidate,tower.team)) continue;
       const dx = candidate.x - tower.x;
       const dy = candidate.y - tower.y;
       const distanceSquared = dx * dx + dy * dy;
@@ -4067,7 +4078,7 @@ function updateCombat(deltaSeconds: number): void {
     }
     let target = unit.attackTargetId ? entityById.get(unit.attackTargetId) : undefined;
     const origin = unit.stanceReturnTarget ?? { x: unit.x, y: unit.y };
-    if (unit.attackTargetId && (!target || !isHostile(unit, target) ||
+    if (unit.attackTargetId && (!target || !isHostile(unit, target) || !combatIndex.visibleTo(world.grid,target,unit.team) ||
         (unit.automaticAttack && !automaticTargetValid(world.grid, unit, target, origin)))) {
       resetCombatTarget(unit);
       unit.moveTarget = undefined;
@@ -4077,7 +4088,7 @@ function updateCombat(deltaSeconds: number): void {
 
     // Ordinary move and work orders are not interrupted by opportunistic combat.
     // Attack-move is explicitly allowed to pause and resume.
-    const marching = !!unit.movementOrders?.length || (!!unit.moveTarget && !unit.attackMoveTarget && !unit.stanceReturnTarget);
+    const marching = !!unit.movementOrders?.length || (!!unit.moveTarget && (!unit.attackMoveTarget && !unit.stanceReturnTarget || canShootWhileMoving(unit.unitClass)));
     // Mounted archers fire opportunistically without cancelling a move order.
     if (!target && marching && canShootWhileMoving(unit.unitClass) && unit.attackCooldown === 0 && unit.combatThinkCooldown === 0) {
       unit.combatThinkCooldown = 0.25;

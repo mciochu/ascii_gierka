@@ -3881,7 +3881,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendNetwork(command:MatchCommand):Promise<void>{
- if(!networkRuntime||networkBusy||paused)return;
+ if(!networkRuntime||networkRuntime.closed||networkBusy||paused)return;
  networkBusy=true;networkEpoch++;
  try{acceptNetwork(await networkRuntime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
  catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
@@ -3895,7 +3895,7 @@ function initializeNetwork():void{
  acceptNetwork(networkState);centerCamera();renderBuildCategory();
  setStatus("MULTIPLAYER · sterujesz własną armią, rozkazy wykonuje serwer.");
  window.setInterval(async()=>{
-  if(networkPolling||networkBusy||networkFinished)return;
+  if(networkRuntime.closed||networkPolling||networkBusy||networkFinished)return;
   networkPolling=true;const epoch=networkEpoch;
   try{const state=await networkRuntime.fetch();if(epoch===networkEpoch&&!networkBusy)acceptNetwork(state);}
   catch{setStatus("Połączenie z serwerem przerwane — ponawianie.");}

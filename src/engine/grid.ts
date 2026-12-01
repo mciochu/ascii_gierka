@@ -318,7 +318,7 @@ function octileDistance(col: number, row: number, targetCol: number, targetRow: 
 }
 
 /** A* route on the shared Stronghold grid. Buildings, walls, water and cliffs are hard blockers. */
-export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint): WorldPoint[] | null {
+export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint, maxVisited = Infinity): WorldPoint[] | null {
   const startTile = worldToCell(grid, start);
   const targetTile = worldToCell(grid, destination);
   if (!startTile || !targetTile) return null;
@@ -353,12 +353,14 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
     [-1, -1], [1, -1], [-1, 1], [1, 1]
   ];
 
+  let visited = 0;
   while (open.size > 0) {
     const currentEntry = open.pop();
     if (!currentEntry) break;
     const currentIndex = currentEntry.index;
     if (closed[currentIndex] || currentEntry.cost > costs[currentIndex]!) continue;
     if (currentIndex === targetIndex) break;
+    if (++visited > maxVisited) return null;
     closed[currentIndex] = 1;
 
     const current = grid.tiles[currentIndex]!;

@@ -52,7 +52,8 @@ test("panel wojska wystawia wszystkie trzy postawy", () => {
     assert.ok(main.includes('data-stance="' + stance + '"'), "brak postawy " + stance);
   }
   assert.match(main, /function setUnitStance/);
-  assert.match(main, /const acquireRange = unit\.stance === "aggressive"/);
+  assert.match(main, /CombatSpatialIndex/);
+  assert.match(main, /automaticTargetValid/);
 });
 
 test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => {

@@ -31,6 +31,11 @@ export interface GameEntity {
   /** Throttle expensive A* retry checks for obstructed attack-move orders. */
   pathRetryCooldown?: number;
   attackTargetId?: string;
+  /** Automatic target is bounded by the local engagement origin. */
+  automaticAttack?: boolean;
+  combatThinkCooldown?: number;
+  combatRouteCooldown?: number;
+  combatRouteGoal?: { x: number; y: number };
   attackMoveTarget?: { x: number; y: number };
   moveTarget?: { x: number; y: number };
   movementQueue?: { x: number; y: number }[];
@@ -244,6 +249,7 @@ function entity(
 
   return {
     group, id, name, kind, description, role, x, y, health, maxHealth: 100, team, unitClass,
+    stance: kind === "unit" ? "defensive" : undefined,
     moveSpeed: unitClass === "cavalry" ? 142 : unitClass === "archers" ? 82 : unitClass === "crossbowmen" ? 72 : 94,
     attackDamage: unitClass === "archers" ? 11 : unitClass === "crossbowmen" ? 16 : unitClass === "swordsmen" ? 15 : unitClass === "cavalry" ? 14 : 9,
     attackRange: unitClass === "archers" ? 150 : unitClass === "crossbowmen" ? 185 : unitClass === "cavalry" ? 48 : 55

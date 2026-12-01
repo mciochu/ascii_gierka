@@ -3270,6 +3270,7 @@ function loadGame(): void {
     if (record.moatWorkMode === "dig" || record.moatWorkMode === "fill") entity.moatWorkMode = record.moatWorkMode;
     entity.health = Math.max(0, Math.min(entity.maxHealth, Number(record.health)));
     entity.group.position.set(entity.x, entity.y);
+    world.updateEntityVisualElevation(entity);
     entity.group.zIndex = entity.x + entity.y + (entity.kind === "building" ? 12.5 : 0);
     if (typeof record.attackDamage === "number" && Number.isFinite(record.attackDamage)) entity.attackDamage = Math.max(0, record.attackDamage);
     if (typeof record.attackRange === "number" && Number.isFinite(record.attackRange)) entity.attackRange = Math.max(0, record.attackRange);
@@ -4100,6 +4101,7 @@ app.ticker.add((ticker) => {
   for (const entity of entities) {
     if (entity.kind === "unit") {
       moveUnit(entity, deltaSeconds);
+      world.updateEntityVisualElevation(entity);
       entity.group.zIndex = entity.x + entity.y;
     }
   }

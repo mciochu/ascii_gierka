@@ -23,4 +23,21 @@ Skrypt uruchamia dwie niezależne sesje Chromium (1440×900 i 390×844) i sprawd
 
 ## Dalsze etapy
 
-Na razie nie ma startu meczu, synchronizacji rozgrywki, ustawień mapy, czatu ani persystencji pokoi. Serwer lobby nie ładuje silnika RTS. W kolejnych etapach można rozszerzyć kontrakt o ustawienia meczu i autorytatywną symulację, bez przepisywania menu. Przed publicznym udostępnieniem na większą skalę warto dodać limity żądań per klient, TLS i odporność na restart.
+Pierwszy etap lobby nie zawierał startu meczu ani synchronizacji. Etap 2 poniżej dodaje podstawową autorytatywną rozgrywkę. Ustawienia mapy, czat i persystencja pokoi pozostają do zrobienia. Przed publicznym udostępnieniem na większą skalę warto dodać limity żądań per klient, TLS i odporność na restart.
+
+## Etap 2 — działająca rozgrywka PvP 1 na 1
+
+Po gotowości dwóch graczy gospodarz rozpoczyna mecz na mapie Zamek graniczny 200×200. Obaj klienci automatycznie otwierają widok meczu. Serwer `bin/match.mjs` przechowuje jedyny autorytatywny stan: dwa oddzielne zapasy, populacje, budynki, jednostki, rozkazy, ścieżki, obrażenia i wynik. Korzysta z istniejących `grid.ts`, `placement.ts` i `warfare.ts`. Wspólny kontrakt i katalog pierwszej wersji sieciowej są w `src/multiplayer/rules.ts`; `match-view.ts` renderuje stan (Canvas 2D, ASCII, kamera, minimapa, HUD). Nie korzysta z lokalnych zapisów ani bota single-player.
+
+API POST start/match/command wymaga tokena sesji i sprawdza właściciela jednostki, cel, teren, zasoby i rekrutację. Klient pobiera migawkę co 300 ms; serwer wykonuje kroki symulacji 100 ms podczas żądań. Brak kontaktu z graczem ponad 15 s wstrzymuje mecz; po 120 s jego sesja wygasa i przeciwnik wygrywa. Opuszczenie pokoju oznacza poddanie. Limit 20 pokoi z meczem, 100 jednostek i 70 budowli na stronę. Brak trwałego zapisu i wznowienia po restarcie/odświeżeniu strony.
+
+Obsługiwane: marsz grup, atak, stop, lokalna walka automatyczna, rekrutacja 14 typów jednostek bojowych, 16 typów budowli (wliczając startowy donżon), prosta produkcja surowców i wyposażenia, populacja, mury, automatyczny ostrzał wież, wybór produktu warsztatów, rozbiórka, zwycięstwo po zabiciu lorda lub poddaniu. Budowanie w promieniu 26 pól od własnego donżonu. Obie strony startują z równymi zasobami i wojskiem.
+
+**Zakres pierwszej wersji:** osobny uproszczony widok sieciowy; jeszcze nie przeniesiono pełnej gospodarki single-player (fizycznego transportu i pracowników), wszystkich 56 budynków, machin, zdolności specjalnych, fos i bram, obsady murów, pocisków i ognia, zaawansowanego unikania kolizji jednostek ani importowanej mapy. Brak mgły wojny i trwałych kont; nie jest to finalny multiplayer. Nie zmieniono trybu jednoosobowego. Stan meczu jest w pamięci, restart serwera kończy mecze.
+
+```bash
+npm run verify
+DIST_DIR="$PWD/dist" bash scripts/chat-browser-test.sh match
+```
+
+Test Playwright uruchamia dwie niezależne sesje, startuje mecz z lobby, wykonuje rzeczywiste kliknięcia rekrutacji, budowy i ruchu na mapie, weryfikuje synchronizację oraz poddanie. Testy serwera osobno sprawdzają własność, koszty, pauzę, walkę i zwycięstwo przez zabicie lorda.

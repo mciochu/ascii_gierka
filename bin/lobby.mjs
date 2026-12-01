@@ -25,12 +25,12 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     return {id:tokenGenerator(),token:tokenGenerator(),nick:clean(nick,2,24,"Nick"),ready:false,seen:now()};
   }
   function view(room,p){
-    return {code:room.code,name:room.name,hostId:room.hostId,selfId:p.id,capacity:MAX_PLAYERS,
+    return {code:room.code,name:room.name,hostId:room.hostId,selfId:p.id,capacity:MAX_PLAYERS,visibility:room.visibility,
       players:room.players.map(({id,nick,ready})=>({id,nick,ready})),phase:"lobby"};
   }
   function getRoom(raw){
     const code=codeOf(raw);
-    if(!/^[A-Z2-9]{6}$/.test(code))fail(400,"Wpisz sześci znakowy kod pokoju.");
+    if(!/^[A-Z2-9]{6}$/.test(code))fail(400,"Wpisz sześcioznakowy kod pokoju.");
     const room=rooms.get(code);if(!room)fail(404,"Pokój nie istnieje lub wygasł.");return room;
   }
   function auth(room,token){
@@ -40,12 +40,15 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
   }
   function handle(action,body){
     prune();
+    if(action==="list")return {rooms:[...rooms.values()].filter(r=>r.visibility==="public").map(r=>({code:r.code,name:r.name,host:r.players.find(p=>p.id===r.hostId)?.nick??"",players:r.players.length,capacity:MAX_PLAYERS})).sort((a,b)=>Number(a.players>=a.capacity)-Number(b.players>=b.capacity))};
     if(action==="create"){
       if(rooms.size>=MAX_ROOMS)fail(503,"Limit pokoi osiągnięty. Spróbuj później.");
       const p=player(body.nick),name=clean(body.name,2,36,"Nazwa pokoju");
       let code;for(let i=0;i<50;i++){const c=codeGenerator();if(!rooms.has(c)){code=c;break;}}
       if(!code)fail(503,"Nie można utworzyć kodu.");
-      const room={code,name,hostId:p.id,players:[p]};rooms.set(code,room);
+      const visibility=body.visibility??"public";
+      if(visibility!=="public"&&visibility!=="private")fail(400,"Nieprawidłowa widoczność pokoju.");
+      const room={code,name,visibility,hostId:p.id,players:[p]};rooms.set(code,room);
       return {token:p.token,room:view(room,p)};
     }
     const room=getRoom(body.code);
@@ -67,7 +70,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
   }
   return {handle};
 }
-const actions=new Set(["create","join","state","ready","leave"]);
+const actions=new Set(["list","create","join","state","ready","leave"]);
 export function createLobbyHandler(store=createLobbyStore()){
   return async function lobby(req,res,pathname){
     const prefix="/api/lobby/";

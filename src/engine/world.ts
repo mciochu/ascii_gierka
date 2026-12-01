@@ -1,3 +1,4 @@
+import {WATCHTOWER_HEALTH} from "./town-rules.ts";
 import { TerrainSurface } from "./terrain-surface";
 import { Container, Graphics } from "pixi.js";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
@@ -672,7 +673,7 @@ export function createWatchtower(
   return entity(
     group, id, botTower ? "Wieża strażnicza wroga" : "Wieża strażnicza", "building",
     "Posterunek obserwacyjny nad traktem. Zwiększa kontrolę nad okolicą i ostrzega przed zagrożeniem.",
-    botTower ? "OBRONA · WRÓG" : "OBRONA · POSTERUNEK", x, y, 100, undefined, team
+    botTower ? "OBRONA · WRÓG" : "OBRONA · POSTERUNEK", x, y, WATCHTOWER_HEALTH, undefined, team
   );
 }
 

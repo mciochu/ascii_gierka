@@ -141,11 +141,14 @@ export function createGameSession(players,now=0,options={}){
  function refreshEconomy(s){
   const state=s.economy;
   s.stock.gold=state.gold;
-  s.stock.horse=owned(s.side,"building").filter(b=>b.type==="stables").reduce((n,b)=>n+(b.specialStock??0),0);
-  for(const id of Object.keys(RESOURCE_DEFINITIONS))s.stock[id]=getResourceTotal(state.logistics,id);
+  const buildings=owned(s.side,"building");
+  s.stock.horse=buildings.reduce((n,b)=>n+(b.type==="stables"?b.specialStock??0:0),0);
+  for(const id of Object.keys(RESOURCE_DEFINITIONS))s.stock[id]=0;
+  for(const storage of state.logistics.storages)for(const [id,n] of Object.entries(storage.inventory))if(Object.hasOwn(RESOURCE_DEFINITIONS,id))s.stock[id]+=n;
   s.population=state.population;s.housing=state.housing;s.employed=state.population-state.unemployed;
-  for(const e of owned(s.side,"building")){
-   const site=state.worksites.find(w=>w.id===e.id);
+  const sites=new Map(state.worksites.map(w=>[w.id,w]));
+  for(const e of buildings){
+   const site=sites.get(e.id);
    if(site){e.workers=site.workerIds.length;e.progress=site.productionProgress??0;e.waiting=site.waitingReason??"";e.output=site.outputVariant??e.output;}
   }
  }
@@ -246,10 +249,10 @@ export function createGameSession(players,now=0,options={}){
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
   if(tick%50===0)for(const s of sides)if(s.controller==="ai"&&!s.eliminated)advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
-  const live=[...entities.values()];
+  const live=[...entities.values()],fearMultipliers=sides.map(s=>getFearDamageMultiplier(s.economy.fear));
   routeCursor=advanceWorldFrame({grid,entities:live,fireSystem,projectiles,hooks:{
     launch:(unit,target,damage)=>launch(unit,target,damage,live),
-    fearMultiplier:unit=>getFearDamageMultiplier(sides[unit.side].economy.fear),
+    fearMultiplier:unit=>fearMultipliers[unit.side],
     isBot:()=>false
   }},STEP,routeCursor,{
     removeDefeated:()=>{}, // dead records are removed atomically after the frame

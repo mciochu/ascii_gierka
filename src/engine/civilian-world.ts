@@ -59,14 +59,13 @@ function advanceVillagerRoute(grid:WorldGrid,villager: Villager, gameDelta: numb
 
 export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,gameDelta:number,services?:{team:GameEntity["team"];entities:readonly GameEntity[];fireSystem:FireSystemState}):void{
   if (gameDelta > 0) advanceProduction(simulation, gameDelta);
-  const getWorksite = (villager: Villager) =>
-    simulation.worksites.find((site) => site.id === (villager.returnWorksiteId ?? villager.worksiteId));
-  const getStorage = (storageId: string | undefined) =>
-    simulation.logistics.storages.find((storage) => storage.id === storageId);
+  const sites=new Map(simulation.worksites.map(site=>[site.id,site])),stores=new Map(simulation.logistics.storages.map(storage=>[storage.id,storage]));
+  const getWorksite = (villager: Villager) => sites.get(villager.returnWorksiteId??villager.worksiteId??"");
+  const getStorage = (storageId: string | undefined) => stores.get(storageId??"");
   const sendWorkerBack = (villager: Villager): void => {
-    const home=simulation.worksites.find(w=>w.id===villager.worksiteId&&w.enabled!==false);
+    const home=sites.get(villager.worksiteId??"");
     villager.serviceTarget=undefined;
-    if(home){villager.returnWorksiteId=home.id;villager.status="returning-to-work";villager.gatherReady=false;}
+    if(home&&home.enabled!==false){villager.returnWorksiteId=home.id;villager.status="returning-to-work";villager.gatherReady=false;}
     else{villager.status="returning-to-campfire";villager.worksiteId=undefined;villager.returnWorksiteId=undefined;villager.role="laborer";}
     villager.moveTarget = undefined;
     villager.movementQueue = [];
@@ -114,7 +113,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
     const orphanCargo=!!villager.cargo?.length&&(lostSite||lostStorage||!villager.worksiteId&&villager.status!=="leaving");
     if(orphanCargo){
       const cargo=villager.cargo!;
-      if(lostSite||!villager.worksiteId){if(!simulation.worksites.some(w=>w.id===villager.worksiteId&&w.enabled!==false)){villager.worksiteId=undefined;villager.role="laborer";}villager.returnWorksiteId=undefined;}
+      if(lostSite||!villager.worksiteId){if(!(sites.has(villager.worksiteId??"")&&sites.get(villager.worksiteId??"")?.enabled!==false)){villager.worksiteId=undefined;villager.role="laborer";}villager.returnWorksiteId=undefined;}
       const current=getStorage(villager.targetStorageId);
       if(!current||villager.logisticsTask!=="deliver-output"||!["hauling-output","waiting-at-storage","waiting-for-route"].includes(villager.status)){
         const storage=findStorageForBatch(simulation.logistics,cargo,villager);
@@ -123,7 +122,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       }
     }else if(!villager.cargo?.length&&(lostStorage||lostSite)){
       villager.targetStorageId=undefined;villager.logisticsTask=undefined;
-      if(lostSite){if(!simulation.worksites.some(w=>w.id===villager.worksiteId&&w.enabled!==false))villager.worksiteId=undefined;villager.returnWorksiteId=undefined;}
+      if(lostSite){if(!(sites.has(villager.worksiteId??"")&&sites.get(villager.worksiteId??"")?.enabled!==false))villager.worksiteId=undefined;villager.returnWorksiteId=undefined;}
       sendWorkerBack(villager);
     }
     if(waiting(villager))continue;

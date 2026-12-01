@@ -228,8 +228,7 @@ export function assignAvailableWorkers(state: SimulationState): number {
 }
 
 export function syncPopulationCounters(state: SimulationState): void {
-  const rustState = rustCall<SimulationState>("sync_population_counters", state);
-  if (rustState) { applyRustState(state, rustState); return; }
+  // Derived presentation counters do not need a full mutable-state WASM round trip.
   state.population = state.villagers.length;
   state.unemployed = state.villagers.filter((villager) => villager.status === "idle").length;
   state.churches = state.worksites.filter((site) => site.kind === "religion" && site.buildingType === "church").length;
@@ -321,8 +320,7 @@ export function createSimulation(): SimulationState {
 
 /** Legacy HUD totals are derived from the contents of physical warehouses. */
 export function syncResourceCounters(state: SimulationState): void {
-  const rustState = rustCall<SimulationState>("sync_resource_counters", state);
-  if (rustState) { applyRustState(state, rustState); return; }
+  // Inventory is already authoritative; read derived totals without serializing workers.
   state.food = getFoodTotal(state.logistics);
   state.foodTypes = getFoodTypes(state.logistics);
   state.wood = getResourceTotal(state.logistics, "wood");
@@ -331,8 +329,6 @@ export function syncResourceCounters(state: SimulationState): void {
 }
 
 export function totalResource(state: SimulationState, resource: ResourceId): number {
-  const rustValue = rustCall<number>("total_resource", state, { resource });
-  if (rustValue !== null) return rustValue;
   return getResourceTotal(state.logistics, resource);
 }
 
@@ -455,6 +451,7 @@ export function collectProductionOutput(state:SimulationState,villagerId:string)
 export function advanceProduction(state: SimulationState, deltaSeconds: number): void {
  const delta=Math.max(0,deltaSeconds);if(delta<=0)return;
  const villagers=new Map(state.villagers.map(v=>[v.id,v]));
+ const workMultiplier=getFearWorkMultiplier(state.fear);
  for(const site of state.worksites){
   if(site.kind==="inn"){
    if(site.enabled===false){site.waitingReason="Wstrzymano";continue;}
@@ -494,7 +491,7 @@ export function advanceProduction(state: SimulationState, deltaSeconds: number):
    carrier.status="gathering";carrier.moveTarget=undefined;carrier.movementQueue=[];site.waitingReason="Droga do źródła surowca";continue;
   }
   if(!(site.productionProgress??0))site.activeOutputVariant=site.outputVariant??recipe.output.resource;
-  site.waitingReason=undefined;site.productionProgress=(site.productionProgress??0)+delta*getFearWorkMultiplier(state.fear);
+  site.waitingReason=undefined;site.productionProgress=(site.productionProgress??0)+delta*workMultiplier;
   if(site.productionProgress>=recipe.cycleSeconds){
    site.productionProgress=0;site.productionCycles=(site.productionCycles??0)+1;
    site.pendingOutputs=productionBatch(site.productionType,site.productionCycles,site.activeOutputVariant??site.outputVariant);site.activeOutputVariant=undefined;site.pendingOutput=undefined;
@@ -555,11 +552,10 @@ export function getFearDamageMultiplier(fear: number): number {
 }
 
 export function activeInnCount(state: SimulationState): number {
-  const rustValue = rustCall<number>("active_inn_count", state);
-  if (rustValue !== null) return rustValue;
+  const working=new Set(state.villagers.filter(v=>v.status==="working").map(v=>v.id));
   return state.worksites.filter((site) =>
     site.kind === "inn" && site.enabled !== false && (site.inputBuffer?.beer??0)+1e-6>=INN_MONTHLY_BEER && site.workerIds.some((id) =>
-      state.villagers.some((villager) => villager.id === id && villager.status === "working")
+      working.has(id)
     )
   ).length;
 }

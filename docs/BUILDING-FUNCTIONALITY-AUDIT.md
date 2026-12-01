@@ -37,3 +37,22 @@ Headless synthetic 400x400, four factions, 200 ticks (first 20 warm-up), same fi
 | 500 | 348 | 28.11 / 34.90 | 35.41 / 69.21 |
 
 500 exceeds the normal 280-building total limit. This test is not browser FPS or a guarantee of production capacity. Improved blocked-route scenario at 100 buildings; large scenarios regress compared with the previous baseline and still require optimization. Reproducible script: scripts/building-benchmark.mjs. Remaining gates: full long-duration economy and AI campaigns, visual inspector matrix at seven sizes, final real browser match and larger-load optimization. No production deployment.
+
+## Fourth implementation tranche — economy performance and extended campaigns
+Base: fc83e8a. Derived population/inventory counters now use the authoritative state directly rather than passing all workers, stocks and routes through the WASM JSON ABI. Rust still performs population simulation, monthly settlements and existing mutations. Counter equivalence with Rust is explicitly tested. Indexed worksites and stores and cached per-tick fear multipliers avoid repeated searches. AI retains worker reserves, limits construction attempts, reserves gold and delays expensive military expansion until the economy is stronger.
+
+Headless synthetic benchmark (same fixture, map 400x400, four factions, 200 ticks, last 180 measured; prior recorded run vs this run):
+| Buildings | Workers | Prior mean / p95 (ms) | New mean / p95 (ms) |
+|---:|---:|---:|---:|
+| 50 | 80 | 6.04 / 8.43 | 3.02 / 4.21 |
+| 100 | 80 | 10.77 / 27.31 | 5.84 / 23.97 |
+| 250 | 174 | 24.53 / 60.49 | 14.08 / 52.84 |
+| 500 | 348 | 35.41 / 69.21 | 17.30 / 48.08 |
+
+The 500-building fixture exceeds the normal 280-building total limit. Means improved relative to the preceding tranche and the original baseline, but p95 at 250/500 remains worse than the original pre-defense baseline. Not browser FPS or a guarantee of production capacity.
+
+New Rust/WASM economy regression: 360 simulated seconds, thirteen worksites, no initial intermediate goods, physical production chains, workshop pause/resume, exact material accounting across inventories, cargo, pending outputs, input buffers, and monthly food/beer sinks. The fixture starts with initial food and wood, with isolated worksites rather than a full built settlement. All checks passed.
+
+Actual four-AI GameSession campaign on 200x200: 360 simulated seconds, repeated JSON checkpoint/reload every 60 s, resource, storage and worker reference invariants passed. Before AI changes the match ended at 257.5 s, the surviving AI had 10 gold and 6 residents. After changes, three factions remained active at 360 s, each with 14 buildings, 10–11 residents, 3 idle residents, 356–480 gold and food reserves; two built hops/brewery/inn, one built iron mine/blacksmith/armourer. One campaign is not proof of optimal AI balance. Reproduce with node scripts/ai-campaign.mjs 360.
+
+Full npm run verify: 375 JS/TS passed, 3 optional skips, 0 failures, 5 Rust tests passed, TypeScript/Vite/WASM verification passed. Remaining: full visual inspector audit across seven sizes, final real browser multiplayer check (previous run 6/7), broader campaigns and reducing worst-case route spikes. No production deployment.

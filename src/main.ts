@@ -29,7 +29,7 @@ import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import { advanceUnitRoute, planMovementRoute, installRoute, formationDestinations, enqueueMovementOrder, clearMovementOrder, tickMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
-import { CombatSpatialIndex, canFight, isHostile, isRangedUnit, canStrike, automaticTargetValid, approachRoute, distance } from "./engine/unit-ai";
+import { wallLanding, CombatSpatialIndex, canFight, isHostile, isRangedUnit, canStrike, automaticTargetValid, approachRoute, distance } from "./engine/unit-ai";
 import {
   createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
@@ -67,7 +67,7 @@ import {
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
 import {
-  canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
+  freeWarhorses, attackMultiplier, parseRecruitId, canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
   type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
 } from "./engine/warfare";
 import {
@@ -118,6 +118,7 @@ const TOWN_BUILD_COSTS: Record<TownBuildingType, { wood: number; gold: number }>
   hovel: { wood: 6, gold: 0 }, chapel: { wood: 0, gold: 250 },
   church: { wood: 0, gold: 500 }, cathedral: { wood: 0, gold: 1000 },
   inn: { wood: 20, gold: 100 }, good: { wood: 0, gold: 20 }, bad: { wood: 0, gold: 40 },
+  stables: { wood: 20, gold: 200 },
   "mercenary-camp": { wood: 0, gold: 150 }
 };
 type SavedEntity = Omit<GameEntity, "group">;
@@ -289,6 +290,7 @@ interface CombatProjectile {
   duration: number;
   damage: number;
   glyph: GlyphDisplay;
+  incendiary?: boolean;
 }
 const combatProjectiles: CombatProjectile[] = [];
 const simulation = createSimulation();
@@ -434,7 +436,7 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   }
   const types: Record<string, TownBuildingType> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral", inn: "inn",
-    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp"
+    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp", stables: "stables"
   };
   const type = types[itemId];
   if (!type) return false;
@@ -616,8 +618,8 @@ function selectBuildItem(itemId: string): void {
     setStatus(item.name + ": " + (item.note ?? "Mechanika nie jest jeszcze dostępna."));
     return;
   }
-  const stageThreeBuildings = ["hovel", "chapel", "church", "cathedral", "inn", "good-things", "bad-things"];
-  if (itemId === "watchtower" || stageThreeBuildings.includes(itemId) || STAGE4_BUILDING_IDS.includes(itemId)) {
+  const stageThreeBuildings = ["stables", "mercenary-post", "hovel", "chapel", "church", "cathedral", "inn", "good-things", "bad-things"];
+  if (itemId === "watchtower" || stageThreeBuildings.includes(itemId) || FORTIFICATION_BUILDING_IDS.includes(itemId) || STAGE4_BUILDING_IDS.includes(itemId)) {
     setMode("build");
     setStatus([item.name, item.cost, "Wybierz wolne pole na mapie."].filter(Boolean).join(" · "));
     return;
@@ -942,6 +944,12 @@ function recruitmentSpawnPoint(sourceBuildingId: string): { x: number; y: number
   return candidates[0] ? { x: candidates[0].x, y: candidates[0].y } : null;
 }
 
+function availableWarhorses(): number {
+  const stables = entities.filter((e) => e.team === "player" && e.health > 0 && e.id.startsWith("stables-")).length;
+  const knights = entities.filter((e) => e.team === "player" && e.health > 0 && e.unitClass === "knights").length;
+  return freeWarhorses(stables, knights);
+}
+
 function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   if (paused || gameOutcome !== "playing") {
     setStatus("Rekrutacja jest dostępna wyłącznie podczas aktywnej rozgrywki.");
@@ -950,6 +958,10 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   const recipe = RECRUITMENT_RECIPES[unitClass];
   if (!recipe || recipe.source !== "barracks") return;
   const requirements = recipe.requirements;
+  if (unitClass === "knights" && availableWarhorses() < 1) {
+    setStatus("Rycerz wymaga wolnego konia. Jedna stajnia zapewnia cztery wierzchowce.");
+    return;
+  }
   const primaryStock = totalResource(simulation, requirements[0]!);
   const hasEquipment = requirements.every((resource) => totalResource(simulation, resource) >= 1);
   if (!canRecruitUnit(unitClass, simulation.unemployed, primaryStock, gameOutcome, simulation.gold) ||
@@ -1290,10 +1302,10 @@ function renderSelectionPanel(): void {
           if (!primary) return "";
           const stocks = recipe.requirements.map((resource) => totalResource(simulation, resource));
           const hasEquipment = stocks.every((amount) => amount >= 1);
-          const enabled = canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 0, gameOutcome, simulation.gold) &&
+          const enabled = (unitClass !== "knights" || availableWarhorses() > 0) && canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 0, gameOutcome, simulation.gold) &&
             hasEquipment && simulation.villagers.some((villager) => villager.status === "idle") && !paused;
           const gear = recipe.requirements.map((resource, index) => RESOURCE_DEFINITIONS[resource].name + ": " + wholeStock(stocks[index] ?? 0)).join(" · ");
-          return '<div class="dialog-row"><span>' + recruitPicker + '<small>' + gear + ' · ' + recipe.goldCost + ' zł</small></span>' +
+          return '<div class="dialog-row"><span>' + recruitPicker + '<small>' + gear + (unitClass === "knights" ? " · Wolne konie: " + availableWarhorses() : "") + ' · ' + recipe.goldCost + ' zł</small></span>' +
             '<button type="button" data-recruit-unit="' + unitClass + '"' + (enabled ? '' : ' disabled') + '>ZWERBUJ</button></div>';
         }).join("") +
         '<p class="dialog-note">Koszary zużywają jednego bezrobotnego, wymagane wyposażenie z Zbrojowni i złoto.</p></div>'
@@ -1320,7 +1332,7 @@ function renderSelectionPanel(): void {
         ' <b>' + wholeProgress(entity.workProgress ?? 0) + '% · ' +
         entities.filter((unit) => unit.moatWorkTargetId === entity.id).length + ' PRACUJĄCYCH</b></div>'
       : '';
-    const gateMarkup = entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large"
+    const gateMarkup = entity.team === "player" && (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large")
       ? '<div class="worksite-controls"><div class="selection-meta">BRAMA · KONTROLA PRZEJŚCIA</div><button type="button" data-gate-toggle="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
         (entity.gateOpen ? 'ZAMKNIJ BRAMĘ' : 'OTWÓRZ BRAMĘ') + '</button><button type="button" data-gate-auto="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
         (entity.gateAutoClose === false ? 'WŁĄCZ AUTOZAMYKANIE' : 'WYŁĄCZ AUTOZAMYKANIE') + '</button><p class="dialog-note">' +
@@ -2065,7 +2077,7 @@ function placeTownBuilding(itemId: string, x: number, y: number): void {
   if (paused) { setStatus("Gra jest wstrzymana — budowanie jest niedostępne."); return; }
   const types: Record<string, TownBuildingType> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral", inn: "inn",
-    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp"
+    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp", stables: "stables"
   };
   const type = types[itemId];
   if (!type) { setStatus("Ta budowla nie jest jeszcze dostępna."); return; }
@@ -2136,6 +2148,7 @@ function placeTownBuilding(itemId: string, x: number, y: number): void {
       ? "Współczynnik strachu: " + simulation.fear + "."
       : type === "inn"
         ? "Karczmarz obsadza gospodę. Dostawy piwa ze Składu zostaną uruchomione w etapie 4."
+        : type === "stables" ? "W koszarach można przydzielić cztery wierzchowce."
         : type === "mercenary-camp"
           ? "Obóz jest gotowy do wynajmowania pojedynczych żołnierzy za złoto."
           : "Miejsce pracy dla kapłana utworzone.";
@@ -3184,10 +3197,9 @@ function loadGame(): void {
     isRecord(entry) && typeof entry.id === "string" &&
     (allowedBaseIds.has(entry.id) || /^(guard|archers|riders|raiders)-u\d+$/.test(entry.id) ||
       /^bot-(raiders|slaves)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^mercenary-(arab-archers|slaves|assassins|horse-archers)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      !!parseRecruitId(entry.id) ||
       /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
-      /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
+      /^(chapel|church|cathedral|inn|stables|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
       /^(stockpile|granary|armory)-\d+$/.test(entry.id) || /^(stockpile|granary|armory)-module-\d+$/.test(entry.id) ||
       /^(woodcutter|quarry|iron-mine|pitch-worker|apple-orchard|hunter|dairy-farm|wheat-farm|hop-farm|mill|bakery|brewery|bowyer|poleturner|blacksmith|tanner|armourer|ox-tether|market)-\d+$/.test(entry.id)) &&
     typeof entry.x === "number" && Number.isFinite(entry.x) &&
@@ -3304,18 +3316,17 @@ function loadGame(): void {
       entity.stance = "aggressive";
       botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
     }
-    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-(\d+)(?:-u\d+)?$/) ??
-      id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers)-(\d+)(?:-u\d+)?$/);
+    const recruitedMatch = parseRecruitId(id);
     if (!entity && recruitedMatch) {
       entity = createCombatUnit(
         freshWorld.layers.actors,
         id,
-        recruitedMatch[1]!,
+        recruitedMatch.unitClass,
         Number(record.x),
         Number(record.y),
         "player"
       );
-      recruitedUnitCounter = Math.max(recruitedUnitCounter, Number(recruitedMatch[2]));
+      recruitedUnitCounter = Math.max(recruitedUnitCounter, recruitedMatch.index);
     }
     const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge)-(\d+)$/);
     if (!entity && fortificationMatch) {
@@ -3332,6 +3343,8 @@ function loadGame(): void {
           freshWorld.layers.structures, freshWorld.grid, id,
           restoredFortificationKind, col, row
         ) ?? undefined;
+        if (entity && (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large") &&
+            (record.team === "enemy" || record.team === "player")) entity.team = record.team;
         if (entity && typeof record.gateOpen === "boolean" && (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large")) {
           setFortificationGate(freshWorld.grid, entity, record.gateOpen);
         }
@@ -3349,8 +3362,8 @@ function loadGame(): void {
       entity = createWatchtower(freshWorld.layers.structures, Number(record.x), Number(record.y), suffix);
       towerCounter = Math.max(towerCounter, suffix);
     }
-    if (!entity && (/^hovel-\d+$/.test(id) || /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(id) || /^fear-(good|bad)-\d+$/.test(id))) {
-      const match = id.match(/^(fear-(?:good|bad)|hovel|chapel|church|cathedral|inn|mercenary-camp)-(\d+)$/);
+    if (!entity && (/^hovel-\d+$/.test(id) || /^(chapel|church|cathedral|inn|stables|mercenary-camp)-\d+$/.test(id) || /^fear-(good|bad)-\d+$/.test(id))) {
+      const match = id.match(/^(fear-(?:good|bad)|hovel|chapel|church|cathedral|inn|stables|mercenary-camp)-(\d+)$/);
       if (match) {
         const prefix = match[1]!;
         const suffix = Number(match[2]);
@@ -3749,9 +3762,9 @@ function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fil
   if (unit.kind !== "unit" || !target.fortificationKind) return false;
   if (mode === "dig") {
     if (target.fortificationKind !== "moat-plan" ||
-        !["pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") || unit.team !== "player") return false;
+        !["spearmen", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") || unit.team !== "player") return false;
   } else if (target.fortificationKind !== "moat" || unit.team !== "enemy" ||
-      !["raiders", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") ||
+      !["raiders", "spearmen", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") ||
       entities.some((entity) => entity.fortificationKind === "bridge" &&
         entity.gridCol === target.gridCol && entity.gridRow === target.gridRow)) {
     return false;
@@ -3862,7 +3875,7 @@ function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: nu
   const distance = Math.hypot(target.x - unit.x, target.y - unit.y);
   const crossbow = unit.unitClass === "crossbowmen";
   const glyph = addGlyph(world.layers.effects, {
-    char: crossbow ? "➶" : "➳",
+    char: unit.unitClass === "slingers" ? "•" : unit.unitClass === "fire-throwers" ? "✹" : crossbow ? "➶" : "➳",
     x: unit.x,
     y: unit.y,
     size: crossbow ? 19 : 16,
@@ -3878,6 +3891,7 @@ function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: nu
     targetId: target.id,
     start: { x: unit.x, y: unit.y },
     elapsed: 0,
+    incendiary: unit.unitClass === "fire-throwers",
     duration: projectileDuration(distance, crossbow ? 520 : 680),
     damage,
     glyph
@@ -3903,6 +3917,10 @@ function advanceCombatProjectiles(
     projectile.glyph.position.set(point.x, point.y);
     projectile.glyph.rotation = Math.atan2(target.y - point.y, target.x - point.x);
     if (progress < 1) continue;
+    if (projectile.incendiary) {
+      const tile = worldToCell(world.grid, target);
+      if (tile) igniteFire(fireSystem, tile.col, tile.row, 30);
+    }
     target.health -= projectile.damage;
     if (target.health <= 0) defeated.push(target);
     projectile.glyph.destroy({ children: true });
@@ -3999,6 +4017,7 @@ function updateCombat(deltaSeconds: number): void {
       const dx = candidate.x - tower.x;
       const dy = candidate.y - tower.y;
       const distanceSquared = dx * dx + dy * dy;
+      if (candidate.unitClass === "assassins" && distanceSquared > (world.grid.tileWidth * 3) ** 2) continue;
       if (distanceSquared >= bestDistanceSquared) continue;
       if (!findGridPath(world.grid, tower, candidate, 800)) continue;
       target = candidate;
@@ -4065,7 +4084,17 @@ function updateCombat(deltaSeconds: number): void {
     // Ordinary move and work orders are not interrupted by opportunistic combat.
     // Attack-move is explicitly allowed to pause and resume.
     const marching = !!unit.movementOrders?.length || (!!unit.moveTarget && !unit.attackMoveTarget && !unit.stanceReturnTarget);
-    if (!target && !marching && unit.combatThinkCooldown === 0) {
+    if (!target && unit.unitClass === "horse-archers" && (marching || unit.moveTarget) && unit.attackCooldown === 0 && unit.combatThinkCooldown === 0) {
+      unit.combatThinkCooldown = 0.22;
+      const passing = combatIndex.nearest(world.grid, unit, unit);
+      if (passing) {
+        const uphill = (worldToCell(world.grid, unit)?.elevation ?? 0) < (worldToCell(world.grid, passing)?.elevation ?? 0);
+        const morale = unit.team === "player" ? getFearDamageMultiplier(simulation.fear) : 1;
+        launchRangedProjectile(unit, passing, (unit.attackDamage ?? 9) * morale * (uphill ? 0.5 : 1) * attackMultiplier(unit.unitClass, passing.unitClass));
+        unit.attackCooldown = 0.92;
+      }
+    }
+    if (!target && !marching && !(unit.unitClass === "horse-archers" && unit.moveTarget) && unit.combatThinkCooldown === 0) {
       unit.combatThinkCooldown = 0.2 + (unit.id.length % 5) * 0.025;
       const next = combatIndex.nearest(world.grid, unit, origin, unit.combatBlockedTargetId);
       if (next) {
@@ -4138,14 +4167,31 @@ function updateCombat(deltaSeconds: number): void {
         const fearDamage = unit.team === "player" ? getFearDamageMultiplier(simulation.fear) : 1;
         const isRanged = ranged;
         const uphillPenalty = isRanged && elevationDifference < 0 ? 0.5 : 1;
-        const armorMultiplier = isRanged && target.unitClass === "swordsmen"
-          ? unit.unitClass === "crossbowmen" ? 0.7 : 0.25
-          : 1;
+        const armorMultiplier = attackMultiplier(unit.unitClass, target.unitClass);
         const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier;
         if (isRanged) {
           launchRangedProjectile(unit, target, damage);
           unit.attackCooldown = unit.unitClass === "crossbowmen" ? 1.15 : 0.92;
         } else {
+          const landing = !unit.automaticAttack && unit.unitClass === "assassins" ? wallLanding(world.grid, unit, target) : undefined;
+          if (landing && !occupied.has(Math.floor(landing.x / world.grid.tileWidth) + ":" + Math.floor(landing.y / world.grid.tileHeight))) {
+            unit.x = landing.x;
+            unit.y = landing.y;
+            unit.group.position.set(unit.x, unit.y);
+            world.updateEntityVisualElevation(unit);
+            reserveApproach(landing);
+            resetCombatTarget(unit);
+            unit.attackCooldown = 0.85;
+            continue;
+          }
+          if (unit.unitClass === "assassins" && (target.fortificationKind === "gate-small" || target.fortificationKind === "gate-large")) {
+            target.team = unit.team;
+            target.gateAutoClose = false;
+            setFortificationGate(world.grid, target, true);
+            resetCombatTarget(unit);
+            unit.attackCooldown = 0.85;
+            continue;
+          }
           target.health -= damage;
           if (unit.unitClass === "slaves" && canCatchFire(target)) {
             const targetTile = worldToCell(world.grid, target);

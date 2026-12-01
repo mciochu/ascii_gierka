@@ -44,6 +44,7 @@ export const RECRUITMENT_RECIPES: Record<RecruitableUnitClass, RecruitmentRecipe
 /** Single source of combat stats, used for both factions, all spawns and saves. */
 export interface UnitCombatStats { health: number; damage: number; range: number; speed: number }
 const SUPPORT_UNIT_STATS: Record<string, UnitCombatStats> = {
+  dogs:{health:25,damage:14,range:26,speed:145},
   cavalry: { health: 100, damage: 14, range: 48, speed: 142 },
   scouts: { health: 100, damage: 14, range: 48, speed: 142 },
   lord: { health: 100, damage: 16, range: 52, speed: 88 },

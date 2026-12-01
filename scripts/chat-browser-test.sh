@@ -6,4 +6,23 @@ if [[ -z "${PLAYWRIGHT_MODULE:-}" ]]; then
   candidate="$(find "$HOME/.npm/_npx" -path '*/node_modules/playwright/package.json' -print -quit 2>/dev/null || true)"
   if [[ -n "$candidate" ]]; then export PLAYWRIGHT_MODULE="$(dirname "$candidate")"; fi
 fi
-exec node "$(dirname "$0")/chat-browser-test.mjs" "$@"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+export DOMINIUM_TEST_OUTPUT="${DOMINIUM_TEST_OUTPUT:-$HOME/services/ascii_gierka/staging/chat-test-results}"
+if [[ -z "${DOMINIUM_URL:-}" ]]; then
+  export DIST_DIR="${DIST_DIR:-$HOME/services/ascii_gierka/current/dist}"
+  [[ -f "$DIST_DIR/index.html" ]] || { echo "Set DIST_DIR to a built game directory"; exit 1; }
+  port="${DOMINIUM_TEST_PORT:-4399}"
+  export DOMINIUM_URL="http://127.0.0.1:$port/dominium/"
+  mkdir -p "$DOMINIUM_TEST_OUTPUT"
+  PORT="$port" HOST=127.0.0.1 node "$root/bin/serve.mjs" >"$DOMINIUM_TEST_OUTPUT/server.log" 2>&1 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null || true' EXIT
+  for i in {1..30}; do
+    kill -0 "$pid" 2>/dev/null || { cat "$DOMINIUM_TEST_OUTPUT/server.log"; exit 1; }
+    curl -fsS "$DOMINIUM_URL" >/dev/null && break
+    sleep 0.2
+  done
+  node "$root/scripts/chat-browser-test.mjs" "$@"
+else
+  exec node "$root/scripts/chat-browser-test.mjs" "$@"
+fi

@@ -7,6 +7,8 @@ if [[ -z "${PLAYWRIGHT_MODULE:-}" ]]; then
   if [[ -n "$candidate" ]]; then export PLAYWRIGHT_MODULE="$(dirname "$candidate")"; fi
 fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
+runner="$root/scripts/chat-browser-test.mjs"
+if [[ "${1:-}" == multiplayer ]]; then runner="$root/scripts/test-multiplayer-browser.mjs"; shift; fi
 export DOMINIUM_TEST_OUTPUT="${DOMINIUM_TEST_OUTPUT:-$HOME/services/ascii_gierka/staging/chat-test-results}"
 if [[ -z "${DOMINIUM_URL:-}" ]]; then
   export DIST_DIR="${DIST_DIR:-$HOME/services/ascii_gierka/current/dist}"
@@ -22,7 +24,7 @@ if [[ -z "${DOMINIUM_URL:-}" ]]; then
     curl -fsS "$DOMINIUM_URL" >/dev/null && break
     sleep 0.2
   done
-  node "$root/scripts/chat-browser-test.mjs" "$@"
+  node "$runner" "$@"
 else
-  exec node "$root/scripts/chat-browser-test.mjs" "$@"
+  exec node "$runner" "$@"
 fi

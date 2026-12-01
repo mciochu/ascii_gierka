@@ -49,7 +49,7 @@ test("HUD działa bez starych referencji do bocznego inspektora i prawego przyci
 
 test("panel wojska wystawia wszystkie trzy postawy", () => {
   for (const stance of ["stand-ground", "defensive", "aggressive"]) {
-    assert.ok(main.includes('data-stance="' + stance + '"'), "brak postawy " + stance);
+    assert.ok(main.includes('["stance", "' + stance + '"'), "brak postawy " + stance);
   }
   assert.match(main, /function setUnitStance/);
   assert.match(main, /CombatSpatialIndex/);

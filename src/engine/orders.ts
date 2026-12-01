@@ -1,0 +1,72 @@
+/** Authoritative order state transitions shared by local play, AI and network sessions. */
+import type {GameEntity,UnitStance} from "./world.ts";
+import type {WorldGrid,WorldPoint} from "./grid.ts";
+import {clearMovementOrder,enqueueMovementOrder} from "./movement.ts";
+import {canStrike} from "./unit-ai.ts";
+import {resetCombatTarget} from "./battle.ts";
+
+export function orderMove(unit:GameEntity,x:number,y:number,queued:boolean,leaveGarrison:(unit:GameEntity)=>void):boolean {
+  leaveGarrison(unit);
+  if (unit.attackTargetId || unit.stanceReturnTarget || unit.attackMoveTarget || unit.moatWorkTargetId) clearMovementOrder(unit);
+  resetCombatTarget(unit);
+  unit.attackMoveTarget = undefined;
+  unit.moatWorkTargetId = undefined;
+  unit.moatWorkMode = undefined;
+  unit.stanceReturnTarget = undefined;
+  unit.holdPosition = false;
+  enqueueMovementOrder(unit, {x,y}, queued);
+  return true;
+}
+
+export function orderAttack(grid:WorldGrid,unit:GameEntity,target:GameEntity,leaveGarrison:(u:GameEntity)=>void):void{
+    if(unit.garrisonId&&canStrike(grid,unit,target)){resetCombatTarget(unit);unit.attackTargetId=target.id;unit.holdPosition=true;return;}
+    leaveGarrison(unit);
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
+    clearMovementOrder(unit);
+    resetCombatTarget(unit);
+    unit.attackTargetId = target.id;
+    unit.attackMoveTarget = undefined;
+    unit.stanceReturnTarget = undefined;
+    unit.moveTarget = undefined;
+    unit.movementQueue = [];
+    unit.holdPosition = false;
+}
+export function orderAttackMove(unit:GameEntity,point:WorldPoint,leaveGarrison:(u:GameEntity)=>void):void{
+    leaveGarrison(unit);
+    clearMovementOrder(unit);
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
+    resetCombatTarget(unit);
+    unit.holdPosition = false;
+    if (unit.stance === "stand-ground") unit.stance = "defensive";
+    unit.stanceReturnTarget = undefined;
+    unit.attackMoveTarget = point;
+    unit.pathRetryCooldown = 0;
+}
+export function orderStop(unit:GameEntity):void{
+    unit.garrisonTargetId=undefined;
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
+    unit.moveTarget = undefined;
+    unit.attackMoveTarget = undefined;
+    clearMovementOrder(unit);
+    resetCombatTarget(unit);
+    unit.movementQueue = [];
+    unit.holdPosition = false;
+    unit.stance = "defensive";
+    unit.stanceReturnTarget = undefined;
+}
+export function orderStance(unit:GameEntity,stance:UnitStance):void{
+    unit.moatWorkTargetId = undefined;
+    unit.moatWorkMode = undefined;
+    clearMovementOrder(unit);
+    resetCombatTarget(unit);
+    unit.attackMoveTarget = undefined;
+    unit.moveTarget = undefined;
+    unit.movementQueue = [];
+    unit.garrisonTargetId=undefined;
+    unit.stance = stance;
+    unit.holdPosition = !!unit.garrisonId || stance === "stand-ground";
+    unit.stanceReturnTarget = stance === "stand-ground" ? undefined : { x: unit.x, y: unit.y };
+}

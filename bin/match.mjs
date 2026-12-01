@@ -1,3 +1,8 @@
+import {advanceBattle,advanceCombatMovement,resetCombatTarget,createBattleProjectile} from "../src/engine/battle.ts";
+import {createFireSystemState,serializeFireSystem} from "../src/engine/fire-system.ts";
+import {MovementCrowd,enqueueMovementOrder,clearMovementOrder} from "../src/engine/movement.ts";
+import {getFearDamageMultiplier} from "../src/engine/simulation.ts";
+import {specialSpec} from "../src/engine/special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "../src/engine/simulation.ts";
 import {advanceCivilianWorld} from "../src/engine/civilian-world.ts";
 import {DEFAULT_STORAGE_CAPACITY,addStorage,removeStorage,getResourceTotal,tradeAtMarket} from "../src/engine/logistics.ts";
@@ -25,15 +30,28 @@ function gridForMatch(){
  return {...baseGrid,tiles:baseGrid.tiles.map(t=>({...t}))};
 }
 
-// Adapt network records to the same pure combat rules as the original game.
-function combatView(e){
- const stat=e.kind==="unit"?unitCombatStats(e.type):MATCH_BUILDINGS[e.type];
- return {...e,team:e.side===0?"player":"enemy",health:e.hp,unitClass:e.type,attackRange:stat.range,attackDamage:stat.damage};
+// The same mutable entity state is used by the headless and rendered engine.
+function coreEntity(e){
+ e.team=e.side===0?"player":"enemy";
+ e.health=e.hp;e.maxHealth=e.maxHp;
+ delete e.hp;delete e.maxHp;
+ Object.defineProperties(e,{hp:{get(){return this.health},set(v){this.health=v}},maxHp:{get(){return this.maxHealth},set(v){this.maxHealth=v}}});
+ if(e.kind==="unit"){
+  const stat=unitCombatStats(e.type);
+  Object.assign(e,{unitClass:e.type,attackDamage:stat.damage,attackRange:stat.range,moveSpeed:stat.speed,stance:"defensive"});
+  if(e.type==="lord")e.lordSide=e.team;
+ }else{
+  e.structureType=e.type;
+  if(/^(wall-|gate-)/.test(e.type)){e.fortificationKind=e.type;e.gridCol=Math.floor(e.x/25);e.gridRow=Math.floor(e.y/25);}
+  const spec=specialSpec(e.type);
+  if(e.type==="stables"||e.type==="dog-kennel"){e.specialStock=spec.capacity??4;e.specialProgress=0;}
+ }
+ return e;
 }
 export function createMatch(players,now=Date.now()){
- const grid=gridForMatch(),entities=new Map();
+ const grid=gridForMatch(),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
  const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null}));
- let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeBudget=0,routeCursor=0;
+ let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
  function buildingAt(type,side,x,y,initial=false){
@@ -52,7 +70,7 @@ export function createMatch(players,now=Date.now()){
   if(!initial&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&footprint.cells.some(c=>c.col===Math.floor(e.x/25)&&c.row===Math.floor(e.y/25))))return null;
   const e={id:"e"+(++serial),side,kind:"building",type,x:footprint.center.x,y:footprint.center.y,hp:r.hp,maxHp:r.hp,size:r.size,width:r.width,height:r.height,passable:r.passable,output:r.production?PRODUCTION_RECIPES[r.production].output.resource:undefined,cooldown:0,progress:0,cycles:0,workers:0,gateOpen:false};
   if(!reserveBuildingFootprint(grid,e,footprint))return null;
-  entities.set(e.id,e);return e;
+  coreEntity(e);entities.set(e.id,e);return e;
  }
  function spawn(type,side,origin){
   const center=worldToCell(grid,origin);if(!center)return null;
@@ -63,7 +81,7 @@ export function createMatch(players,now=Date.now()){
    if(!t?.walkable||occupied.has(col+":"+row))continue;
    const r=unitCombatStats(type),p=worldPositionForCell(grid,col,row);
    const e={id:"e"+(++serial),side,kind:"unit",type,...p,hp:r.health,maxHp:r.health,size:1,cooldown:0,path:[],goal:null,target:null,repath:0};
-   entities.set(e.id,e);return e;
+   coreEntity(e);entities.set(e.id,e);return e;
   }
   return null;
  }
@@ -99,6 +117,7 @@ export function createMatch(players,now=Date.now()){
  function refreshEconomy(s){
   const state=s.economy;
   s.stock.gold=state.gold;
+  s.stock.horse=owned(s.side,"building").filter(b=>b.type==="stables").reduce((n,b)=>n+(b.specialStock??0),0);
   for(const id of Object.keys(RESOURCE_DEFINITIONS))s.stock[id]=getResourceTotal(state.logistics,id);
   s.population=state.population;s.housing=state.housing;s.employed=state.population-state.unemployed;
   for(const e of owned(s.side,"building")){
@@ -107,7 +126,7 @@ export function createMatch(players,now=Date.now()){
   }
  }
  function debit(s,cost){
-  for(const [id,n] of Object.entries(cost)){if(!n)continue;if(id==="gold")s.economy.gold-=n;else if(id==="horse")s.stock.horse-=n;else if(!spendStoredResource(s.economy,id,n))throw Error("Validated inventory spend failed");}
+  for(const [id,n] of Object.entries(cost)){if(!n)continue;if(id==="gold")s.economy.gold-=n;else if(id==="horse"){let remaining=n;for(const b of owned(s.side,"building").filter(b=>b.type==="stables")){const used=Math.min(remaining,b.specialStock??0);b.specialStock-=used;remaining-=used;if(!remaining)break;}}else if(!spendStoredResource(s.economy,id,n))throw Error("Validated inventory spend failed");}
   refreshEconomy(s);
  }
  for(const s of sides){
@@ -134,83 +153,25 @@ export function createMatch(players,now=Date.now()){
   for(const s of sides)s.connected=ids.includes(s.id);
   paused=phase==="playing"&&sides.some(s=>!s.connected);
  }
- function assignPath(e,goal){
-  if(routeBudget<=0)return false;routeBudget--;
-  const path=findGridPath(grid,e,goal,4500);
-  e.path=path?smoothRoute(grid,e,path):[];e.repath=elapsed+1.25;return !!path;
- }
- function clearOrder(e){e.goal=null;e.target=null;e.path=[];e.repath=0;}
- function walk(e,dt){
-  if(!e.path.length)return;
-  const adapter={x:e.x,y:e.y,moveTarget:e.path[0],movementQueue:e.path.slice(1)};
-  const result=advanceUnitRoute(grid,adapter,unitCombatStats(e.type).speed*dt);
-  e.x=adapter.x;e.y=adapter.y;
-  e.path=adapter.moveTarget?[adapter.moveTarget,...adapter.movementQueue]:[];
-  if(result==="blocked"){e.path=[];e.repath=0;}
- }
- function hit(attacker,target,damage){
-  const ranged=attacker.kind==="building"||isRangedUnit(combatView(attacker));
-  const multiplier=target.kind==="unit"?armorDamageMultiplier(attacker.type,target.type,ranged):1;
-  target.hp=Math.max(0,target.hp-damage*multiplier*(attacker.type==="miners"&&target.kind==="building"&&/^(wall-|gate-|tower|watchtower)/.test(target.type)?8:1));
- }
+ function clearOrder(e){clearMovementOrder(e);resetCombatTarget(e);e.attackMoveTarget=undefined;e.stanceReturnTarget=undefined;e.holdPosition=false;}
  function tickOnce(){
-  tick++;elapsed+=STEP;routeBudget=8;
-  const live=[...entities.values()].filter(e=>e.hp>0);
+  tick++;elapsed+=STEP;
   for(const s of sides){
    advanceSimulation(s.economy,STEP);
    advanceCivilianWorld(s.economy,grid,STEP);
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
-  const units=live.filter(e=>e.kind==="unit");
-  const ordered=units.length?units.slice(routeCursor%units.length).concat(units.slice(0,routeCursor%units.length)):units;
-  routeCursor+=8;
-  for(const e of live.filter(e=>e.kind==="building")){
-   if(e.hp<=0)continue;
-   const rule=MATCH_BUILDINGS[e.type],s=sides[e.side];
-   if(e.type==="stables"){
-    const cap=4*live.filter(o=>o.side===e.side&&o.type==="stables"&&o.hp>0).length;
-    const next=horseStockAfter(s.stock.horse,e.progress,STEP,cap);
-    s.stock.horse=next.stock;e.progress=next.progress;
-   }
-   if(e.type==="wolf-pit"){
-    const enemy=units.find(u=>u.side!==e.side&&u.hp>0&&Math.floor(u.x/25)===Math.floor(e.x/25)&&Math.floor(u.y/25)===Math.floor(e.y/25));
-    if(enemy){enemy.hp=Math.max(0,enemy.hp-90);e.hp=0;continue;}
-   }
-   e.cooldown=Math.max(0,e.cooldown-STEP);
-   if(e.type==="apothecary"&&e.cooldown===0){const patient=units.find(u=>u.side===e.side&&u.hp>0&&u.hp<u.maxHp&&distance(u,e)<(rule.range??150));if(patient){patient.hp=Math.min(patient.maxHp,patient.hp+8);e.cooldown=rule.interval??2;}}
-   if(rule.damage&&e.cooldown===0){
-    let target,range=rule.range;
-    for(const enemy of units)if(enemy.side!==e.side&&enemy.hp>0&&distance(e,enemy)<=range){target=enemy;range=distance(e,enemy);}
-    if(target){hit(e,target,rule.damage);e.cooldown=rule.interval??1.2;}
-   }
-  }
-  for(const u of ordered){
-   if(u.hp<=0)continue;
-   const stat=unitCombatStats(u.type);u.cooldown=Math.max(0,u.cooldown-STEP);
-   let target=u.target?find(u.target):null;
-   if(!target||target.hp<=0||target.side===u.side){u.target=null;target=null;}
-   if(target){
-    if(canStrike(grid,combatView(u),combatView(target))){
-     u.path=[];if(u.cooldown===0&&stat.damage){hit(u,target,stat.damage);u.cooldown=unitAttackInterval(u.type);}
-     continue;
-    }
-    if(elapsed>=u.repath&&(!u.path.length||!u.lastTarget||distance(u.lastTarget,target)>35)){
-     if(assignPath(u,target))u.lastTarget={x:target.x,y:target.y};
-    }
-    walk(u,STEP);continue;
-   }
-   if(u.goal){
-    if(!u.path.length&&distance(u,u.goal)<=25){u.goal=null;}
-    else if(!u.path.length&&elapsed>=u.repath){if(assignPath(u,u.goal)){if(!u.path.length)u.goal=null;else u.goal={...u.path.at(-1)};}}
-    walk(u,STEP);
-   }
-   if((!u.goal||u.type==="horse-archers")&&stat.damage&&u.cooldown===0){
-    let nearest,range=Infinity;
-    const view=combatView(u);
-    for(const enemy of live)if(enemy.side!==u.side&&enemy.hp>0){const other=combatView(enemy),d=attackDistance(grid,view,other);if(d<=range&&d<=attackRange(grid,view,other)&&canStrike(grid,view,other)){range=d;nearest=enemy;}}
-    if(nearest){hit(u,nearest,stat.damage);u.cooldown=unitAttackInterval(u.type);}
-   }
-  }
+  const live=[...entities.values()];
+  advanceBattle({grid,entities:live,fireSystem,projectiles,hooks:{
+    launch:(unit,target,damage)=>projectiles.push(createBattleProjectile(unit,target,damage,live)),
+    fearMultiplier:unit=>getFearDamageMultiplier(sides[unit.side].economy.fear),
+    isBot:()=>false
+  }},STEP);
+  const moving=live.filter(e=>e.kind==="unit"&&e.health>0);
+  const crowd=new MovementCrowd(moving.filter(u=>!u.garrisonId));let plans=4;
+  for(let i=0;i<moving.length;i++){const u=moving[(routeCursor+i)%moving.length];advanceCombatMovement(grid,u,STEP,crowd,()=>{if(plans<=0)return false;plans--;return true;});}
+  if(moving.length)routeCursor=(routeCursor+4)%moving.length;
+  for(const s of sides)refreshEconomy(s);
   const deadLords=new Set();
   for(const e of entities.values())if(e.hp<=0){
    if(e.type==="lord")deadLords.add(e.side);
@@ -242,8 +203,8 @@ export function createMatch(players,now=Date.now()){
    if(c.type==="move"&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0))fail("Nieprawidłowy cel ataku.");
-   for(const u of units){clearOrder(u);if(c.type==="attack")u.target=target.id;}
-   if(c.type==="move")for(const {unit,point} of formationDestinations(grid,units,c))unit.goal=point;
+   for(const u of units){clearOrder(u);if(c.type==="attack")u.attackTargetId=target.id;}
+   if(c.type==="move")for(const {unit,point} of formationDestinations(grid,units,c))enqueueMovementOrder(unit,point,!!c.queued);
    return;
   }
   if(c.type==="build"){
@@ -299,8 +260,9 @@ export function createMatch(players,now=Date.now()){
  }
  function snapshot(side){
   return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected,economy})=>({side,nick,stock:{...stock},population,housing,employed,connected,popularity:economy.popularity,month:economy.month})),
+   fires:serializeFireSystem(fireSystem),
    civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target,gateOpen,progress,workers,waiting})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target,gateOpen,progress,workers,waiting}))};
+   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:attackTargetId,gateOpen,progress,workers,waiting}))};
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
 }

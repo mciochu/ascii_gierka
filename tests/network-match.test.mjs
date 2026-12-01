@@ -58,6 +58,6 @@ test("battle commands cause server-side damage and can end a match by killing a 
  // Advance both players' simulated clock, without browser timings.
  advance(50);
  const b=m.snapshot(1),remaining=b.entities.find(e=>e.id===lord.id);
- assert.ok(!remaining||remaining.hp<lord.hp,"the opposing lord takes damage");
- if(!remaining){assert.equal(b.phase,"finished");assert.equal(b.winner,0);}
+ assert.equal(remaining,undefined,"the opposing lord is killed by actual combat");
+ assert.equal(b.phase,"finished");assert.equal(b.winner,0);
 });

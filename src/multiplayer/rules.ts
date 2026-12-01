@@ -2,7 +2,7 @@ import { RECRUITMENT_RECIPES } from "../engine/warfare.ts";
 import { SPECIAL_BUILDINGS,type SpecialBuildingSpec } from "../engine/special-buildings.ts";
 import { RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,STAGE4_BUILD_COSTS,PRODUCTION_VARIANTS,type ResourceId,type ProductionType,type StorageType } from "../engine/economy-rules.ts";
 import {TOWN_BUILD_COSTS,WATCHTOWER_COST,WATCHTOWER_HEALTH} from "../engine/town-rules.ts";
-import {FORTIFICATION_COSTS} from "../engine/fortifications.ts";
+import {FORTIFICATION_COSTS,FORTIFICATION_HEALTH} from "../engine/fortifications.ts";
 import {buildingFootprintForId} from "../engine/placement.ts";
 import {BUILD_CATEGORIES} from "../ui/catalog.ts";
 export const MATCH_MAP = {id:"frontier",name:"Zamek graniczny",size:200} as const;
@@ -32,12 +32,13 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  "wall-low":build("wall-low",FORTIFICATION_COSTS["wall-low"],240,{width:1,height:1,size:1}),
  "gate-small":build("gate-small",FORTIFICATION_COSTS["gate-small"],320,{width:1,height:1,size:1}),
  "gate-large":build("gate-large",FORTIFICATION_COSTS["gate-large"],420,{width:1,height:1,size:1}),
+ ...Object.fromEntries((["moat-plan","moat","bridge","drawbridge"] as const).map(id=>[id,build(id,FORTIFICATION_COSTS[id],FORTIFICATION_HEALTH[id],{width:1,height:1,size:1})])),
  watchtower:build("watchtower",WATCHTOWER_COST,WATCHTOWER_HEALTH,{damage:12,range:280,interval:1.2}),
  ...Object.fromEntries(Object.entries(PRODUCTION_RECIPES).map(([id])=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{production:id as ProductionType})])),
  ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{storage:id})])),
  market:build("market",STAGE4_BUILD_COSTS.market!,100),
  "ox-tether":build("ox-tether",STAGE4_BUILD_COSTS["ox-tether"]!,100),
- ...Object.fromEntries((Object.keys(SPECIAL_BUILDINGS).filter(id=>id!=="barracks"&&id!=="stairs"&&id!=="dog-kennel"&&id!=="oil-cauldron"&&id!=="tar-pit") as (keyof typeof SPECIAL_BUILDINGS)[]).map(id=>{
+ ...Object.fromEntries((Object.keys(SPECIAL_BUILDINGS).filter(id=>id!=="barracks") as (keyof typeof SPECIAL_BUILDINGS)[]).map(id=>{
  const spec:SpecialBuildingSpec=SPECIAL_BUILDINGS[id];
  return [id,build(id,spec,spec.health,{passable:spec.passable,source:id==="diggers-guild"?"diggers-guild":id==="engineer-guild"?"engineer-guild":undefined,damage:id.startsWith("tower")?spec.damage:undefined,range:spec.range,interval:spec.interval})];
  }))
@@ -51,7 +52,7 @@ export function createMatchStock():Stock{
  const stock=Object.fromEntries(Object.keys(RESOURCE_DEFINITIONS).map(id=>[id,0])) as Stock;
  return Object.assign(stock,{gold:600,wood:340,stone:210,apples:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2});
 }
-export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string}
+export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;crenellated?:boolean;workProgress?:number;specialStock?:number}
 export interface MatchPlayer {side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
 export interface MatchSnapshot {tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];fires?:import("../engine/fire-system.ts").FireCellSave[]}
@@ -68,4 +69,7 @@ export type MatchCommand =
  | {type:"gate";building:string}
  | {type:"trade";building:string;resource:Resource;quantity:1|5;direction:"buy"|"sell"}
  | {type:"repair";building:string}
+ | {type:"garrison";ids:string[];building:string}
+ | {type:"moat";ids:string[];building:string;mode:"dig"|"fill"}
+ | {type:"special";building:string}
  | {type:"surrender"};

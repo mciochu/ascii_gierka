@@ -299,8 +299,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 }
 
 .context-content.build-catalog {
-  --build-tile-width: 62px;
-  --build-tile-height: 46px;
+  --build-tile-width: 94px;
+  --build-tile-height: 78px;
   overflow: clip;
   padding: 4px 0 0;
 }
@@ -319,7 +319,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 }
 .build-catalog .build-item .build-glyph {
   flex: 0 0 auto;
-  font-size: 23px;
+  font-size: 38px;
   line-height: 1;
 }
 .build-catalog .build-item b {
@@ -328,7 +328,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 10px/1.1 var(--ui);
+  font: 600 12px/1.1 var(--ui);
 }
 .build-catalog .build-item:focus-visible {
   outline: 2px solid #f5d485;
@@ -385,12 +385,70 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   }
   .bottom-hud[data-mobile-panel="build"] .build-category small { font-size: 8px; }
   .bottom-hud[data-mobile-panel="build"] .context-heading { height: 34px; flex-basis: 34px; }
-  .context-content.build-catalog { --build-tile-width: 46px; }
+  .context-content.build-catalog { --build-tile-width: 76px; --build-tile-height: 66px; }
 }
 
-@media (max-width: 760px) and (max-height: 300px) {
+@media (max-width: 760px) and (max-height: 330px) {
   .bottom-hud[data-mobile-panel="build"]:has(.build-catalog) {
     grid-template-rows: 0 34px minmax(0, 1fr);
   }
   .bottom-hud[data-mobile-panel="build"]:has(.build-catalog) .mobile-sheet-header { display: none; }
+  .context-content.build-catalog { --build-tile-height: 52px; }
+  .build-catalog .build-item .build-glyph { font-size: 28px; }
+}
+
+.context-panel:has(.building-inspector) .context-heading > div:first-child {
+  overflow: hidden;
+  flex: 1 1 auto;
+}
+.context-panel:has(.building-inspector) #context-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#building-section,
+.building-inspector select {
+  min-height: 32px;
+  max-width: 100%;
+  color: #f1e7d0;
+  background: #171814;
+  border: 1px solid #625841;
+}
+#building-section {
+  max-width: 44%;
+  flex: 0 0 auto;
+}
+.context-content.building-inspector {
+  overflow: clip;
+  padding: 5px 0 0;
+}
+.building-inspector .dialog-note { display: none; }
+.building-inspector .worksite-controls,
+.building-inspector .storage-panel { margin: 0; padding: 0; gap: 5px; }
+.building-inspector .worksite-controls > button,
+.building-inspector .storage-panel > button { min-height: 32px; }
+.building-inspector .market-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.building-inspector .market-row > span { display: flex; align-items: center; gap: 5px; }
+.building-inspector .market-row button { min-width: 35px; min-height: 32px; }
+.building-inspector .market-thresholds { margin-bottom: 0; }
+.building-inspector .building-overview p {
+  margin: 5px 0 0;
+  font: 12px/1.4 var(--ui);
+}
+@media (max-width: 760px) and (max-height: 300px) {
+  .context-content.building-inspector .market-thresholds input { min-height: 28px; }
+  .context-content.building-inspector .market-row { flex-wrap: nowrap; }
+}
+
+@media (max-width: 760px) and (max-height: 320px) {
+  .bottom-hud[data-mobile-panel="selected"]:has(.building-inspector) { grid-template-rows: 0 minmax(0, 1fr); }
+  .bottom-hud[data-mobile-panel="selected"]:has(.building-inspector) .mobile-sheet-header { display: none; }
+  .context-panel:has(.building-inspector) .context-heading { height: 32px; flex-basis: 32px; }
+  .building-inspector .variant-controls button { min-height: 26px; }
 }

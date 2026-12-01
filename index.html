@@ -31,25 +31,32 @@
           <button id="start-back" class="start-back" type="button">Powrót</button>
         </div>
         <section id="start-multiplayer" class="mp-panel" aria-label="Multiplayer" hidden>
-          <div class="mp-heading"><span aria-hidden="true">⚔</span><div><h2>Multiplayer</h2><p>Rozegraj pojedynek z drugim graczem</p></div></div>
+          <div class="mp-heading"><span aria-hidden="true">⚔</span><div><h2>Multiplayer</h2><p>Znajdź pokój lub zaproś znajomego</p></div></div>
           <div id="mp-entry">
-            <label class="mp-field" for="mp-nick">Twój nick<input id="mp-nick" maxlength="24" autocomplete="nickname" placeholder="Nazwa gracza" required /></label>
+            <div class="mp-profile"><label class="mp-field" for="mp-nick">Twój nick<input id="mp-nick" minlength="2" maxlength="24" autocomplete="nickname" placeholder="Nazwa gracza" required /></label><button id="mp-random-nick" class="mp-secondary" type="button" title="Wylosuj nowy nick" aria-label="Wylosuj nowy nick">⚄ Losuj</button></div>
+            <section class="mp-browser" aria-label="Publiczne pokoje">
+              <div class="mp-browser-head"><div><h3>Publiczne pokoje <span id="mp-room-total"></span></h3><small id="mp-list-status" aria-live="polite">Ładowanie listy…</small></div><button id="mp-refresh" class="mp-secondary" type="button" aria-label="Odśwież listę pokoi">↻</button></div>
+              <div class="mp-table-head" aria-hidden="true"><span>Pokój / gospodarz</span><span>Gracze</span><span>Akcja</span></div>
+              <ul id="mp-rooms" class="mp-rooms" aria-label="Lista publicznych pokoi"></ul>
+              <div class="mp-pagination" id="mp-pages" hidden><button type="button" id="mp-prev" class="mp-secondary" aria-label="Poprzednia strona">‹</button><span id="mp-page-number"></span><button type="button" id="mp-next" class="mp-secondary" aria-label="Następna strona">›</button></div>
+            </section>
             <div class="mp-options">
               <form id="mp-create" class="mp-card">
                 <div class="mp-card-title"><span aria-hidden="true">♜</span><div><h3>Utwórz pokój</h3><p>Zaproś drugiego gracza</p></div></div>
                 <label class="mp-field" for="mp-name">Nazwa pokoju<input id="mp-name" minlength="2" maxlength="36" placeholder="np. Oblężenie zamku" required /></label>
+                <label class="mp-private"><input id="mp-private" type="checkbox" /><span>Pokój prywatny<small>Tylko osoby z kodem</small></span></label>
                 <button class="mp-primary" type="submit">Utwórz pokój</button>
               </form>
               <form id="mp-join" class="mp-card">
-                <div class="mp-card-title"><span aria-hidden="true">⚑</span><div><h3>Dołącz do gry</h3><p>Wpisz kod od znajomego</p></div></div>
+                <div class="mp-card-title"><span aria-hidden="true">⚑</span><div><h3>Dołącz kodem</h3><p>Pokój prywatny lub publiczny</p></div></div>
                 <label class="mp-field" for="mp-code">Kod pokoju<input id="mp-code" maxlength="6" minlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXXXX" required /></label>
                 <button class="mp-secondary" type="submit">Dołącz</button>
               </form>
             </div>
-            <p class="mp-note">Prywatne pokoje dla dwóch graczy. Na razie dostępne jest lobby; rozgrywka sieciowa zostanie dodana później.</p>
+            <p class="mp-note">Pokoje dla dwóch graczy. Rozgrywka sieciowa jest w przygotowaniu.</p>
           </div>
           <div id="mp-lobby" hidden>
-            <div class="mp-room-top"><div><small>PRYWATNY POKÓJ</small><h3 id="mp-room-name"></h3></div><span id="mp-count" class="mp-count"></span></div>
+            <div class="mp-room-top"><div><small id="mp-room-visibility">POKÓJ</small><h3 id="mp-room-name"></h3></div><span id="mp-count" class="mp-count"></span></div>
             <div class="mp-invite"><div><small>KOD ZAPROSZENIA</small><strong id="mp-room-code" tabindex="0"></strong></div><button id="mp-copy" type="button" class="mp-secondary">Kopiuj kod</button></div>
             <ul id="mp-members" class="mp-members" aria-label="Gracze w pokoju"></ul>
             <div class="mp-lobby-actions"><button id="mp-ready" type="button" class="mp-primary" aria-pressed="false">Jestem gotowy</button><button id="mp-leave" type="button" class="mp-secondary">Opuść pokój</button></div>

@@ -33,11 +33,15 @@ const has=(obj,key)=>typeof key==="string"&&Object.hasOwn(obj,key);
 export class MatchError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const fail=(msg,status)=>{throw new MatchError(msg,status);};
 const baseGrids=new Map();
-function gridForMatch(scenario){
+function baseGridForMatch(scenario){
  const key=scenario.id+":"+scenario.size+":"+(scenario.participants??2);
- let base=baseGrids.get(key);if(!base){base=createScenarioGrid(scenario);if(baseGrids.size>=3)baseGrids.delete(baseGrids.keys().next().value);baseGrids.set(key,base);}
- return {...base,tiles:base.tiles.map(t=>({...t}))};
+ let base=baseGrids.get(key);
+ if(base){baseGrids.delete(key);baseGrids.set(key,base);return base;}
+ base=createScenarioGrid(scenario);
+ while(baseGrids.size&&(baseGrids.size>=3||[...baseGrids.values()].reduce((n,g)=>n+g.tiles.length,0)+base.tiles.length>800000))baseGrids.delete(baseGrids.keys().next().value);
+ baseGrids.set(key,base);return base;
 }
+function gridForMatch(scenario){const base=baseGridForMatch(scenario);return {...base,tiles:base.tiles.map(t=>({...t}))};}
 
 // The same mutable entity state is used by the headless and rendered engine.
 function bindHealth(e){
@@ -412,7 +416,7 @@ export function createGameSession(players,now=0,options={}){
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId}))};
  }
  function checkpoint(){
-  const base=gridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];
+  const base=baseGridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];
   const changes=[];for(let i=0;i<grid.tiles.length;i++)if(tileKeys.some(k=>grid.tiles[i][k]!==base.tiles[i][k]))changes.push([i,{...grid.tiles[i]}]);
   return structuredClone({version:1,scenario,rules,tick,elapsed,carry,winner,reason,phase,routeCursor,serial,projectileSerial,changes,
     sides:sides.map(s=>({...s,campfire:simulationCampfire(s.economy)})),entities:[...entities.values()],projectiles,fire:{spreadTick:fireSystem.spreadTick,cells:serializeFireSystem(fireSystem)}});

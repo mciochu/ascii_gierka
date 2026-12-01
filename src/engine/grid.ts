@@ -312,6 +312,16 @@ function octileDistance(col: number, row: number, targetCol: number, targetRow: 
   return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
 }
 
+// Search scratch arrays are reused per grid. Generation stamps avoid O(map area)
+ // clearing on every short route, without caching any dynamic terrain result.
+interface PathScratch {generation:number;previous:Int32Array;costs:Float64Array;seen:Uint32Array;closed:Uint32Array}
+const pathScratch=new WeakMap<WorldGrid,PathScratch>();
+function beginPathSearch(grid:WorldGrid,total:number):PathScratch{
+ let s=pathScratch.get(grid);
+ if(!s||s.costs.length!==total){s={generation:0,previous:new Int32Array(total),costs:new Float64Array(total),seen:new Uint32Array(total),closed:new Uint32Array(total)};pathScratch.set(grid,s);}
+ s.generation=(s.generation+1)>>>0;if(s.generation===0){s.seen.fill(0);s.closed.fill(0);s.generation=1;}
+ return s;
+}
 /** A* route on the shared Stronghold grid. Buildings, walls, water and cliffs are hard blockers. */
 export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint, maxVisited = Infinity): WorldPoint[] | null {
   const startTile = worldToCell(grid, start);
@@ -327,13 +337,10 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   const targetIndex = targetPassable.row * grid.columns + targetPassable.col;
   if (startIndex === targetIndex) return startTile.walkable ? [] : [worldPositionForCell(grid, startPassable.col, startPassable.row)!];
 
-  const previous = new Int32Array(total);
-  previous.fill(-2);
-  previous[startIndex] = -1;
-  const costs = new Float64Array(total);
-  costs.fill(Infinity);
-  costs[startIndex] = 0;
-  const closed = new Uint8Array(total);
+  const {previous,costs,seen,closed,generation}=beginPathSearch(grid,total);
+  previous[startIndex]=-1;
+  costs[startIndex]=0;
+  seen[startIndex]=generation;
   const open = new PathMinHeap();
   let sequence = 0;
   open.push({
@@ -353,10 +360,10 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
     const currentEntry = open.pop();
     if (!currentEntry) break;
     const currentIndex = currentEntry.index;
-    if (closed[currentIndex] || currentEntry.cost > costs[currentIndex]!) continue;
+    if (closed[currentIndex]===generation || currentEntry.cost > costs[currentIndex]!) continue;
     if (currentIndex === targetIndex) break;
     if (++visited > maxVisited) return null;
-    closed[currentIndex] = 1;
+    closed[currentIndex] = generation;
 
     const current = grid.tiles[currentIndex]!;
     for (const [dc, dr] of directions) {
@@ -365,7 +372,7 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
       const next = tileAt(grid, col, row);
       if (!next?.walkable) continue;
       const nextIndex = row * grid.columns + col;
-      if (closed[nextIndex]) continue;
+      if (closed[nextIndex]===generation) continue;
       if (dc !== 0 && dr !== 0) {
         const sideA = tileAt(grid, current.col + dc!, current.row);
         const sideB = tileAt(grid, current.col, current.row + dr!);
@@ -376,7 +383,8 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
       const slopeCost = Math.abs(next.elevation - current.elevation) * 0.12;
       const nextCost = costs[currentIndex]! +
         (diagonal ? Math.SQRT2 : 1) * terrainMovementCost(next) + slopeCost;
-      if (nextCost >= costs[nextIndex]!) continue;
+      if (seen[nextIndex]===generation && nextCost >= costs[nextIndex]!) continue;
+      seen[nextIndex]=generation;
 
       costs[nextIndex] = nextCost;
       previous[nextIndex] = currentIndex;
@@ -389,7 +397,7 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
     }
   }
 
-  if (previous[targetIndex] === -2) return null;
+  if (seen[targetIndex]!==generation) return null;
   const reversed: WorldPoint[] = [];
   let cursor = targetIndex;
   while (cursor !== startIndex) {

@@ -31,37 +31,72 @@ export function explodeDcl(input,expected) {
       out[written++]=coded?decode(tables[0]):bits(8);
     }
   }
-  if(written!==expected||pos!==input.length)throw Error('DCL length mismatch');
+  // PKWARE encoders may flush an additional zero byte when the end marker
+  // ends exactly at a byte boundary. Do not accept arbitrary trailing data.
+  const padded=available===0&&pos+1===input.length&&input[pos]===0;
+  if(written!==expected||(pos!==input.length&&!padded))throw Error('DCL length mismatch');
   return out;
 }
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);return c>>>0;});
 export function crc32(bytes){let c=0xffffffff;for(const b of bytes)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0;}
 export function parseCrusaderMap(input){
-  const bytes=new Uint8Array(input);
-  if(bytes.length<2040||bytes.length>MAX_FILE)throw Error('Invalid map file length');
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),u32=p=>view.getUint32(p,true);
+  const source=input instanceof ArrayBuffer?new Uint8Array(input):
+    ArrayBuffer.isView(input)?new Uint8Array(input.buffer,input.byteOffset,input.byteLength):null;
+  if(!source||source.length<2040||source.length>MAX_FILE)throw Error('Invalid map file length or type');
+  // Snapshot caller-owned memory so edits cannot invalidate a parsed map.
+  const bytes=source.slice();
+  const view=new DataView(bytes.buffer);
+  const u32=p=>{
+    if(!Number.isInteger(p)||p<0||p+4>bytes.length)throw Error('Truncated map header or directory');
+    return view.getUint32(p,true);
+  };
   if(u32(0)!==0xffffffff)throw Error('Unsupported map signature');
-  const candidates=[];
-  // Locate the directory using both size and structural constraints. The entire
-  // variable-length header is preserved unchanged; no assumed preview length.
-  for(let offset=8;offset+2036<=bytes.length;offset++){
-    const size=u32(offset);if(size!==2036&&size!==3036)continue;
-    if(offset+size>bytes.length)continue;
-    const payload=u32(offset+4),count=u32(offset+8),slots=(size-36)/20;
-    if(count<1||count>slots||offset+size+payload!==bytes.length)continue;
-    const at=(column,i)=>u32(offset+32+4*(column*slots+i));
-    const sections=[],ids=new Set();let end=0,total=0,valid=true;
-    for(let i=0;i<count;i++){
-      const expanded=at(0,i),length=at(1,i),id=at(2,i),compressed=at(3,i),start=at(4,i);
-      if(!id||ids.has(id)||compressed>1||start!==end||start+length>payload||(!compressed&&length!==expanded)||(compressed&&length<12)){valid=false;break;}
-      if(compressed&&(u32(offset+size+start)!==expanded||u32(offset+size+start+4)+12!==length)){valid=false;break;}
-      total+=expanded;if(total>MAX_DECODE){valid=false;break;}
-      ids.add(id);end=start+length;sections.push({id,expanded,length,compressed:!!compressed,offset:offset+size+start});
-    }
-    if(valid&&end===payload&&ids.has(1050))candidates.push({offset,size,sections,total});
+  function limit(p,n){
+    if(!Number.isInteger(n)||n<0||p<0||p+n>bytes.length)throw Error('Truncated map header or section');
+    return p+n;
   }
-  if(candidates.length!==1)throw Error('Missing or ambiguous Stronghold map directory');
-  const dir=candidates[0],byId=new Map(dir.sections.map(s=>[s.id,s]));
+  let total=0;
+  function account(n){total+=n;if(total>MAX_DECODE)throw Error('Map expanded size exceeds limit');}
+  function decodeBlock(p,n,label){
+    if(n<12)throw Error('Invalid '+label+' length');
+    limit(p,n);
+    const expanded=u32(p),compressed=u32(p+4);
+    if(compressed+12!==n)throw Error('Invalid '+label+' compressed size');
+    account(expanded);
+    const decoded=explodeDcl(bytes.subarray(p+12,p+n),expanded);
+    if(crc32(decoded)!==u32(p+8))throw Error('CRC mismatch in '+label);
+    return decoded;
+  }
+  // Follow the documented structure instead of searching for a magic-looking
+  // directory inside arbitrary bytes. Header blocks are verified on import.
+  const previewSize=u32(4),preview=decodeBlock(8,previewSize,'preview');
+  let p=limit(8,previewSize);
+  const descriptionSize=u32(p),descriptionEnd=limit(p+4,descriptionSize);
+  if(descriptionSize<20)throw Error('Invalid description size');
+  const useStringTable=u32(p+4),stringTableIndex=u32(p+8);
+  const description=decodeBlock(p+12,descriptionSize-8,'description');
+  p=descriptionEnd;
+  const headerParts=[];
+  for(let i=0;i<4;i++){const size=u32(p),end=limit(p+4,size);headerParts.push(bytes.slice(p+4,end));p=end;}
+  const ud=bytes.slice(p,limit(p,4));p+=4;
+  const offset=p,size=u32(offset);
+  if(size!==2036&&size!==3036)throw Error('Unsupported map directory layout');
+  const payloadStart=limit(offset,size),payload=u32(offset+4),count=u32(offset+8),slots=(size-36)/20;
+  const directoryVersion=u32(offset+12);
+  if((directoryVersion>=161?150:100)!==slots)throw Error('Directory version/layout mismatch');
+  if(count<1||count>slots||payloadStart+payload!==bytes.length)throw Error('Invalid directory count or payload length');
+  const at=(column,i)=>u32(offset+32+4*(column*slots+i));
+  const sections=[],ids=new Set();let end=0;
+  for(let i=0;i<count;i++){
+    const expanded=at(0,i),length=at(1,i),id=at(2,i),compressed=at(3,i),start=at(4,i);
+    if(!id||ids.has(id)||compressed>1||start!==end||start+length>payload||(!compressed&&length!==expanded)||(compressed&&length<12))throw Error('Invalid map section directory entry '+i);
+    if(compressed&&(u32(payloadStart+start)!==expanded||u32(payloadStart+start+4)+12!==length))throw Error('Invalid compressed section header '+id);
+    account(expanded);ids.add(id);end=start+length;
+    sections.push(Object.freeze({id,expanded,length,compressed:!!compressed,offset:payloadStart+start}));
+  }
+  if(end!==payload||!ids.has(1050))throw Error('Incomplete map directory or missing map size');
+  Object.freeze(sections);
+  const byId=new Map(sections.map(s=>[s.id,s]));
   function readSection(id){
     const s=byId.get(id);if(!s)throw Error('Missing map section '+id);
     const raw=bytes.subarray(s.offset,s.offset+s.length);
@@ -73,7 +108,11 @@ export function parseCrusaderMap(input){
   const sizeBytes=readSection(1050);if(sizeBytes.length!==4)throw Error('Invalid map size section');
   const mapSize=new DataView(sizeBytes.buffer,sizeBytes.byteOffset,sizeBytes.byteLength).getUint32(0,true);
   if(![160,200,300,400].includes(mapSize))throw Error('Unsupported classic map size '+mapSize);
-  return {mapSize,directoryOffset:dir.offset,sections:dir.sections,expandedBytes:dir.total,
-    readSection,originalBytes:()=>bytes.slice(),headerBytes:()=>bytes.slice(0,dir.offset),
-    validateAll(){for(const s of dir.sections)readSection(s.id);return dir.sections.length;}};
+  return Object.freeze({mapSize,directoryOffset:offset,directoryVersion,sections,
+    expandedBytes:total-preview.length-description.length,headerExpandedBytes:preview.length+description.length,
+    useStringTable,stringTableIndex,readSection,
+    readPreview:()=>preview.slice(),readDescription:()=>description.slice(),
+    readHeaderPart:i=>{if(!Number.isInteger(i)||i<1||i>4)throw Error('Invalid header part index');return headerParts[i-1].slice();},
+    readHeaderUD:()=>ud.slice(),originalBytes:()=>bytes.slice(),headerBytes:()=>bytes.slice(0,offset),
+    validateAll(){for(const s of sections)readSection(s.id);return sections.length;}});
 }

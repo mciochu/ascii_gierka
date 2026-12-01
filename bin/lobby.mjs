@@ -44,10 +44,10 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     if(action==="create"){
       if(rooms.size>=MAX_ROOMS)fail(503,"Limit pokoi osiągnięty. Spróbuj później.");
       const p=player(body.nick),name=clean(body.name,2,36,"Nazwa pokoju");
-      let code;for(let i=0;i<50;i++){const c=codeGenerator();if(!rooms.has(c)){code=c;break;}}
-      if(!code)fail(503,"Nie można utworzyć kodu.");
       const visibility=body.visibility??"public";
       if(visibility!=="public"&&visibility!=="private")fail(400,"Nieprawidłowa widoczność pokoju.");
+      let code;for(let i=0;i<50;i++){const c=codeGenerator();if(!rooms.has(c)){code=c;break;}}
+      if(!code)fail(503,"Nie można utworzyć kodu.");
       const room={code,name,visibility,hostId:p.id,players:[p]};rooms.set(code,room);
       return {token:p.token,room:view(room,p)};
     }

@@ -1,3 +1,4 @@
+import { specialSpec } from "./special-buildings.ts";
 import { tileAt, worldPositionForCell, worldToCell, type TerrainKind, type WorldGrid, type WorldPoint } from "./grid.ts";
 
 export interface BuildingFootprint {
@@ -27,6 +28,7 @@ export interface FootprintEntity {
   footprintRow?: number;
   footprintWidth?: number;
   footprintHeight?: number;
+  passable?: boolean;
 }
 
 const SMALL: BuildingFootprint = { width: 2, height: 2 };
@@ -40,6 +42,8 @@ function buildingStem(id: string): string {
 
 /** Central Stronghold-style footprints, measured in 25-unit map cells. */
 export function buildingFootprintForId(id: string): BuildingFootprint {
+  const spec = specialSpec(id);
+  if (spec) return {width:spec.width,height:spec.height};
   const stem = buildingStem(id);
   if (stem === "keep" || stem === "enemy-keep" || stem === "cathedral") return { ...HUGE };
   if (stem === "barracks" || stem === "enemy-barracks" || stem === "church" ||
@@ -138,7 +142,7 @@ export function reserveBuildingFootprint(
     tile.naturalWalkable ??= tile.walkable;
     tile.naturalBuildable ??= tile.buildable;
     tile.structureId = entity.id;
-    tile.walkable = false;
+    tile.walkable = entity.passable === true;
     tile.buildable = false;
   }
   entity.footprintCol = placement.col;

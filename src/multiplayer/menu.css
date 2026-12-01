@@ -113,3 +113,6 @@
  .mp-room-row{min-height:42px}
  .mp-note{margin-top:8px}
 }
+
+#mp-start-match{display:block;width:100%;margin-top:10px}
+#mp-start-match[hidden]{display:none}

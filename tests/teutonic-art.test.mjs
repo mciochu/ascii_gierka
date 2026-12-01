@@ -13,7 +13,7 @@ test("ordinary troop types are drawn with one clear glyph", () => {
     const result = drawTeutonicAsset(parent, kind, 0, 0, { scale: 0.78 });
     assert.equal(result.category, "unit", kind + " is a troop");
     assert.equal(result.glyphs, 1, kind + " uses one symbol");
-    assert.equal(parent.children.length, 1, kind + " creates one visible mark");
+    assert.equal(parent.children.length, 2, kind + " creates a ground shadow and one visible mark");
     parent.destroy({ children: true });
   }
 });
@@ -24,7 +24,7 @@ test("elite troop types may use one small heraldic accent", () => {
     const result = drawTeutonicAsset(parent, kind, 0, 0, { scale: 0.78 });
     assert.equal(result.category, "unit", kind + " is a troop");
     assert.ok(result.glyphs >= 1 && result.glyphs <= 2, kind + " stays within two glyphs");
-    assert.equal(parent.children.length, result.glyphs);
+    assert.equal(parent.children.length, result.glyphs + 1);
     parent.destroy({ children: true });
   }
 });
@@ -48,6 +48,37 @@ test("building footprint is a thin vector rectangle, not text border glyphs", as
   assert.match(source, /width: 1/);
   assert.doesNotMatch(source, /add\("┌"|add\("─"|add\("│"/);
 });
+
+test("2.5D buildings have grounded shadows, stacked facades and a raised roof", () => {
+  const parent = new Container();
+  drawTeutonicAsset(parent, "keep", 0, 0, { scale: 0.94, footprint: { width: 5, height: 5 } });
+  const marks = parent.children.filter((child) => child.glyphRecords);
+  const lifts = marks.flatMap((mark) => mark.glyphRecords.map((record) => record.visualLift));
+  assert.ok(lifts.includes(0), "ground shadows stay on the footprint plane");
+  assert.ok(lifts.some((lift) => lift >= 30), "the roof is visibly raised above the ground");
+  assert.ok(lifts.some((lift) => lift > 0 && lift < 30), "facades have intermediate vertical layers");
+  parent.destroy({ children: true });
+});
+
+test("units have a ground shadow and a lifted upright glyph", () => {
+  const parent = new Container();
+  drawTeutonicAsset(parent, "spearman", 0, 0, { scale: 0.94 });
+  const marks = parent.children.filter((child) => child.glyphRecords);
+  const lifts = marks.flatMap((mark) => mark.glyphRecords.map((record) => record.visualLift));
+  assert.ok(lifts.includes(0));
+  assert.ok(lifts.includes(5));
+  parent.destroy({ children: true });
+});
+
+test("combined entity renderer sorts buildings and units in one depth layer", async () => {
+  const world = await readFile(new URL("../src/engine/world.ts", import.meta.url), "utf8");
+  const graph = await readFile(new URL("../src/engine/render-graph.ts", import.meta.url), "utf8");
+  assert.match(world, /entitiesLayer\.sortableChildren = true/);
+  assert.match(world, /structures: entitiesLayer,[\s\S]*actors: entitiesLayer/);
+  assert.match(graph, /root: layers\.structures/);
+  assert.doesNotMatch(graph, /root: layers\.actors/);
+});
+
 
 test("dimetric GPU footprint clipping keeps building glyphs inside projected map bounds", async () => {
   const source = await readFile(new URL("../src/engine/glyph-batch.ts", import.meta.url), "utf8");

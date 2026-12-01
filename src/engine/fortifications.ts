@@ -65,6 +65,7 @@ export function setFortificationGate(grid: WorldGrid, entity: GameEntity, open: 
   tile.buildable = false;
   if (entity.group) {
     for (const child of entity.group.children) {
+      if(child.label==="drawbridge-deck")child.alpha=open?0.98:0.25;
       if (child.label === "gate-open-left" || child.label === "gate-open-right") child.alpha = open ? 0.98 : 0;
     }
   }

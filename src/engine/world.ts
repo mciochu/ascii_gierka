@@ -231,7 +231,7 @@ function makeUnit(
   const group = new Container();
   parent.addChild(group);
   const unitArt: Record<string, TeutonicAssetKind> = {
-    pikemen: "spearman", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
+    spearmen: "spearman", pikemen: "pikeman", slingers: "slinger", "fire-throwers": "fire-thrower", "arab-swordsmen": "arab-swordsman", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
     assassins: "assassin", raiders: "raider", archers: "archer", "arab-archers": "arab-archer",
     crossbowmen: "crossbowman", cavalry: "cavalry", knights: "knight", "horse-archers": "horse-archer",
     lord: "lord", sergeants: "sergeant", scouts: "scout", engineers: "engineer",
@@ -386,7 +386,11 @@ export function createCombatUnit(
   team: Faction = "player"
 ): GameEntity {
   const labels: Record<string, { name: string; role: string; description: string }> = {
-    pikemen: { name: "Włócznik", role: "PIECHOTA · WŁÓCZNIA", description: "Pojedynczy piechur uzbrojony we włócznię; może kopać fosy." },
+    spearmen: { name: "Włócznik", role: "PIECHOTA · WŁÓCZNIA", description: "Pojedynczy piechur uzbrojony we włócznię; może kopać fosy." },
+    pikemen: { name: "Pikinier", role: "PIECHOTA · PIKA", description: "Opancerzony piechur z premią przeciw jeździe." },
+    slingers: { name: "Procarz", role: "NAJEMNIK · PROCA", description: "Lekki strzelec skuteczny przeciw nieopancerzonym celom." },
+    "fire-throwers": { name: "Miotacz ognia", role: "NAJEMNIK · OGIEŃ", description: "Podpala pole trafienia na krótkim dystansie." },
+    "arab-swordsmen": { name: "Arabski miecznik", role: "NAJEMNIK · MIECZ", description: "Opancerzony najemnik do walki w zwarciu." },
     archers: { name: "Łucznik", role: "PIECHOTA · ŁUK", description: "Pojedynczy strzelec uzbrojony w łuk." },
     "arab-archers": { name: "Łucznik arabski", role: "NAJEMNIK · ŁUK", description: "Najemny strzelec z łukiem, wynajęty za złoto." },
     crossbowmen: { name: "Kusznik", role: "PIECHOTA · KUSZA", description: "Pojedynczy strzelec uzbrojony w kuszę." },
@@ -394,7 +398,7 @@ export function createCombatUnit(
     swordsmen: { name: "Zbrojny", role: "CIĘŻKA PIECHOTA · MIECZ", description: "Opancerzony piechur walczący mieczem." },
     knights: { name: "Rycerz", role: "ELITA · RYCERZ", description: "Ciężko uzbrojony rycerz konny." },
     slaves: { name: "Niewolnik", role: "NAJEMNIK · PODPALACZ", description: "Tani najemnik; jego ataki mogą podpalać budynki." },
-    assassins: { name: "Asasyn", role: "NAJEMNIK · ELITA", description: "Lekko uzbrojony najemnik do walki w zwarciu." },
+    assassins: { name: "Asasyn", role: "NAJEMNIK · ELITA", description: "Trudny do wykrycia z daleka. Rozkaz ataku na mur pozwala przejść na wolne pole po drugiej stronie. Przy bramie przejmuje jej kontrolę." },
     "horse-archers": { name: "Łucznik konny", role: "NAJEMNIK · KONNY ŁUK", description: "Ruchliwy strzelec konny, który może ostrzeliwać cele w ruchu." },
     cavalry: { name: "Jeździec", role: "KAWALERIA", description: "Pojedynczy żołnierz konny." },
     raiders: { name: "Rozbójnik", role: "NAJEŹDŹCA", description: "Pojedynczy wojownik wrogiej bandy." },
@@ -662,7 +666,7 @@ export function createWatchtower(
 export const WORLD_SIZE = { width: WORLD_WIDTH, height: WORLD_HEIGHT };
 
 
-export type TownBuildingType = "hovel" | "chapel" | "church" | "cathedral" | "inn" | "good" | "bad" | "mercenary-camp";
+export type TownBuildingType = "hovel" | "chapel" | "church" | "cathedral" | "inn" | "good" | "bad" | "mercenary-camp" | "stables";
 
 export function createTownBuilding(
   parent: Container,
@@ -681,12 +685,13 @@ export function createTownBuilding(
     inn: { glyph: "♨", name: "Gospoda", role: "GOSPODA · 1 KARCZMARZ", color: "#d4ab69", label: "GOSPODA" },
     good: { glyph: "✿", name: "Ogród", role: "DOBRA RZECZ · STRACH", color: "#79c77e", label: "OGRÓD" },
     bad: { glyph: "†", name: "Szubienica", role: "ZŁA RZECZ · STRACH", color: "#d16d65", label: "SZUBIENICA" },
+    stables: { glyph: "♞", name: "Stajnia", role: "KAWALERIA · KONIE", color: "#ac885a", label: "STAJNIA" },
     "mercenary-camp": { glyph: "⚑", name: "Obóz najemników", role: "NAJEMNICY · ZŁOTO", color: "#d49b62", label: "OBÓZ NAJEMNIKÓW" }
   };
   const visual = visuals[type];
   const townArt: Record<TownBuildingType, TeutonicAssetKind> = {
     hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral",
-    inn: "inn", good: "garden", bad: "gallows", "mercenary-camp": "barracks"
+    stables: "ox-tether", inn: "inn", good: "garden", bad: "gallows", "mercenary-camp": "barracks"
   };
   drawTeutonicAsset(group, townArt[type], 0, -4, {
     scale: type === "cathedral" ? 1.0 : 0.95,
@@ -708,6 +713,7 @@ export function createTownBuilding(
     inn: "Karczmarz obsługuje do trzydziestu mieszkańców; bonus wymaga piwa dostarczonego ze Składu.",
     good: "Obiekt Dobrych Rzeczy podnosi współczynnik strachu, popularność i obrażenia, ale obniża wydajność pracy.",
     bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy.",
+    stables: "Zapewnia wierzchowce dla czterech rycerzy.",
     "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy nie zabierają chłopów ani broni ze Zbrojowni."
   };
   return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100);

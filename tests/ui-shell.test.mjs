@@ -157,7 +157,7 @@ test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje półn
 });
 
 test("dwuklik wybiera jednostki tego samego typu tylko wewnątrz viewportu", () => {
-  assert.match(main, /isWorldPointInViewport\(candidate, camera, viewportSize\)/);
+  assert.match(main, /unitScreenCenter\(candidate,world.grid,camera,flattenLatched\|\|temporaryFlatten\)/);
   assert.doesNotMatch(main, /candidate\.x >= bounds\.left && candidate\.x <= bounds\.right/);
 });
 

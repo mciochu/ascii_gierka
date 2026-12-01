@@ -6,7 +6,6 @@ import {
   EFFULGENCE_SETTINGS_KEY,
   normalizeEffulgenceSettings,
   cellSizeForDensity,
-  unitPickRadiusWorld,
   type EffulgenceSettings
 } from "./engine/effulgence";
 import { addGlyph, setGlyphTreeTerrainLift, type GlyphDisplay } from "./engine/glyph";
@@ -23,6 +22,8 @@ import {
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
+import { SelectionOverlay } from "./ui/selection-overlay";
+import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import { advanceUnitRoute, planMovementRoute, installRoute, formationDestinations, enqueueMovementOrder, clearMovementOrder, tickMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
 import { CombatSpatialIndex, canFight, isHostile, isRangedUnit, canStrike, automaticTargetValid, approachRoute, distance } from "./engine/unit-ai";
@@ -81,7 +82,6 @@ import {
   GRID_PIVOT,
   ISO_PROJECTION,
   isBuildableAtWorld,
-  isWorldPointInViewport,
   viewportToWorld,
   viewportToWorldOnTerrain,
   worldPositionForCell,
@@ -284,7 +284,7 @@ let towerCounter = 0;
 let pointerSession: PointerSession | null = null;
 let lastClick: { id: string; at: number } | null = null;
 const selectedIds = new Set<string>();
-const selectionMarkers = new Map<string, GlyphDisplay>();
+const selectionOverlay = new SelectionOverlay(document.querySelector<HTMLCanvasElement>("#selection-overlay")!);
 const controlGroups = new Map<number, string[]>();
 const keysDown = new Set<string>();
 let activeCategoryId = "castle";
@@ -589,28 +589,11 @@ function updateScribe(): void {
   }
 }
 
-function redrawSelectionMarkers(): void {
-  for (const marker of selectionMarkers.values()) marker.destroy();
-  selectionMarkers.clear();
-
-  for (const entity of allSelected()) {
-    const marker = addGlyph(world.layers.effects, {
-      char: entity.kind === "unit" ? "◎" : "⌜",
-      x: entity.x,
-      y: entity.y,
-      size: entity.kind === "unit" ? 43 : 20,
-      color: entity.team === "enemy" ? "#96372f" : "#d1b16e",
-      alpha: 0.94,
-      weight: "bold",
-      stroke: "#000000",
-      strokeWidth: 2,
-      material: "selection",
-      height: 0.025,
-      emissive: 0.15,
-      entityId: "selection:" + entity.id
-    });
-    selectionMarkers.set(entity.id, marker);
-  }
+function selectionCamera() {
+  return { position:{x:worldRoot.position.x,y:worldRoot.position.y}, pivot:MAP_PIVOT, zoom };
+}
+function renderSelectionOverlay():void {
+  selectionOverlay.render(world.grid,selectionCamera(),flattenLatched||temporaryFlatten);
 }
 
 function routeVillagerTo(villager: (typeof simulation.villagers)[number], target: { x: number; y: number }): boolean {
@@ -1393,7 +1376,8 @@ function toggleWorksite(worksiteId: string): void {
 }
 
 function updateSelection(): void {
-  redrawSelectionMarkers();
+  selectionOverlay.setSelection(allSelected());
+  renderSelectionOverlay();
   renderSelectionPanel();
 }
 
@@ -1428,55 +1412,24 @@ function screenToWorld(screenX: number, screenY: number): { x: number; y: number
   );
 }
 
-function findEntityAt(x: number, y: number): GameEntity | null {
-  let nearest: GameEntity | null = null;
-  let nearestDistance = Infinity;
-  const densityCellHeight = cellSizeForDensity(effulgence.getSettings().density)[1];
-  const unitRadius = unitPickRadiusWorld(zoom, densityCellHeight);
-  for (let index = entities.length - 1; index >= 0; index -= 1) {
-    const entity = entities[index]!;
-    if (entity.health <= 0) continue;
-    const distance = Math.hypot(entity.x - x, entity.y - y);
-    const radius = entity.kind === "building" ? 76 : unitRadius;
-    if (distance <= radius && distance < nearestDistance) {
-      nearest = entity;
-      nearestDistance = distance;
-    }
+function findEntityAt(x:number,y:number,screen?:{x:number;y:number}):GameEntity|null {
+  const camera=selectionCamera();
+  const point=screen??worldToViewport({x,y},camera);
+  const unit=screen ? pickVisibleUnit(entities,world.grid,camera,flattenLatched||temporaryFlatten,point,
+    Math.max(10,cellSizeForDensity(effulgence.getSettings().density)[1]*1.05,12.5*zoom)) : null;
+  if(unit)return unit;
+  // Buildings are picked by their reserved area rather than a fixed circular radius.
+  for(let i=entities.length-1;i>=0;i--){
+    const e=entities[i]!;
+    if(e.kind!=="building"||e.health<=0)continue;
+    const f=selectionFootprint(e,world.grid);
+    if(x>=f.left&&x<f.right&&y>=f.top&&y<f.bottom)return e;
   }
-  return nearest;
+  return null;
 }
 
-function selectBox(polygon: { x: number; y: number }[], additive: boolean, toggle: boolean): void {
-  if (polygon.length < 3) return;
-  const xs = polygon.map((point) => point.x);
-  const ys = polygon.map((point) => point.y);
-  const bounds = {
-    left: Math.min(...xs),
-    right: Math.max(...xs),
-    top: Math.min(...ys),
-    bottom: Math.max(...ys)
-  };
-
-  const contains = (x: number, y: number): boolean => {
-    let inside = false;
-    for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
-      const current = polygon[index]!;
-      const prior = polygon[previous]!;
-      const intersects = ((current.y > y) !== (prior.y > y)) &&
-        (x < ((prior.x - current.x) * (y - current.y)) / (prior.y - current.y) + current.x);
-      if (intersects) inside = !inside;
-    }
-    return inside;
-  };
-
-  const hits = entities.filter((entity) =>
-    entity.kind === "unit" &&
-    entity.team === "player" &&
-    entity.health > 0 &&
-    entity.x >= bounds.left && entity.x <= bounds.right &&
-    entity.y >= bounds.top && entity.y <= bounds.bottom &&
-    contains(entity.x, entity.y)
-  );
+function selectBox(a:{x:number;y:number},b:{x:number;y:number},additive:boolean,toggle:boolean):void {
+  const hits=unitsInsideScreenRect(entities,world.grid,selectionCamera(),flattenLatched||temporaryFlatten,a,b);
 
   if (!additive && !toggle) selectedIds.clear();
   for (const entity of hits) {
@@ -1511,7 +1464,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
         candidate.kind === "unit" &&
         candidate.team === "player" &&
         candidate.unitClass === entity.unitClass &&
-        isWorldPointInViewport(candidate, camera, viewportSize)
+        candidate.health > 0 && (() => { const p=unitScreenCenter(candidate,world.grid,camera,flattenLatched||temporaryFlatten); return p.x>=0&&p.x<=viewportSize.width&&p.y>=0&&p.y<=viewportSize.height; })()
       );
       replaceSelection(sameType);
       setStatus(`Wybrano wszystkie widoczne jednostki typu: ${entity.unitClass ?? entity.name}.`);
@@ -2102,7 +2055,8 @@ function demolishAt(x: number, y: number): void {
 function handleLeftClick(clientX: number, clientY: number, additive: boolean, toggle: boolean): void {
   if (paused && mode !== "select") { setStatus("Gra jest wstrzymana — wznowienie odblokuje budowanie i rozkazy."); return; }
   const point = screenToWorld(clientX, clientY);
-  const entity = findEntityAt(point.x, point.y);
+  const bounds = canvas.getBoundingClientRect();
+  const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
     if (selectedBuildItemId === "watchtower") placeWatchtower(point.x, point.y);
@@ -2266,15 +2220,9 @@ function finishPointer(event: PointerEvent): void {
     return;
   }
   if (session.moved && mode === "select") {
-    const start = screenToWorld(session.startX, session.startY);
-    const end = screenToWorld(event.clientX, event.clientY);
-    const polygon = [
-      start,
-      screenToWorld(event.clientX, session.startY),
-      end,
-      screenToWorld(session.startX, event.clientY)
-    ];
-    selectBox(polygon, session.additive, session.toggle);
+    const bounds=canvas.getBoundingClientRect();
+    selectBox({x:session.startX-bounds.left,y:session.startY-bounds.top},
+      {x:event.clientX-bounds.left,y:event.clientY-bounds.top},session.additive,session.toggle);
   } else {
     handleLeftClick(event.clientX, event.clientY, session.additive, session.toggle);
   }
@@ -3046,7 +2994,7 @@ function loadGame(): void {
   world.setFlattened = freshWorld.setFlattened;
   world.updateEntityVisualElevation = freshWorld.updateEntityVisualElevation;
   createCampfireVisuals();
-  selectionMarkers.clear();
+  selectionOverlay.setSelection([]);
   selectedIds.clear();
   placedStructures.clear();
   undoStack.length = 0;
@@ -3495,8 +3443,7 @@ function moveUnit(unit: GameEntity, deltaSeconds: number, crowd: MovementCrowd<G
     unit.group.rotation = Math.atan2(unit.y-before.y, unit.x-before.x) * 0.08;
     world.updateEntityVisualElevation(unit);
     unit.group.zIndex = unit.x + unit.y;
-    const marker = selectionMarkers.get(unit.id);
-    if (marker) marker.position.set(unit.x, unit.y);
+
   }
 }
 
@@ -4009,6 +3956,7 @@ app.ticker.add((ticker) => {
     updateVillagerVisuals(0, false);
     effulgence.update(performance.now() / 1000);
     effulgence.render();
+    renderSelectionOverlay();
     return;
   }
   const populationBeforeTick = simulation.population;
@@ -4063,6 +4011,7 @@ app.ticker.add((ticker) => {
   }
   effulgence.update(performance.now() / 1000);
   effulgence.render();
+  renderSelectionOverlay();
 });
 
 setMode("select");

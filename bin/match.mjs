@@ -1,3 +1,5 @@
+import {attachConstruction,detachConstruction,resolveProductionPlacement,spendConstruction} from "../src/engine/construction.ts";
+import {activeMap} from "../src/maps/active-map.ts";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "../src/engine/orders.ts";
 import {advanceBattle,advanceCombatMovement,resetCombatTarget,createBattleProjectile} from "../src/engine/battle.ts";
 import {createFireSystemState,serializeFireSystem} from "../src/engine/fire-system.ts";
@@ -106,14 +108,9 @@ export function createMatch(players,now=Date.now()){
  function storageRecord(e,inventory={}){
   return {id:e.id,type:MATCH_BUILDINGS[e.type].storage,x:e.x,y:e.y,capacitySlots:DEFAULT_STORAGE_CAPACITY,moduleCount:0,inventory};
  }
- function attachWorksite(s,e){
-  const rule=MATCH_BUILDINGS[e.type];
-  if(rule.production){
-   addWorksite(s.economy,{id:e.id,kind:"production",productionType:rule.production,requiredWorkers:PRODUCTION_RECIPES[rule.production].workers,workerIds:[],enabled:true,x:e.x,y:e.y,productionProgress:0});
-  }else if(e.type==="ox-tether"){
-   const quarry=owned(e.side,"building").filter(b=>b.type==="quarry").sort((a,b)=>distance(a,e)-distance(b,e))[0];
-   addWorksite(s.economy,{id:e.id,kind:"production",requiredWorkers:1,workerIds:[],enabled:true,x:e.x,y:e.y,oxTetherFor:quarry?.id});
-  }
+ function attachWorksite(s,e,source,initial=false){
+  if(initial&&e.type==="hovel"){e.construction={housing:8};return;} // housing already provided at game start
+  e.construction=attachConstruction(s.economy,e,e.type,source);
  }
  function refreshEconomy(s){
   const state=s.economy;
@@ -138,16 +135,10 @@ export function createMatch(players,now=Date.now()){
   });
   const dir=s.side===0?1:-1;
   s.economy=createFactionSimulation({x:keep.x+dir*100,y:keep.y+75},12,20,s.stock.gold,storages);
-  for(const e of buildings)attachWorksite(s,e);
+  for(const e of buildings)attachWorksite(s,e,undefined,true);
   refreshEconomy(s);
  }
- function detachBuilding(e){
-  const s=sides[e.side],r=MATCH_BUILDINGS[e.type];
-  if(r.storage)removeStorage(s.economy.logistics,e.id);
-  if(s.economy.worksites.some(w=>w.id===e.id))removeWorksite(s.economy,e.id);
-  if(r.housing)setHovelCapacity(s.economy,-r.housing/8);
-  refreshEconomy(s);
- }
+ function detachBuilding(e){const s=sides[e.side];detachConstruction(s.economy,e.construction??{});refreshEconomy(s);}
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function surrender(side,why="Poddanie przeciwnika"){finish(1-side,why);}
  function setConnected(ids){
@@ -218,8 +209,12 @@ export function createMatch(players,now=Date.now()){
    const keep=buildings.find(b=>b.type==="keep");
    if(!keep||distance(keep,c)>650)fail("Buduj w obrębie 26 pól od własnego donżonu.");
    if(s.stock.wood<rule.wood||s.stock.stone<rule.stone||s.stock.gold<rule.gold)fail("Brak surowców.");
+   const production=rule.production||rule.storage||c.building==="market"||c.building==="ox-tether";
+   const placement=production?resolveProductionPlacement(grid,[...entities.values()],s.economy,activeMap.hunting,c.building,c.x,c.y):null;
+   if(production&&!placement)fail("Nieprawidłowy teren lub brak źródła surowców.");
    const e=buildingAt(c.building,side,c.x,c.y);if(!e)fail("Pole zajęte lub niedostępne.");
-   debit(s,{wood:rule.wood,stone:rule.stone,gold:rule.gold});if(rule.housing)setHovelCapacity(s.economy,rule.housing/8);if(rule.storage)addStorage(s.economy.logistics,storageRecord(e));attachWorksite(s,e);refreshEconomy(s);return;
+   if(!spendConstruction(s.economy,{wood:rule.wood,stone:rule.stone,gold:rule.gold,pitch:c.building==="tar-pit"?1:0})){releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
+   attachWorksite(s,e,placement?.source);refreshEconomy(s);return;
   }
   if(c.type==="recruit"){
    if(!has(MATCH_UNITS,c.unit))fail("Nieznany typ jednostki.");

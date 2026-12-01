@@ -49,6 +49,17 @@ test("building footprint is a thin vector rectangle, not text border glyphs", as
   assert.doesNotMatch(source, /add\("┌"|add\("─"|add\("│"/);
 });
 
+test("dimetric GPU footprint clipping keeps building glyphs inside projected map bounds", async () => {
+  const source = await readFile(new URL("../src/engine/glyph-batch.ts", import.meta.url), "utf8");
+  assert.match(source, /const INSTANCE_FLOATS = 36/);
+  assert.match(source, /aInstanceClip/);
+  assert.match(source, /aInstanceSourceRect/);
+  assert.match(source, /vec2\(vSourcePosition\.x, vSourcePosition\.y \* 2\.0\)/);
+  assert.match(source, /mapPoint\.x < vClipBounds\.x/);
+  assert.match(source, /mapPoint\.y < vClipBounds\.y/);
+});
+
+
 
 test("the agreed unit roster uses distinct one- or two-symbol markings", () => {
   const expected = {

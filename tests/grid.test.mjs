@@ -11,6 +11,7 @@ import {
   worldPositionForCell,
   worldToCell,
   viewportToWorld,
+  viewportToWorldOnTerrain,
   worldToViewport
 } from '../src/engine/grid.ts';
 
@@ -178,6 +179,33 @@ test('kamera zachowuje dokładne mapowanie dimetryczne i odwracalność projekcj
     assert.ok(Math.abs(restored.x - point.x) < 1e-9);
     assert.ok(Math.abs(restored.y - point.y) < 1e-9);
   }
+});
+
+test('odwrotne mapowanie myszy usuwa render-only wysokość terenu', () => {
+  const grid = createWorldGrid();
+  const tile = grid.tiles.find((candidate) => candidate.walkable && candidate.elevation > 0);
+  assert.ok(tile);
+  const logicPoint = worldPositionForCell(grid, tile.col, tile.row);
+  assert.ok(logicPoint);
+  const rise = tile.elevation * grid.heightStep;
+  const camera = { position: { x: 640, y: 360 }, pivot: GRID_PIVOT, zoom: 0.62 };
+
+  // A visually raised object is displaced on screen only; inverse mapping restores its
+  // original simulation point so building placement and selection stay grid-aligned.
+  const raisedMapPoint = {
+    x: logicPoint.x - Math.SQRT2 * rise,
+    y: logicPoint.y - Math.SQRT2 * rise
+  };
+  const raisedScreen = worldToViewport(raisedMapPoint, camera);
+  const restored = viewportToWorldOnTerrain(raisedScreen, camera, grid, false);
+  assert.ok(Math.abs(restored.x - logicPoint.x) < 1e-6);
+  assert.ok(Math.abs(restored.y - logicPoint.y) < 1e-6);
+
+  const flattenedMapPoint = { x: logicPoint.x, y: logicPoint.y + rise };
+  const flattenedScreen = worldToViewport(flattenedMapPoint, camera);
+  const restoredFlat = viewportToWorldOnTerrain(flattenedScreen, camera, grid, true);
+  assert.ok(Math.abs(restoredFlat.x - logicPoint.x) < 1e-6);
+  assert.ok(Math.abs(restoredFlat.y - logicPoint.y) < 1e-6);
 });
 
 test('projekcja 2.5D ustawia osie siatki po przekątnych, bez zmiany ich długości', () => {

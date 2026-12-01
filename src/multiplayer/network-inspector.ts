@@ -1,22 +1,29 @@
 import type {GameEntity} from "../engine/world";
 import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "./rules";
-import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES} from "../engine/economy-rules";
+import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,type ResourceId} from "../engine/economy-rules";
+import {MARKET_TARGET_MAX} from "../engine/logistics";
+const pages=new WeakMap<HTMLElement,{selection:string,page:number,resource:string}>();
 export function networkBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
 export function supportedBuild(id:string):boolean{return id==="crenellations"||(networkBuildingId(id)!=="keep"&&networkBuildingId(id)!=="moat"&&Object.hasOwn(MATCH_BUILDINGS,networkBuildingId(id)));}
 
-/** The original HUD uses this inspector only for commands supported by the current network core. */
+/** One command inspector for local and remote GameSession runtimes. */
 export function renderNetworkInspector(panel:HTMLElement,selection:GameEntity[],snapshot:MatchSnapshot,send:(c:MatchCommand)=>void,attackMove:()=>void):void{
+ const selectionKey=selection.map(e=>e.id).join(",");
+ const prior=pages.get(panel);const ui=prior?.selection===selectionKey?prior:{selection:selectionKey,page:0,resource:"wood"};pages.set(panel,ui);
  panel.replaceChildren();
  const own=snapshot.players[snapshot.self]!,disabled=snapshot.paused||snapshot.phase!=="playing";
  const info=document.createElement("div");info.className="order-summary";
  const label=document.createElement("span");label.textContent=selection.length===1?selection[0]!.name:selection.length+" obiektów";
  const hp=document.createElement("meter");hp.min=0;hp.max=100;hp.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/Math.max(1,selection.length);
  info.append(label,hp);panel.append(info);
+ const pager=document.createElement("span");pager.className="session-action-pager";info.append(pager);
  const actions=document.createElement("div");actions.className="order-grid";panel.append(actions);
+ const buttons:HTMLButtonElement[]=[];
+ function paginate(){const count=Math.max(1,Math.ceil(buttons.length/5));ui.page=Math.max(0,Math.min(ui.page,count-1));actions.replaceChildren(...buttons.slice(ui.page*5,ui.page*5+5));pager.replaceChildren();if(count>1){for(const [title,delta] of [["‹",-1],["›",1]] as const){const b=document.createElement("button");b.type="button";b.textContent=title;b.setAttribute("aria-label",delta<0?"Poprzednie rozkazy":"Następne rozkazy");b.disabled=ui.page+delta<0||ui.page+delta>=count;b.onclick=()=>{ui.page+=delta;paginate();};pager.append(b);if(delta===-1)pager.append(`${ui.page+1}/${count}`);}}}
  function button(icon:string,name:string,fn:()=>void,off=false,tag?:string){
   const b=document.createElement("button");b.type="button";b.title=name;b.disabled=disabled||off;
   const glyph=document.createElement("span"),text=document.createElement("small");glyph.textContent=icon;text.textContent=name;b.append(glyph,text);b.addEventListener("click",fn);
-  if(tag)b.dataset.netRecruit=tag;actions.append(b);
+  if(tag)b.dataset.netRecruit=tag;buttons.push(b);paginate();
  }
  const units=selection.filter(e=>e.team==="player"&&e.kind==="unit").slice(0,64);
  if(units.length){button("✋","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("➶","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["■","Utrzymaj pozycję","stand-ground"],["♜","Obronna","defensive"],["⚔","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
@@ -31,19 +38,22 @@ export function renderNetworkInspector(panel:HTMLElement,selection:GameEntity[],
    const req=[...r.requirements,...(id==="knights"?["horse"]:[])];
    button(r.glyph,r.label+" · "+r.goldCost,()=>send({type:"recruit",building:e.id,unit:id}),own.population-own.employed<1||own.stock.gold<r.goldCost||req.some(k=>own.stock[k as Resource]<1),id);
   }
-  return;
  }
+ const worksite=own.economy?.worksites.find(w=>w.id===e.id);
+ if(worksite)button(worksite.enabled?"Ⅱ":"▶",worksite.enabled?"Wstrzymaj":"Wznów",()=>send({type:"set-worksite",building:e.id,enabled:!worksite.enabled}));
  for(const resource of OUTPUT_VARIANTS[record.type]??[])button("⚒",STOCK_LABELS[resource],()=>send({type:"output",building:e.id,resource}));
  if(record.type.startsWith("gate-")||record.type==="drawbridge")button("╫",record.gateOpen?"Zamknij":"Otwórz",()=>send({type:"gate",building:e.id}));
  if(e.health<e.maxHealth)button("＋","Napraw",()=>send({type:"repair",building:e.id}));
  if(rule.storage){
-  const detail=document.createElement("p");detail.textContent=Object.entries(RESOURCE_DEFINITIONS).filter(([,r])=>r.storage===rule.storage).map(([id,r])=>r.name+" "+Math.floor(own.stock[id as Resource])).join(" · ");panel.prepend(detail);
+  const storage=own.economy?.storages.find(s=>s.id===e.id);const detail=document.createElement("p");detail.className="session-detail";detail.title=Object.entries(storage?.inventory??{}).map(([id,n])=>STOCK_LABELS[id as Resource]+" "+Math.floor(n??0)).join(" · ");detail.textContent="Pojemność: "+(storage?.capacitySlots??0)+" pól · "+(detail.title||"Pusty magazyn");panel.prepend(detail);
  }
  if(record.type==="market"){
-  const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · "+r.buyPrice+"/"+r.sellPrice;control.append(option);}panel.prepend(control);
+  const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · "+r.buyPrice+"/"+r.sellPrice;control.append(option);}control.value=ui.resource;if(!control.value)control.selectedIndex=0;panel.prepend(control);
+  const thresholds=document.createElement("div");thresholds.className="session-market-thresholds";const buy=document.createElement("input"),sell=document.createElement("input");for(const [input,name] of [[buy,"Kup do"],[sell,"Sprzedaj ponad"]] as const){input.type="number";input.min="0";input.max=String(MARKET_TARGET_MAX);input.step="1";input.placeholder=name;input.setAttribute("aria-label",name);thresholds.append(input);}const apply=document.createElement("button");apply.textContent="Ustaw";apply.type="button";apply.disabled=disabled;thresholds.append(apply);control.after(thresholds);
+  function updateThresholds(){ui.resource=control.value;const t=own.economy?.marketOrders[control.value as ResourceId];buy.value=t?.buy===undefined?"":String(t.buy);sell.value=t?.sell===undefined?"":String(t.sell);}control.onchange=updateThresholds;updateThresholds();apply.onclick=()=>{if(!buy.reportValidity()||!sell.reportValidity())return;send({type:"set-market-order",building:e.id,resource:control.value as ResourceId,buy:buy.value===""?undefined:Number(buy.value),sell:sell.value===""?undefined:Number(sell.value)});};
   for(const direction of ["buy","sell"] as const)for(const quantity of [1,5] as const)button(direction==="buy"?"＋":"−",(direction==="buy"?"Kup ":"Sprzedaj ")+quantity,()=>send({type:"trade",building:e.id,resource:control.value as Resource,quantity,direction}));
  }
- if(["watchtower","wall-high","wall-low","towers","tower-defense","tower-square","tower-round"].includes(record.type))button("↘","Wyprowadź załogę",()=>send({type:"special",building:e.id}));
+ if(["watchtower","wall-high","wall-low","towers","tower-defense","tower-square","tower-round"].includes(record.type))button("↘","Wyprowadź załogę",()=>send({type:"release-garrison",building:e.id}));
  if(record.type==="stables"||record.type==="dog-kennel"){const detail=document.createElement("p");detail.textContent=(record.type==="stables"?"Konie: ":"Psy: ")+(record.specialStock??0)+"/4";panel.prepend(detail);}
  if(["dog-kennel","oil-cauldron","tar-pit"].includes(record.type))button("⚒",record.type==="dog-kennel"?"Uwolnij psy":record.type==="oil-cauldron"?"Wylej olej":"Podpal",()=>send({type:"special",building:e.id}));
  if(record.type!=="keep")button("×","Rozbierz",()=>{if(confirm("Rozebrać budynek?"))send({type:"demolish",building:e.id});});

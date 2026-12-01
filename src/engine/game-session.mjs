@@ -271,8 +271,9 @@ export function createGameSession(players,now=0,options={}){
    if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");
    const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
    if(s.population-s.employed<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
-   if(!spawn(c.unit,side,b))fail("Brak miejsca przy budynku.");
-   if(!recruitFromCampfire(s.economy))throw Error("Validated recruitment failed");debit(s,{gold:recipe.goldCost,...Object.fromEntries(req.map(r=>[r,1]))});return;
+   if(!s.economy.villagers.some(v=>v.status==="idle"))fail("Brak wolnego mieszkańca przy ognisku.");
+   const recruited=spawn(c.unit,side,b);if(!recruited)fail("Brak miejsca przy budynku.");
+   if(!recruitFromCampfire(s.economy)){entities.delete(recruited.id);fail("Brak wolnego mieszkańca przy ognisku.");}debit(s,{gold:recipe.goldCost,...Object.fromEntries(req.map(r=>[r,1]))});return;
   }
   if(c.type==="output"){
    const b=find(c.building);

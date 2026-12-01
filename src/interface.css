@@ -490,3 +490,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .bottom-hud[data-mobile-panel="selected"]:has(.building-inspector) { height: min(248px, 66dvh); }
 }
 .order-summary { padding-inline: 5px; border-left: 2px solid #b79757; }
+
+/* Shared-session inspector: bounded actions with paging rather than scroll. */
+.session-action-pager{display:flex;align-items:center;gap:3px;white-space:nowrap;flex-shrink:0}
+.session-action-pager button{min-width:24px;min-height:24px;background:#23271e;color:#efdeaf;border:1px solid #68694f;border-radius:4px}
+.orders-inspector .session-detail,.orders-inspector>p{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+.session-market-thresholds{display:flex;gap:4px;min-width:0}.session-market-thresholds input{width:0;flex:1;min-width:0;background:#23271e;color:#f0e2c6;border:1px solid #68694f}.session-market-thresholds button{flex-shrink:0}
+@media(max-width:760px){.bottom-hud[data-mobile-panel="selected"]:has(.session-market-thresholds){height:min(235px,66dvh)}}

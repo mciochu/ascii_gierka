@@ -2461,7 +2461,7 @@ function setRation(value: number): void {
 }
 
 function openOptions(): void {
-  if(networkRuntime?.mode==="remote"){openDialog("OPCJE","MULTIPLAYER",'<div class="dialog-row"><span>Rozgrywka sieciowa</span><button data-dialog-action="menu">Opuść mecz</button></div><div class="dialog-row"><span>Widok mapy</span><button data-dialog-action="flatten">Zmień projekcję</button></div><div class="dialog-row"><span>Interfejs</span><button data-dialog-action="hud">Ukryj HUD</button></div>');return;}
+  const remote=networkRuntime?.mode==="remote";
 
   const taxValues: [string, string][] = [
     ["bribe-generous", "Hojna łapówka · +7"], ["bribe-large", "Duża łapówka · +5"],
@@ -2477,8 +2477,7 @@ function openOptions(): void {
     '<option value="' + value + '"' + (simulation.tax === value ? " selected" : "") + '>' + label + '</option>'
   ).join("");
   openDialog("OPCJE", "USTAWIENIA ROZGRYWKI I STEROWANIA",
-    '<div class="dialog-grid"><div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + wholeNumber(simulation.speed) + '</b>' +
-    '<div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>' +
+    '<div class="dialog-grid">'+(remote?'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b>Zegar serwera</b></div>':'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + wholeNumber(simulation.speed) + '</b><div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>') +
     '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "2D z góry" : "Izometryczny") +
     '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / izometria</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Tab / prawy górny róg na ekranie dotykowym.</small></div></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
@@ -2503,8 +2502,7 @@ function openOptions(): void {
     '<div class="dialog-row"><span>Ctrl+Alt+0–9 / Alt+0–9</span><b>Zapis / skok do kamery</b></div>' +
     '<div class="dialog-row"><span>H G M B N I S</span><b>Skok do kluczowych budynków</b></div>' +
     '<h3>Stan rozgrywki</h3><div class="dialog-actions">' +
-    '<button type="button" data-dialog-action="save">ZAPISZ GRĘ</button>' +
-    '<button type="button" data-dialog-action="load">WCZYTAJ ZAPIS</button><button type="button" data-dialog-action="menu">MENU GŁÓWNE</button></div>' +
+    (remote?'':'<button type="button" data-dialog-action="save">ZAPISZ GRĘ</button><button type="button" data-dialog-action="load">WCZYTAJ ZAPIS</button>')+'<button type="button" data-dialog-action="menu">'+(remote?'OPUŚĆ MECZ':'MENU GŁÓWNE')+'</button></div>' +
     '<p class="dialog-note">Zapis jest przechowywany lokalnie w tej przeglądarce. Koszt łapówek nie jest określony — ich premia nie zostanie przyznana bez konfiguracji kosztu.</p>');
 }
 
@@ -3724,9 +3722,9 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  const key=JSON.stringify([selection.map(e=>{
    const r=replicatedWorld!.records.get(e.id),rule=r&&MATCH_BUILDINGS[r.type];
    const available=rule?.source?Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).map(([id,u])=>p.population-p.employed>0&&p.stock.gold>=u.goldCost&&[...u.requirements,...(id==="knights"?["horse"]:[])].every(k=>p.stock[k as Resource]>=1)):null;
-   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,e.health<e.maxHealth,available];
+   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
  }),paused]);
- if(selection.length&&key!==networkPanelKey){networkPanelKey=key;updateSelection();}
+ if(selection.length&&key!==networkPanelKey&&!contextContent.contains(document.activeElement)){networkPanelKey=key;updateSelection();}
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
 
  if(snapshot.paused&&networkRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");

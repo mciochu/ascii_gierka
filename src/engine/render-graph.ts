@@ -30,7 +30,6 @@ export function createEffulgenceRenderGraph(worldRoot: Container, layers: WorldL
     { root: layers.terrain, material: "terrain", layerId: 0 },
     { root: layers.details, material: "terrain", layerId: 1 },
     { root: layers.structures, material: "building", layerId: 2 },
-    { root: layers.actors, material: "unit", layerId: 3 },
     { root: layers.effects, material: "vfx", layerId: 4 },
     { root: null, material: "selection", layerId: 5 }
   ]);
@@ -42,7 +41,7 @@ export function createEffulgenceRenderGraph(worldRoot: Container, layers: WorldL
 
   const setLayers = (nextLayers: WorldLayers | null, previewRoot: Container | null = null): void => {
     const roots = nextLayers
-      ? [nextLayers.terrain, nextLayers.details, nextLayers.structures, nextLayers.actors, nextLayers.effects, previewRoot]
+      ? [nextLayers.terrain, nextLayers.details, nextLayers.structures, nextLayers.effects, previewRoot]
       : null;
     glyphBatches.setRoots(roots);
     glyphBatches.update();

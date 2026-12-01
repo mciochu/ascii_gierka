@@ -201,7 +201,7 @@ test('odwrotne mapowanie myszy usuwa render-only wysokość terenu', () => {
   assert.ok(Math.abs(restored.x - logicPoint.x) < 1e-6);
   assert.ok(Math.abs(restored.y - logicPoint.y) < 1e-6);
 
-  const flattenedMapPoint = { x: logicPoint.x, y: logicPoint.y + rise };
+  const flattenedMapPoint = logicPoint;
   const flattenedScreen = worldToViewport(flattenedMapPoint, camera);
   const restoredFlat = viewportToWorldOnTerrain(flattenedScreen, camera, grid, true);
   assert.ok(Math.abs(restoredFlat.x - logicPoint.x) < 1e-6);

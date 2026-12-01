@@ -6,6 +6,7 @@ import { applyFortificationToTile, canPlaceFortification, type FortificationKind
 import { createWorldGrid, DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
 import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint, type FootprintPlacement } from "./placement";
 import { unitSpawnPosition } from "./unit-spawn.ts";
+import { repairInvalidPosition } from "./movement.ts";
 export { unitSpawnPosition } from "./unit-spawn.ts";
 
 export type EntityKind = "building" | "unit";
@@ -35,10 +36,15 @@ export interface GameEntity {
   automaticAttack?: boolean;
   combatThinkCooldown?: number;
   combatRouteCooldown?: number;
+  combatBlockedTargetId?: string;
+  combatBlockedCooldown?: number;
   combatRouteGoal?: { x: number; y: number };
   attackMoveTarget?: { x: number; y: number };
   moveTarget?: { x: number; y: number };
   movementQueue?: { x: number; y: number }[];
+  movementOrders?: { x: number; y: number }[];
+  movementRetry?: number;
+  movementFailures?: number;
   holdPosition?: boolean;
   stance?: UnitStance;
   stanceReturnTarget?: { x: number; y: number };
@@ -93,7 +99,7 @@ function syncEntityElevation(
 ): void {
   const tile = worldToCell(context.grid, { x, y });
   const rise = Math.max(0, tile?.elevation ?? 0) * context.grid.heightStep;
-  group.position.set(x, y + (context.flattened ? rise : 0));
+  group.position.set(x, y);
   setGlyphTreeTerrainLift(group, context.flattened ? 0 : rise);
 }
 
@@ -509,13 +515,12 @@ export function createWorld(root: Container): WorldState {
   const updateEntityVisualElevation = (target: GameEntity): void => {
     const tile = worldToCell(grid, target);
     const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep;
-    target.group.position.set(target.x, target.y + (isFlattened ? rise : 0));
+    target.group.position.set(target.x, target.y);
     setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
   };
   const setFlattened = (flattened: boolean): void => {
     if (flattened === isFlattened) return;
     for (const mark of elevationMarks) {
-      mark.glyph.position.y += flattened ? mark.rise : -mark.rise;
       setGlyphTreeTerrainLift(mark.glyph, flattened ? 0 : mark.rise);
     }
     isFlattened = flattened;
@@ -617,6 +622,11 @@ export function createWorld(root: Container): WorldState {
     }
   }
 
+  const spawnReservations = new Set<string>();
+  for (const target of entities) if (target.kind === "unit") {
+    repairInvalidPosition(grid, target, spawnReservations);
+    updateEntityVisualElevation(target);
+  }
   return { entities, layers, grid, setFlattened, updateEntityVisualElevation };
 }
 

@@ -9,7 +9,7 @@ import {
   unitPickRadiusWorld,
   type EffulgenceSettings
 } from "./engine/effulgence";
-import { addGlyph, type GlyphDisplay } from "./engine/glyph";
+import { addGlyph, setGlyphTreeTerrainLift, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
 import { advanceBotLord, createBotLordState, type BotLordAction, type BotLordState } from "./engine/bot-lord";
 import {
@@ -24,7 +24,8 @@ import { advanceProjectile, projectileDuration, projectilePointAt } from "./engi
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { MinimapRenderer } from "./ui/minimap";
-import { CombatSpatialIndex, canFight, isHostile, isRangedUnit, canStrike, automaticTargetValid, advanceUnitRoute, approachRoute, smoothRoute, distance } from "./engine/unit-ai";
+import { advanceUnitRoute, planMovementRoute, installRoute, formationDestinations, enqueueMovementOrder, clearMovementOrder, tickMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
+import { CombatSpatialIndex, canFight, isHostile, isRangedUnit, canStrike, automaticTargetValid, approachRoute, distance } from "./engine/unit-ai";
 import {
   createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
@@ -613,10 +614,10 @@ function redrawSelectionMarkers(): void {
 }
 
 function routeVillagerTo(villager: (typeof simulation.villagers)[number], target: { x: number; y: number }): boolean {
-  const route = findGridPath(world.grid, villager, target);
+  if (!repairInvalidPosition(world.grid, villager)) return false;
+  const route = planMovementRoute(world.grid, villager, target);
   if (!route) return false;
-  villager.movementQueue = route.slice(1);
-  villager.moveTarget = route[0] ?? { ...target };
+  installRoute(villager, route.length ? route : [{x:villager.x,y:villager.y}]);
   return true;
 }
 
@@ -637,12 +638,14 @@ function routeVillagerOut(villager: (typeof simulation.villagers)[number]): void
 }
 
 function advanceVillagerRoute(villager: (typeof simulation.villagers)[number], gameDelta: number): boolean {
+  if (!villager.moveTarget) return false;
   const result = advanceUnitRoute(world.grid, villager, VILLAGER_MOVE_SPEED * gameDelta);
   if (result === "blocked") {
     const destination = villager.movementQueue.at(-1) ?? villager.moveTarget;
     if (destination && routeVillagerTo(villager, destination)) return false;
     villager.moveTarget = undefined;
     villager.movementQueue = [];
+    return false;
   }
   return !villager.moveTarget && villager.movementQueue.length === 0;
 }
@@ -807,6 +810,8 @@ function updateVillagerVisuals(realDeltaSeconds: number, forceUiRefresh = realDe
       }
     }
     glyph.position.set(villager.x, villager.y);
+    const terrainRise = Math.max(0,worldToCell(world.grid,villager)?.elevation??0)*world.grid.heightStep;
+    setGlyphTreeTerrainLift(glyph, flattenLatched||temporaryFlatten?0:terrainRise);
   }
 
   if (returnedToCampfire) assignAvailableWorkers(simulation);
@@ -975,7 +980,10 @@ function launchBotRaid(raid: BotLordAction): void {
     spawn.y,
     "enemy"
   );
+  const spawnReserved = new Set(entities.filter(e=>e.kind==="unit"&&e.health>0).map(e=>Math.floor(e.x/world.grid.tileWidth)+":"+Math.floor(e.y/world.grid.tileHeight)));
   for (const unit of units) {
+    repairInvalidPosition(world.grid, unit, spawnReserved);
+    world.updateEntityVisualElevation(unit);
     if (unitClass === "slaves") applyRecruitmentStats(unit, "slaves");
     unit.stance = "aggressive";
     unit.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
@@ -1247,6 +1255,9 @@ function renderSelectionPanel(): void {
       if (paused) return;
       const gate = entities.find((candidate) => candidate.id === button.dataset.gateToggle);
       if (!gate || !gate.fortificationKind) return;
+      if (gate.gateOpen && entities.some(unit=>unit.kind==="unit"&&unit.health>0&&worldToCell(world.grid,unit)?.fortificationId===gate.id)) {
+        setStatus("Poczekaj, aż jednostki opuszczą pole bramy."); return;
+      }
       if (setFortificationGate(world.grid, gate, gate.gateOpen !== true)) {
         renderMinimap();
         updateSelection();
@@ -1527,64 +1538,26 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
 }
 
 function setMoveOrder(unit: GameEntity, x: number, y: number, queued: boolean): boolean {
-  if (unit.attackTargetId || unit.stanceReturnTarget) { unit.moveTarget = undefined; unit.movementQueue = []; }
+  if (unit.attackTargetId || unit.stanceReturnTarget || unit.attackMoveTarget || unit.moatWorkTargetId) clearMovementOrder(unit);
   resetCombatTarget(unit);
   unit.attackMoveTarget = undefined;
   unit.moatWorkTargetId = undefined;
   unit.moatWorkMode = undefined;
   unit.stanceReturnTarget = undefined;
   unit.holdPosition = false;
-  const destination = {
-    x: Math.max(28, Math.min(WORLD_SIZE.width - 28, x)),
-    y: Math.max(28, Math.min(WORLD_SIZE.height - 28, y))
-  };
-  const lastQueuedPoint = unit.movementQueue?.[unit.movementQueue.length - 1];
-  const routeStart = queued ? lastQueuedPoint ?? unit.moveTarget ?? unit : unit;
-  const rawRoute = findGridPath(world.grid, routeStart, destination);
-  const route = rawRoute ? smoothRoute(world.grid, routeStart, rawRoute) : null;
-  if (!route) {
-    if (!queued) {
-      unit.moveTarget = undefined;
-      unit.movementQueue = [];
-    }
-    return false;
-  }
-  if (route.length === 0) route.push(destination);
-  if (queued) {
-    unit.movementQueue ??= [];
-    unit.movementQueue.push(...route);
-    if (!unit.moveTarget) unit.moveTarget = unit.movementQueue.shift();
-  } else {
-    unit.movementQueue = route.slice(1);
-    unit.moveTarget = route[0];
-  }
+  enqueueMovementOrder(unit, {x,y}, queued);
   return true;
 }
 
 function issueFormationOrder(x: number, y: number, queued: boolean): void {
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
   const units = selectedUnits();
-  if (units.length === 0) {
-    setStatus("Najpierw zaznacz własne jednostki.");
-    return;
-  }
-
-  const columns = Math.ceil(Math.sqrt(units.length));
-  const rows = Math.ceil(units.length / columns);
-  const spacing = units.length > 12 ? 66 : 54;
-  let routed = 0;
-  units.forEach((unit, index) => {
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    const offsetX = (column - (columns - 1) / 2) * spacing;
-    const offsetY = (row - (rows - 1) / 2) * spacing;
-    if (setMoveOrder(unit, x + offsetX, y + offsetY, queued)) routed += 1;
-  });
-  setStatus(routed === units.length
-    ? queued
-      ? "Dodano trasę do kolejki dla " + routed + " jednostek."
-      : "Rozkaz marszu: " + routed + " jednostek rusza wyznaczoną trasą."
-    : "Trasę wyznaczono dla " + routed + "/" + units.length + " jednostek. Woda lub klify blokują przejście.");
+  if (!units.length) { setStatus("Najpierw zaznacz własne jednostki."); return; }
+  const slots = formationDestinations(world.grid, units, {x,y});
+  for (const {unit,point} of slots) setMoveOrder(unit,point.x,point.y,queued);
+  setStatus(slots.length === units.length
+    ? (queued ? "Dodano rozkaz do kolejki: " : "Rozkaz marszu: ") + slots.length + " jednostek."
+    : "Wolne miejsca w formacji: " + slots.length + "/" + units.length + ".");
 }
 
 function issueAttackOrder(target: GameEntity): void {
@@ -1597,6 +1570,7 @@ function issueAttackOrder(target: GameEntity): void {
   for (const unit of units) {
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
+    clearMovementOrder(unit);
     resetCombatTarget(unit);
     unit.attackTargetId = target.id;
     unit.attackMoveTarget = undefined;
@@ -1616,29 +1590,19 @@ function issueAttackMove(x: number, y: number): void {
     setMode("select");
     return;
   }
-  const columns = Math.ceil(Math.sqrt(units.length));
-  const rows = Math.ceil(units.length / columns);
-  let routed = 0;
-  units.forEach((unit, index) => {
+  const slots = formationDestinations(world.grid, units, {x,y});
+  for (const {unit,point} of slots) {
+    clearMovementOrder(unit);
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
-    const offsetX = (index % columns - (columns - 1) / 2) * 54;
-    const offsetY = (Math.floor(index / columns) - (rows - 1) / 2) * 54;
-    const destination = { x: x + offsetX, y: y + offsetY };
-    const rawRoute = findGridPath(world.grid, unit, destination);
-    const route = rawRoute ? smoothRoute(world.grid, unit, rawRoute) : null;
     resetCombatTarget(unit);
     unit.holdPosition = false;
-    if (unit.stance === "stand-ground") unit.stance = undefined;
+    if (unit.stance === "stand-ground") unit.stance = "defensive";
     unit.stanceReturnTarget = undefined;
-    unit.movementQueue = route ? route.slice(1) : [];
-    unit.attackMoveTarget = route ? destination : undefined;
-    unit.moveTarget = route ? route[0] ?? destination : undefined;
-    if (route) routed += 1;
-  });
-  setStatus(routed === units.length
-    ? "Jednostki ruszają wyznaczoną trasą z rozkazem ataku w ruchu."
-    : "Trasę ataku wyznaczono dla " + routed + "/" + units.length + " jednostek.");
+    unit.attackMoveTarget = point;
+    unit.pathRetryCooldown = 0;
+  }
+  setStatus("Atak w ruchu: " + slots.length + "/" + units.length + " jednostek.");
   setMode("select");
 }
 
@@ -1649,6 +1613,7 @@ function stopUnits(): void {
     unit.moatWorkMode = undefined;
     unit.moveTarget = undefined;
     unit.attackMoveTarget = undefined;
+    clearMovementOrder(unit);
     resetCombatTarget(unit);
     unit.movementQueue = [];
     unit.holdPosition = false;
@@ -1666,6 +1631,7 @@ function setUnitStance(stance: "stand-ground" | "defensive" | "aggressive"): voi
   for (const unit of units) {
     unit.moatWorkTargetId = undefined;
     unit.moatWorkMode = undefined;
+    clearMovementOrder(unit);
     resetCombatTarget(unit);
     unit.attackMoveTarget = undefined;
     unit.moveTarget = undefined;
@@ -2888,7 +2854,7 @@ function saveGame(): void {
   try {
     syncResourceCounters(simulation);
     const savedEntities: SavedEntity[] = entities.map((entity) => {
-      const { group: _group, combatThinkCooldown: _think, combatRouteCooldown: _retry, combatRouteGoal: _goal, ...saved } = entity;
+      const { group: _group, combatThinkCooldown: _think, combatRouteCooldown: _retry, combatRouteGoal: _goal, combatBlockedTargetId: _blockedTarget, combatBlockedCooldown: _blockedCooldown, movementRetry: _moveRetry, movementFailures: _moveFailures, ...saved } = entity;
       return saved;
     });
     const snapshot: GameSave = {
@@ -3218,6 +3184,9 @@ function loadGame(): void {
     entity.movementQueue = Array.isArray(record.movementQueue)
       ? record.movementQueue.map(safeSavedPoint).filter((point): point is { x: number; y: number } => point !== undefined)
       : [];
+    entity.movementOrders = Array.isArray(record.movementOrders)
+      ? record.movementOrders.map(safeSavedPoint).filter((point): point is {x:number;y:number} => point !== undefined).slice(0,200)
+      : undefined;
     entity.holdPosition = record.holdPosition === true;
     entity.stance = record.stance === "stand-ground" || record.stance === "defensive" || record.stance === "aggressive"
       ? record.stance : undefined;
@@ -3245,6 +3214,16 @@ function loadGame(): void {
   }
   entities.splice(0, entities.length, ...restoredEntities);
   rebuildBuildingFootprints(freshWorld.grid, entities);
+  for (const unit of entities) {
+    if (unit.kind !== "unit") continue;
+    repairInvalidPosition(freshWorld.grid, unit);
+    if (!unit.attackTargetId && !unit.attackMoveTarget && !unit.moatWorkTargetId && !unit.stanceReturnTarget && !unit.movementOrders?.length && unit.moveTarget) {
+      // A legacy save contains waypoints rather than a persistent final order.
+      unit.movementOrders = [unit.movementQueue?.at(-1) ?? unit.moveTarget];
+    }
+    if (unit.movementOrders?.length) installRoute(unit, []);
+    freshWorld.updateEntityVisualElevation(unit);
+  }
   for (const structure of entities) addRestoredBuildingFootprintOutline(structure, freshWorld.grid);
   fireSystem = createFireSystemState();
   restoreFireSystem(fireSystem, freshWorld.grid, parsed.fires);
@@ -3503,33 +3482,40 @@ function resetCombatTarget(unit: GameEntity): void {
   unit.combatRouteGoal = undefined;
 }
 
-function moveUnit(unit: GameEntity, deltaSeconds: number): void {
-  if (!unit.moveTarget) return;
+let movementRoundRobin = 0;
+
+function moveUnit(unit: GameEntity, deltaSeconds: number, crowd: MovementCrowd<GameEntity>, allowPlan: () => boolean): void {
+  if (unit.health <= 0 || (!unit.moveTarget && !unit.movementOrders?.length)) return;
   const before = { x: unit.x, y: unit.y };
-  const destination = unit.movementQueue?.at(-1) ?? unit.attackMoveTarget ?? unit.moveTarget;
-  const result = advanceUnitRoute(world.grid, unit, (unit.moveSpeed ?? 92) * deltaSeconds);
-  if (result === "blocked") {
-    unit.moveTarget = undefined;
-    unit.movementQueue = [];
-    // Combat routes are replanned by the throttled combat brain.
-    if (!unit.attackTargetId) {
-      if (!setGridRoute(unit, destination)) unit.attackMoveTarget = undefined;
-    } else unit.combatRouteGoal = undefined;
+  const budget = (unit.moveSpeed ?? 92) * deltaSeconds;
+  if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId) {
+    tickMovementOrder(world.grid, unit, budget, deltaSeconds, allowPlan);
+  } else {
+    const destination = unit.movementQueue?.at(-1) ?? unit.moveTarget;
+    const result = advanceUnitRoute(world.grid, unit, budget);
+    if (result === "blocked") {
+      installRoute(unit, []);
+      if (unit.attackTargetId) unit.combatRouteGoal = undefined;
+      else if (!unit.attackMoveTarget && !unit.stanceReturnTarget && destination) enqueueMovementOrder(unit, destination, false);
+    }
+    if (result === "arrived" && !unit.attackTargetId && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
   }
-  if (result === "arrived" && !unit.attackTargetId && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
+  // Soft avoidance never blocks a narrow passage; stationary shooters do not drift.
+  if (!unit.attackTargetId) crowd.separate(world.grid, unit, before);
   if (unit.x !== before.x || unit.y !== before.y) {
     unit.group.rotation = Math.atan2(unit.y-before.y, unit.x-before.x) * 0.08;
+    world.updateEntityVisualElevation(unit);
+    unit.group.zIndex = unit.x + unit.y;
     const marker = selectionMarkers.get(unit.id);
     if (marker) marker.position.set(unit.x, unit.y);
   }
 }
 
 function setGridRoute(unit: GameEntity, destination: { x: number; y: number }): boolean {
-  const rawRoute = findGridPath(world.grid, unit, destination);
-  if (!rawRoute) return false;
-  const route = smoothRoute(world.grid, unit, rawRoute);
-  unit.movementQueue = route.slice(1);
-  unit.moveTarget = route[0] ?? { ...destination };
+  const route = planMovementRoute(world.grid, unit, destination);
+  if (!route) return false;
+  installRoute(unit, route);
+  if (!route.length && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
   return true;
 }
 
@@ -3541,7 +3527,7 @@ function moatApproach(unit: GameEntity, target: GameEntity): { route: { x: numbe
     if (!tile?.walkable) continue;
     const point = worldPositionForCell(world.grid, tile.col, tile.row);
     if (!point) continue;
-    const route = findGridPath(world.grid, unit, point);
+    const route = planMovementRoute(world.grid, unit, point);
     if (route) candidates.push({ route, point });
   }
   candidates.sort((a, b) => a.route.length - b.route.length);
@@ -3561,14 +3547,14 @@ function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fil
   }
   const approach = moatApproach(unit, target);
   if (!approach) return false;
+  clearMovementOrder(unit);
   unit.moatWorkTargetId = target.id;
   unit.moatWorkMode = mode;
   resetCombatTarget(unit);
   unit.attackMoveTarget = undefined;
   unit.stanceReturnTarget = undefined;
   unit.holdPosition = false;
-  unit.moveTarget = approach.route[0];
-  unit.movementQueue = approach.route.slice(1);
+  installRoute(unit, approach.route);
   return true;
 }
 
@@ -3765,7 +3751,7 @@ function updateCombat(deltaSeconds: number): void {
     const gateTile = worldToCell(world.grid, gate);
     if (!gateTile) continue;
     const opposingUnits = gate.team === "player" ? aliveEnemyUnits : alivePlayerUnits;
-    const hostileOnGate = opposingUnits.some((unit) => {
+    const hostileOnGate = [...alivePlayerUnits, ...aliveEnemyUnits].some((unit) => {
       const tile = worldToCell(world.grid, unit);
       return tile?.col === gateTile.col && tile?.row === gateTile.row;
     });
@@ -3832,6 +3818,8 @@ function updateCombat(deltaSeconds: number): void {
     if (!canFight(unit) || unit.moatWorkTargetId) continue;
     unit.attackCooldown = Math.max(0, (unit.attackCooldown ?? 0) - deltaSeconds);
     unit.combatThinkCooldown = Math.max(0, (unit.combatThinkCooldown ?? 0) - deltaSeconds);
+    unit.combatBlockedCooldown = Math.max(0,(unit.combatBlockedCooldown??0)-deltaSeconds);
+    if (!unit.combatBlockedCooldown) unit.combatBlockedTargetId=undefined;
     unit.combatRouteCooldown = Math.max(0, (unit.combatRouteCooldown ?? 0) - deltaSeconds);
     const standGround = unit.stance === "stand-ground" || unit.holdPosition === true;
     const ranged = isRangedUnit(unit);
@@ -3865,10 +3853,10 @@ function updateCombat(deltaSeconds: number): void {
 
     // Ordinary move and work orders are not interrupted by opportunistic combat.
     // Attack-move is explicitly allowed to pause and resume.
-    const marching = !!unit.moveTarget && !unit.attackMoveTarget && !unit.stanceReturnTarget;
+    const marching = !!unit.movementOrders?.length || (!!unit.moveTarget && !unit.attackMoveTarget && !unit.stanceReturnTarget);
     if (!target && !marching && unit.combatThinkCooldown === 0) {
       unit.combatThinkCooldown = 0.2 + (unit.id.length % 5) * 0.025;
-      const next = combatIndex.nearest(world.grid, unit, origin);
+      const next = combatIndex.nearest(world.grid, unit, origin, unit.combatBlockedTargetId);
       if (next) {
         unit.stanceReturnTarget ??= { x: unit.x, y: unit.y };
         unit.attackTargetId = next.id;
@@ -3889,11 +3877,11 @@ function updateCombat(deltaSeconds: number): void {
         }
       } else if (unit.stanceReturnTarget) {
         const home = unit.stanceReturnTarget;
-        if (distance(home, unit) <= 4) unit.stanceReturnTarget = undefined;
+        if (distance(home, unit) <= 4 || (worldToCell(world.grid,home)?.walkable === false && distance(home,unit)<=world.grid.tileWidth*1.5)) unit.stanceReturnTarget = undefined;
         else if (!unit.moveTarget && unit.combatRouteCooldown === 0 && routeBudget > 0) {
           routeBudget--;
           unit.combatRouteCooldown = 0.6;
-          if (!setGridRoute(unit, home)) unit.stanceReturnTarget = undefined;
+          setGridRoute(unit, home);
         }
       }
       continue;
@@ -3918,7 +3906,9 @@ function updateCombat(deltaSeconds: number): void {
           reserveApproach(route.at(-1)!);
           unit.moveTarget = route[0];
           unit.movementQueue = route.slice(1);
-        } else if (!unit.moveTarget && unit.automaticAttack) {
+        } else if (unit.automaticAttack) {
+          unit.combatBlockedTargetId=target.id; unit.combatBlockedCooldown=2;
+          installRoute(unit, []);
           resetCombatTarget(unit);
           unit.combatThinkCooldown = 0.8;
           unit.combatRouteCooldown = 0.5;
@@ -4062,13 +4052,17 @@ app.ticker.add((ticker) => {
     setStatus(`Rozliczenie miesiąca ${latest.month - 1}: żywność −${latest.foodConsumed.toFixed(2)}, złoto ${latest.taxes >= 0 ? "+" : ""}${latest.taxes.toFixed(1)}${latest.bribeCost ? `, łapówka −${latest.bribeCost.toFixed(1)}` : ""}, popularność ${latest.popularityChange >= 0 ? "+" : ""}${latest.popularityChange}. ${latest.messages.join(" ")}`);
   }
   updateCombat(deltaSeconds);
-  for (const entity of entities) {
-    if (entity.kind === "unit") {
-      moveUnit(entity, deltaSeconds);
-      world.updateEntityVisualElevation(entity);
-      entity.group.zIndex = entity.x + entity.y;
-    }
+  const movingUnits = entities.filter(entity => entity.kind === "unit" && entity.health > 0);
+  const crowd = new MovementCrowd(movingUnits);
+  let movePlans = 4;
+  for (let i=0;i<movingUnits.length;i++) {
+    const unit = movingUnits[(movementRoundRobin+i)%movingUnits.length]!;
+    moveUnit(unit, deltaSeconds, crowd, () => {
+      if (movePlans <= 0) return false;
+      movePlans--; return true;
+    });
   }
+  if (movingUnits.length) movementRoundRobin = (movementRoundRobin+4)%movingUnits.length;
   updateMoatWork(deltaSeconds);
   moatUiRefresh += deltaSeconds;
   if (moatUiRefresh >= 0.4) {

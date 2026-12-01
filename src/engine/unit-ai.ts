@@ -1,5 +1,7 @@
-import { findGridPath, tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint } from "./grid.ts";
+import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
+import { routeToExact } from "./movement.ts";
+export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers"]);
@@ -94,11 +96,11 @@ export class CombatSpatialIndex<T extends CombatUnit> {
     }
   }
   private key(x:number,y:number):string{return x+":"+y;}
-  nearest(grid:WorldGrid,unit:CombatUnit,origin:WorldPoint):T|undefined {
+  nearest(grid:WorldGrid,unit:CombatUnit,origin:WorldPoint,excludeId?:string):T|undefined {
     const radius=acquisitionRadius(grid,unit);
     let best:T|undefined, score=Infinity;
     const consider=(target:T):void=>{
-      if(!isHostile(unit,target))return;
+      if(target.id===excludeId||!isHostile(unit,target))return;
       const d=attackDistance(grid,unit,target);
       if(d>radius||!automaticTargetValid(grid,unit,target,origin))return;
       // Prefer nearby opposing soldiers over attacking a building.
@@ -111,55 +113,6 @@ export class CombatSpatialIndex<T extends CombatUnit> {
     for(const target of this.large)consider(target);
     return best;
   }
-}
-
-/** Safe straight segment, including diagonal corner checks, for route shortcuts. */
-export function walkableSegment(grid:WorldGrid,from:WorldPoint,to:WorldPoint):boolean {
-  const length=distance(from,to);
-  const steps=Math.max(1,Math.ceil(length/(Math.min(grid.tileWidth,grid.tileHeight)*0.24)));
-  let previous=worldToCell(grid,from);
-  const start=previous;
-  for(let i=1;i<=steps;i++){
-    const t=i/steps;
-    const next=worldToCell(grid,{x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t});
-    if(!next||(!next.walkable && (next.col!==start?.col||next.row!==start?.row)))return false;
-    if(previous&&next.col!==previous.col&&next.row!==previous.row&&
-      (!tileAt(grid,next.col,previous.row)?.walkable||!tileAt(grid,previous.col,next.row)?.walkable))return false;
-    previous=next;
-  }
-  return true;
-}
-
-/** Compress short waypoint staircases while preserving obstacle checks. */
-export function smoothRoute(grid:WorldGrid,start:WorldPoint,route:readonly WorldPoint[]):WorldPoint[]{
-  const result:WorldPoint[]=[];
-  let from=start,i=0;
-  while(i<route.length){
-    let j=Math.min(route.length-1,i+4);
-    while(j>i&&!walkableSegment(grid,from,route[j]!))j--;
-    result.push(route[j]!);from=route[j]!;i=j+1;
-  }
-  return result;
-}
-
-export interface MovingUnit extends WorldPoint {moveTarget?:WorldPoint;movementQueue?:WorldPoint[]}
-/** Spend the full movement budget across waypoint boundaries, no per-cell pause
- * or teleport. Blocked segments return control to the caller for replanning. */
-export function advanceUnitRoute(grid:WorldGrid,unit:MovingUnit,budget:number):"moving"|"arrived"|"blocked" {
-  if(!unit.moveTarget)return "arrived";
-  for(let i=0;i<32&&unit.moveTarget;i++){
-    const target=unit.moveTarget;
-    const d=distance(unit,target);
-    if(d<1e-6){unit.moveTarget=unit.movementQueue?.shift();continue;}
-    if(budget<=0)return "moving";
-    const step=Math.min(d,budget);
-    const next={x:unit.x+(target.x-unit.x)*step/d,y:unit.y+(target.y-unit.y)*step/d};
-    if(!walkableSegment(grid,unit,next))return "blocked";
-    unit.x=next.x;unit.y=next.y;budget-=step;
-    if(step>=d-1e-6)unit.moveTarget=unit.movementQueue?.shift();
-    else return "moving";
-  }
-  return unit.moveTarget?"moving":"arrived";
 }
 
 /** Choose a reachable cell near the attack perimeter, not the occupied target
@@ -180,13 +133,12 @@ export function approachRoute(grid:WorldGrid,unit:CombatUnit,target:CombatUnit,o
     candidates.push({point,score:distance(unit,point)+(occupied?.get(x+":"+y)??0)*grid.tileWidth*3});
   }
   candidates.sort((a,b)=>a.score-b.score);
-  for(const candidate of candidates.slice(0,4)){
-    if(walkableSegment(grid,unit,candidate.point))return [candidate.point];
-    const route=findGridPath(grid,unit,candidate.point,origin?800:undefined);
+  for(const candidate of candidates.slice(0,6)){
+    const route=routeToExact(grid,unit,candidate.point,origin?800:18000);
     if(!route)continue;
     if(origin&&(route.some(p=>distance(origin,p)>pursuitRadius(grid,unit))||
       route.reduce((n,p,i)=>n+distance(i?route[i-1]!:unit,p),0)>pursuitRadius(grid,unit)*1.5))continue;
-    return smoothRoute(grid,unit,route.length?route:[candidate.point]);
+    return route.length?route:[candidate.point];
   }
   return null;
 }

@@ -189,39 +189,15 @@ export function worldPositionForCell(grid: WorldGrid, col: number, row: number):
   if (!tile) return null;
   return {
     x: (col + 0.5) * grid.tileWidth,
-    y: (row + 0.5) * grid.tileHeight - tile.elevation * grid.heightStep
+    y: (row + 0.5) * grid.tileHeight
   };
 }
 
 export function worldToCell(grid: WorldGrid, point: WorldPoint): GridTile | null {
   if (point.x < 0 || point.y < 0 || point.x >= grid.columns * grid.tileWidth ||
       point.y >= grid.rows * grid.tileHeight) return null;
-  const roughCol = Math.floor(point.x / grid.tileWidth);
-  const roughRow = Math.floor(point.y / grid.tileHeight);
-  const halfWidth = grid.tileWidth / 2;
-  const halfHeight = grid.tileHeight / 2;
-  let nearest: GridTile | null = null;
-  let nearestDistance = Infinity;
-
-  // Search nearby rows because elevation moves a tile's visible center upward.
-  for (let row = roughRow - 2; row <= roughRow + 2; row += 1) {
-    for (let col = roughCol - 1; col <= roughCol + 1; col += 1) {
-      const tile = tileAt(grid, col, row);
-      if (!tile) continue;
-      const center = worldPositionForCell(grid, col, row);
-      if (!center) continue;
-      const dx = Math.abs(center.x - point.x);
-      const dy = Math.abs(center.y - point.y);
-      if (dx > halfWidth || dy > halfHeight) continue;
-      const distance = dx * dx + dy * dy;
-      if (distance < nearestDistance ||
-          (distance === nearestDistance && tile.elevation > (nearest?.elevation ?? -Infinity))) {
-        nearest = tile;
-        nearestDistance = distance;
-      }
-    }
-  }
-  return nearest;
+  // Navigation is a contiguous square grid. Terrain height is render-only.
+  return tileAt(grid, Math.floor(point.x / grid.tileWidth), Math.floor(point.y / grid.tileHeight));
 }
 export function isWalkableAtWorld(grid: WorldGrid, point: WorldPoint): boolean {
   return worldToCell(grid, point)?.walkable ?? false;
@@ -330,7 +306,7 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   const total = grid.columns * grid.rows;
   const startIndex = startPassable.row * grid.columns + startPassable.col;
   const targetIndex = targetPassable.row * grid.columns + targetPassable.col;
-  if (startIndex === targetIndex) return [];
+  if (startIndex === targetIndex) return startTile.walkable ? [] : [worldPositionForCell(grid, startPassable.col, startPassable.row)!];
 
   const previous = new Int32Array(total);
   previous.fill(-2);
@@ -405,6 +381,7 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
     if (cursor < 0) return null;
   }
   reversed.reverse();
+  if (!startTile.walkable) reversed.unshift(worldPositionForCell(grid, startPassable.col, startPassable.row)!);
   return reversed;
 }
 
@@ -448,8 +425,8 @@ export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): 
 
 /**
  * Inverse camera projection with render-only terrain-height compensation.
- * Normal mode removes the pure screen-up lift; flattened mode removes the
- * temporary map-y render offset. The returned point is always in the original
+ * Normal mode removes the pure screen-up lift; flattened mode uses the
+ * logical ground plane directly. The returned point is always in the original
  * simulation coordinate system used by placement, selection and pathfinding.
  */
 export function viewportToWorldOnTerrain(
@@ -459,11 +436,23 @@ export function viewportToWorldOnTerrain(
   flattened = false
 ): WorldPoint {
   const projected = viewportToWorld(point, camera);
-  const tile = worldToCell(grid, projected);
-  const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep;
-  if (flattened) return { x: projected.x, y: projected.y - rise };
-  const correction = Math.SQRT2 * rise;
-  return { x: projected.x + correction, y: projected.y + correction };
+  if (flattened) return projected;
+  // At overlapping projected surfaces prefer the closest visible tile centre.
+  const col = Math.floor(projected.x / grid.tileWidth);
+  const row = Math.floor(projected.y / grid.tileHeight);
+  let best: WorldPoint | undefined;
+  let bestScore = Infinity;
+  for (let dy = -1; dy <= 2; dy++) for (let dx = -1; dx <= 2; dx++) {
+    const tile = tileAt(grid, col + dx, row + dy);
+    if (!tile) continue;
+    const correction = Math.SQRT2 * Math.max(0, tile.elevation) * grid.heightStep;
+    const candidate = { x: projected.x + correction, y: projected.y + correction };
+    if (worldToCell(grid, candidate) !== tile) continue;
+    const center = worldPositionForCell(grid, tile.col, tile.row)!;
+    const score = (candidate.x-center.x)**2 + (candidate.y-center.y)**2;
+    if (score < bestScore) { best = candidate; bestScore = score; }
+  }
+  return best ?? projected;
 }
 
 export function isWorldPointInViewport(

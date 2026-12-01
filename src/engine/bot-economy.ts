@@ -1,3 +1,4 @@
+import {WATCHTOWER_COST} from "./town-rules.ts";
 /** Small deterministic economy for the opponent's stockpile, recruitment and defensive builds. */
 export interface BotLordEconomyState {
   gold: number;
@@ -20,7 +21,7 @@ export interface BotResourceCost {
   stone: number;
 }
 
-const WATCHTOWER_COST: BotResourceCost = { gold: 0, wood: 70, stone: 30 };
+
 
 function safeElapsed(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;

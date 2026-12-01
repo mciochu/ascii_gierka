@@ -110,6 +110,7 @@ test("dimetric GPU footprint clipping keeps building glyphs inside projected map
 
 test("the agreed unit roster uses distinct one- or two-symbol markings", () => {
   const expected = {
+    pikeman: "╫", slinger: "o", "arab-swordsman": "‡", "fire-thrower": "*", "black-monk": "¶",
     spearman: "†", swordsman: "⚔", maceman: "M", slave: "s", assassin: "!", raider: "R",
     sergeant: "╋", archer: ">", "arab-archer": "»", crossbowman: "╳", scout: "^", cavalry: "♞",
     knight: "♞", "horse-archer": "♞", villager: "♟", priest: "+", engineer: "⚒", miner: "◆",
@@ -184,7 +185,8 @@ test("building glyphs form a regular grid and stay inside their reserved footpri
   const unitKinds = new Set([
     "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
     "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
-    "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer"
+    "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer",
+    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk"
   ]);
   for (const kind of TEUTONIC_ASSET_KINDS.filter(kind => !unitKinds.has(kind))) {
     for (const footprint of footprintOptions) {
@@ -231,7 +233,8 @@ test("GPU quads are hard-clipped to each exact footprint, including legacy verti
   const unitKinds = new Set([
     "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
     "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
-    "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer"
+    "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer",
+    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk"
   ]);
 
   for (const kind of TEUTONIC_ASSET_KINDS.filter(kind => !unitKinds.has(kind))) {

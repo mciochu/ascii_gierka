@@ -57,7 +57,7 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "ox-tether", name: "Wół (Ox Tether)", glyph: "♉", cost: "20 drewna", implemented: true, note: "Przypisz do kamieniołomu; zatrudnia dodatkowego pracownika i uruchamia transport bloków." },
       { id: "iron-mine", name: "Kopalnia żelaza", glyph: "◆", cost: "45 drewna · 15 kamienia", implemented: true, note: "Stawiana na złożu żelaza. Sztabki trafiają do Składu." },
       { id: "pitch-worker", name: "Warsztat smolarza", glyph: "◉", cost: "35 drewna · 5 kamienia", implemented: true, note: "Stawiany na bagnie smołowym. Beczki trafiają do Składu." },
-      { id: "market", name: "Targowisko (Market)", glyph: "⚖", cost: "80 drewna · 15 kamienia", implemented: true, note: "Ręczny zakup i sprzedaż towarów w paczkach po 1 lub 5 sztuk." }
+      { id: "market", name: "Targowisko (Market)", glyph: "⚖", cost: "80 drewna · 15 kamienia", implemented: true, note: "Ręczny handel i automatyczny zakup lub sprzedaż według progów zapasów." }
     ]
   },
   {

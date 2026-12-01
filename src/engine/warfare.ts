@@ -3,8 +3,8 @@ import type { ResourceId } from "./logistics.ts";
 
 export type BarracksUnitClass = "archers" | "crossbowmen" | "spearmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
 export type MercenaryUnitClass = "arab-archers" | "slaves" | "assassins" | "horse-archers" | "slingers" | "arab-swordsmen" | "fire-throwers";
-export type RecruitableUnitClass = BarracksUnitClass | MercenaryUnitClass;
-export type RecruitSource = "barracks" | "mercenary";
+export type RecruitableUnitClass = BarracksUnitClass | MercenaryUnitClass | "black-monks";
+export type RecruitSource = "barracks" | "mercenary" | "cathedral";
 export type GameOutcome = "playing" | "victory" | "defeat" | "draw";
 
 export interface RecruitmentRecipe {
@@ -34,7 +34,8 @@ export const RECRUITMENT_RECIPES: Record<RecruitableUnitClass, RecruitmentRecipe
   "horse-archers": { label: "Konny łucznik", source: "mercenary", goldCost: 80, health: 95, damage: 9, range: 375, speed: 138, variant: 2, requirements: [] },
   slingers: { label: "Procarz", source: "mercenary", goldCost: 12, health: 30, damage: 5, range: 225, speed: 96, variant: 1, requirements: [] },
   "arab-swordsmen": { label: "Arabski zbrojny", source: "mercenary", goldCost: 80, health: 145, damage: 27, range: 26, speed: 64, variant: 5, requirements: [] },
-  "fire-throwers": { label: "Miotacz ognia", source: "mercenary", goldCost: 100, health: 45, damage: 12, range: 125, speed: 65, variant: 1, requirements: [] }
+  "fire-throwers": { label: "Miotacz ognia", source: "mercenary", goldCost: 100, health: 45, damage: 12, range: 125, speed: 65, variant: 1, requirements: [] },
+  "black-monks": { label: "Czarny mnich", source: "cathedral", goldCost: 10, health: 65, damage: 17, range: 26, speed: 86, variant: 0, requirements: [] }
 };
 
 /** Single source of combat stats, used for both factions, all spawns and saves. */
@@ -73,19 +74,20 @@ export function canRecruitUnit(
   availableGold = Number.MAX_SAFE_INTEGER
 ): boolean {
   const recipe = RECRUITMENT_RECIPES[unitClass];
-  return outcome === "playing" && recipe?.source === "barracks" &&
+  return outcome === "playing" && (recipe?.source === "barracks" || recipe?.source === "cathedral") &&
     Number.isFinite(unemployed) && unemployed >= 1 &&
-    Number.isFinite(weaponStock) && weaponStock >= 1 &&
+    (!recipe.requirements.length || (Number.isFinite(weaponStock) && weaponStock >= 1)) &&
     Number.isFinite(availableGold) && availableGold >= recipe.goldCost;
 }
 
 export function canHireMercenary(
   unitClass: MercenaryUnitClass,
   availableGold: number,
-  outcome: GameOutcome = "playing"
+  outcome: GameOutcome = "playing",
+  unemployed = 1
 ): boolean {
   const recipe = RECRUITMENT_RECIPES[unitClass];
-  return outcome === "playing" && recipe?.source === "mercenary" &&
+  return outcome === "playing" && recipe?.source === "mercenary" && Number.isFinite(unemployed) && unemployed >= 1 &&
     Number.isFinite(availableGold) && availableGold >= recipe.goldCost;
 }
 

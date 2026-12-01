@@ -10,7 +10,8 @@ export function installMultiplayerMenu():void {
   const notice=get("mp-status"), members=get("mp-members"), title=get("mp-room-name"), roomCode=get("mp-room-code"), count=get("mp-count");
   const ready=get<HTMLButtonElement>("mp-ready"), copy=get<HTMLButtonElement>("mp-copy"), leave=get<HTMLButtonElement>("mp-leave");
   const client=new LobbyClient();let session:LobbySession|undefined, busy=false, timer:number|undefined, epoch=0;
-  let polling=false,listPolling=false,listEpoch=0,roomPage=0;
+  let polling=false,listPolling=false,listEpoch=0,roomPage=0,launching=false;
+  const startMatch=get<HTMLButtonElement>("mp-start-match"),startHint=get("mp-start-hint");
   let publicRooms:RoomSummary[]=[];
   const roomList=get("mp-rooms"), listStatus=get("mp-list-status"), total=get("mp-room-total"), pages=get("mp-pages");
   const prev=get<HTMLButtonElement>("mp-prev"), next=get<HTMLButtonElement>("mp-next"), refreshButton=get<HTMLButtonElement>("mp-refresh");
@@ -64,6 +65,7 @@ export function installMultiplayerMenu():void {
   function returnHome(){if(busy||session)return;stop();listEpoch++;panel.hidden=true;home.hidden=false;open.focus();}
   function render(){
     if(!session)return;const r=session.room;
+    if(r.phase!=="lobby"){void launchMatch();return;}
     entry.hidden=true;lobby.hidden=false;back.hidden=true;
     title.textContent=r.name;get("mp-room-visibility").textContent=r.visibility==="private"?"PRYWATNY POKÓJ":"PUBLICZNY POKÓJ";roomCode.textContent=r.code;count.textContent=r.players.length+" / "+r.capacity;
     members.replaceChildren();
@@ -81,9 +83,25 @@ export function installMultiplayerMenu():void {
     const self=r.players.find(p=>p.id===r.selfId);
     ready.textContent=self?.ready?"Cofnij gotowość":"Jestem gotowy";
     ready.setAttribute("aria-pressed",String(!!self?.ready));
+    const host=r.selfId===r.hostId,allReady=r.players.length===r.capacity&&r.players.every(p=>p.ready);
+    startMatch.hidden=!host;startMatch.disabled=busy||!allReady;
+    startHint.textContent=allReady?(host?"Wszyscy gotowi. Możesz rozpocząć mecz.":"Wszyscy gotowi. Czekaj na gospodarza."):"Obaj gracze muszą być gotowi.";
   }
+  async function launchMatch(){
+    if(!session||launching)return;launching=true;stop();const current=session;
+    tell("Ładowanie meczu…");
+    try{const {runNetworkMatch}=await import("./match-view");await runNetworkMatch(client,current,async()=>{
+      try{await client.leave(current);}catch{/* expiry handles unreachable players */}
+      session=undefined;launching=false;get("network-match").hidden=true;get("start-menu").hidden=false;show();
+    });}catch(e){launching=false;session=undefined;try{await client.leave(current);}catch{}show();tell(e instanceof Error?e.message:"Nie udało się uruchomić meczu.",true);}
+  }
+  startMatch.addEventListener("click",async()=>{
+    if(!session||busy)return;const current=session;epoch++;setBusy(true);startMatch.disabled=true;
+    try{const data=await client.start(current);if(session===current){session={...current,room:data.room};render();}}catch(e){tell(e instanceof Error?e.message:"Nie udało się uruchomić meczu.",true);}
+    finally{setBusy(false);if(session?.room.phase==="lobby")render();}
+  });
   async function refresh(){
-    if(!session||busy||polling)return;const current=session,version=epoch;polling=true;
+    if(!session||busy||polling||launching)return;const current=session,version=epoch;polling=true;
     try{
       const data=await client.state(current);
       if(session!==current||version!==epoch)return;
@@ -103,7 +121,7 @@ export function installMultiplayerMenu():void {
     saveNickname(storage,nick);setBusy(true);tell("Łączenie…");
     try{session=await(action==="create"?client.create(nick,roomName.value,privateRoom.checked?"private":"public"):client.join(nick,directCode??code.value));epoch++;listEpoch++;render();tell("Połączono z pokojem.");stop();timer=window.setInterval(()=>void refresh(),2500);roomCode.focus();}
     catch(error){tell(error instanceof Error?error.message:"Nie udało się połączyć.",true);}
-    finally{setBusy(false);if(!session)void refreshList();}
+    finally{setBusy(false);if(!session)void refreshList();else if(session.room.phase==="lobby")render();}
   }
   open.addEventListener("click",show);back.addEventListener("click",returnHome);
   code.addEventListener("input",()=>{code.value=normalizeCode(code.value);});
@@ -112,7 +130,7 @@ export function installMultiplayerMenu():void {
   ready.addEventListener("click",async()=>{
     if(!session||busy)return;const current=session;epoch++;setBusy(true);
     try{const data=await client.ready(current,!current.room.players.find(p=>p.id===current.room.selfId)?.ready);if(session===current){session={...current,room:data.room};render();tell("Zmieniono gotowość.");}}
-    catch(e){tell(e instanceof Error?e.message:"Błąd połączenia.",true);}finally{setBusy(false);}
+    catch(e){tell(e instanceof Error?e.message:"Błąd połączenia.",true);}finally{setBusy(false);if(session?.room.phase==="lobby")render();}
   });
   copy.addEventListener("click",async()=>{
     if(!session)return;const value=session.room.code;

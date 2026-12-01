@@ -1,3 +1,4 @@
+import {calculateRepairCost} from "../src/engine/town-rules.ts";
 import {advanceUnitRoute,smoothRoute,formationDestinations} from "../src/engine/movement.ts";
 import {canStrike,attackDistance,attackRange,isRangedUnit} from "../src/engine/unit-ai.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "../src/engine/economy-rules.ts";
@@ -254,8 +255,9 @@ export function createMatch(players,now=Date.now()){
   }
   if(c.type==="repair"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.hp>=b.maxHp)fail("Nieprawidłowa naprawa.");
-   const rule=MATCH_BUILDINGS[b.type],fraction=(b.maxHp-b.hp)/b.maxHp;
-   const wood=Math.ceil(rule.wood*fraction),stone=Math.ceil(rule.stone*fraction),gold=Math.max(1,Math.ceil(rule.gold*fraction));
+   if([...entities.values()].some(e=>e.side!==side&&e.kind==="unit"&&e.hp>0&&distance(e,b)<150))fail("Odpędź przeciwnika przed naprawą.");
+   const rule=MATCH_BUILDINGS[b.type],cost=calculateRepairCost(b.type==="keep"?{wood:0,stone:30,gold:0}:rule,b.hp,b.maxHp);
+   if(!cost)fail("Nieprawidłowa naprawa.");const {wood,stone,gold}=cost;
    if(s.stock.wood<wood||s.stock.stone<stone||s.stock.gold<gold)fail("Brak surowców na naprawę.");
    s.stock.wood-=wood;s.stock.stone-=stone;s.stock.gold-=gold;b.hp=b.maxHp;return;
   }

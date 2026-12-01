@@ -180,6 +180,11 @@ const selectedCountLabel = document.querySelector<HTMLElement>("#selected-count"
 const contextContent = document.querySelector<HTMLElement>("#context-content")!;
 const contextTitle = document.querySelector<HTMLElement>("#context-title")!;
 const contextSubtitle = document.querySelector<HTMLElement>("#context-subtitle")!;
+const showPlanned = document.querySelector<HTMLInputElement>("#show-planned")!;
+const buildPager = document.querySelector<HTMLElement>("#build-pager")!;
+const buildPageLabel = document.querySelector<HTMLElement>("#build-page-label")!;
+const buildPrevious = document.querySelector<HTMLButtonElement>("#build-previous")!;
+const buildNext = document.querySelector<HTMLButtonElement>("#build-next")!;
 const selectionRect = document.querySelector<HTMLDivElement>("#selection-rect")!;
 const hud = document.querySelector<HTMLElement>("#hud")!;
 const hudReveal = document.querySelector<HTMLButtonElement>("#hud-reveal")!;
@@ -303,6 +308,7 @@ const selectionOverlay = new SelectionOverlay(document.querySelector<HTMLCanvasE
 const controlGroups = new Map<number, string[]>();
 const keysDown = new Set<string>();
 let activeCategoryId = "castle";
+let buildPage = 0;
 let selectedBuildItemId: string | null = null;
 let hudVisible = true;
 let mobilePanMode = false;
@@ -539,20 +545,54 @@ function setMode(next: ToolMode): void {
 function renderBuildCategory(): void {
   const category = findBuildCategory(activeCategoryId) ?? BUILD_CATEGORIES[0]!;
   contextTitle.textContent = category.name.toLocaleUpperCase("pl-PL");
-  contextSubtitle.textContent = category.items.length + " POZYCJI · " + category.description.toLocaleUpperCase("pl-PL");
-  const itemsMarkup = category.items.map((item) => {
-    const tooltip = item.name + (item.cost ? " — koszt: " + item.cost : item.note ? " — " + item.note : " — dostępne w kolejnym etapie");
-    return '<button type="button" class="build-item' + (item.implemented ? "" : " unavailable") +
-    (selectedBuildItemId === item.id ? " selected" : "") + '" data-build-id="' + item.id +
-    '" title="' + tooltip + '"><span class="build-glyph">' + item.glyph +
-    '</span><span><b>' + item.name + '</b><small>' +
-    (item.cost ?? (item.implemented ? "DOSTĘPNE" : "KOLEJNY ETAP")) +
-    '</small></span></button>';
-  }).join("");
-  contextContent.innerHTML = '<div class="build-list">' + itemsMarkup + '</div>';
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-build-id]").forEach((button) => {
-    button.addEventListener("click", () => selectBuildItem(button.dataset.buildId ?? ""));
-  });
+  contextSubtitle.textContent = category.description;
+  contextContent.classList.add("build-catalog");
+  const style = getComputedStyle(contextContent);
+  const gap = 4;
+  const tileWidth = Number.parseFloat(style.getPropertyValue("--build-tile-width")) || 62;
+  const tileHeight = Number.parseFloat(style.getPropertyValue("--build-tile-height")) || 46;
+  const columns = Math.max(1, Math.floor((contextContent.clientWidth + gap) / (tileWidth + gap)));
+  const height = contextContent.clientHeight - Number.parseFloat(style.paddingTop);
+  const rows = Math.max(1, Math.floor((height + gap) / (tileHeight + gap)));
+  const pageSize = columns * rows;
+  const items = category.items.filter((item) => item.implemented || showPlanned.checked);
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
+  buildPage = Math.min(buildPage, pageCount - 1);
+  buildPager.hidden = pageCount === 1;
+  buildPrevious.disabled = buildPage === 0;
+  buildNext.disabled = buildPage === pageCount - 1;
+  buildPageLabel.textContent = (buildPage + 1) + "/" + pageCount;
+
+  const start = buildPage * pageSize;
+  const focused = document.activeElement;
+  const list = document.createElement("div");
+  list.className = "build-list";
+  list.style.setProperty("--build-columns", String(columns));
+  for (const item of items.slice(start, start + pageSize)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "build-item";
+    button.classList.toggle("unavailable", !item.implemented);
+    button.classList.toggle("selected", selectedBuildItemId === item.id);
+    button.dataset.buildId = item.id;
+    button.setAttribute("aria-pressed", String(selectedBuildItemId === item.id));
+    const details = [item.name, item.cost, !item.implemented && "Planowane", item.note].filter(Boolean).join(" · ");
+    button.title = details;
+    button.setAttribute("aria-label", details);
+    const glyph = document.createElement("span");
+    glyph.className = "build-glyph";
+    glyph.setAttribute("aria-hidden", "true");
+    glyph.textContent = item.glyph;
+    const label = document.createElement("b");
+    label.textContent = item.name.replace(/ \([^)]*\)$/, "");
+    button.append(glyph, label);
+    button.addEventListener("click", () => selectBuildItem(item.id));
+    list.append(button);
+  }
+  contextContent.replaceChildren(list);
+  if (focused instanceof HTMLButtonElement && focused.dataset.buildId) {
+    list.querySelector<HTMLButtonElement>('[data-build-id="' + focused.dataset.buildId + '"]')?.focus({ preventScroll: true });
+  }
 }
 
 function selectBuildItem(itemId: string): void {
@@ -572,7 +612,7 @@ function selectBuildItem(itemId: string): void {
   const stageThreeBuildings = ["hovel", "chapel", "church", "cathedral", "inn", "good-things", "bad-things"];
   if (itemId === "watchtower" || stageThreeBuildings.includes(itemId) || STAGE4_BUILDING_IDS.includes(itemId)) {
     setMode("build");
-    setStatus("Budowa: kliknij wolne, dozwolone pole mapy. " + (item.cost ?? ""));
+    setStatus([item.name, item.cost, "Wybierz wolne pole na mapie."].filter(Boolean).join(" · "));
     return;
   }
   setMode("select");
@@ -1078,6 +1118,8 @@ function repairBuilding(entity: GameEntity): void {
 }
 
 function renderSelectionPanel(): void {
+  contextContent.classList.remove("build-catalog");
+  buildPager.hidden = true;
   const selection = allSelected();
   const units = selection.filter((entity) => entity.kind === "unit");
   const buildings = selection.filter((entity) => entity.kind === "building");
@@ -2807,10 +2849,26 @@ mobileDock.addEventListener("click", (event) => {
   }
 });
 mobileSheetClose.addEventListener("click", () => setMobilePanel(null));
+showPlanned.addEventListener("change", () => {
+  buildPage = 0;
+  renderBuildCategory();
+});
+for (const [button, step] of [[buildPrevious, -1], [buildNext, 1]] as const) {
+  button.addEventListener("click", () => {
+    buildPage += step;
+    renderBuildCategory();
+    if (button.disabled) (step === 1 ? buildPrevious : buildNext).focus();
+  });
+}
+const catalogObserver = new ResizeObserver(() => {
+  if (contextContent.classList.contains("build-catalog") && contextContent.clientWidth > 0) renderBuildCategory();
+});
+catalogObserver.observe(contextContent);
 
 document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((button) => {
   button.addEventListener("click", () => {
     activeCategoryId = button.dataset.category ?? "castle";
+    buildPage = 0;
     selectedBuildItemId = null;
     clearSelection();
     document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((dial) => {

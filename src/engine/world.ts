@@ -522,7 +522,7 @@ export function addRestoredBuildingFootprintOutline(target: GameEntity, grid: Wo
   });
 }
 
-export function createWorld(root: Container): WorldState {
+export function createWorld(root: Container, options: { empty?: boolean } = {}): WorldState {
   const grid = activeMap.id===1?createMapOneGrid():createWorldGrid();
   const entitiesLayer = new Container();
   entitiesLayer.sortableChildren = true;
@@ -559,6 +559,7 @@ export function createWorld(root: Container): WorldState {
     for (const target of entities) updateEntityVisualElevation(target);
   };
 
+  if (options.empty) { surface.refresh(entities); return { entities, layers, grid, surface, setFlattened, updateEntityVisualElevation }; }
   const keepX = activeMap.start.keep.x;
   const keepY = activeMap.start.keep.y;
   const keep = makeKeep(layers.structures, keepX, keepY);
@@ -652,6 +653,12 @@ export function createWorld(root: Container): WorldState {
   return { entities, layers, grid, surface, setFlattened, updateEntityVisualElevation };
 }
 
+/** Use the original keep artwork in any runtime, including a replicated world. */
+export function createKeepEntity(parent:Container,id:string,x:number,y:number,team:Faction="player"):GameEntity {
+  const group=team==="enemy"?makeEnemyStructure(parent,"keep",x,y,"DONŻON"):makeKeep(parent,x,y);
+  return entity(group,id,"Donżon","building","Główna siedziba władcy.","TWIERDZA · CENTRUM WŁADZY",x,y,100,undefined,team);
+}
+
 export function createWatchtower(
   parent: Container,
   x: number,
@@ -687,7 +694,8 @@ export function createTownBuilding(
   type: TownBuildingType,
   index: number,
   x: number,
-  y: number
+  y: number,
+  team: Faction = "player"
 ): GameEntity {
   const group = new Container();
   parent.addChild(group);
@@ -708,7 +716,7 @@ export function createTownBuilding(
   };
   drawTeutonicAsset(group, townArt[type], 0, -4, {
     scale: type === "cathedral" ? 1.0 : 0.95,
-    faction: type === "good" || type === "bad" ? "neutral" : "order",
+    faction: type === "good" || type === "bad" ? "neutral" : team === "enemy" ? "enemy" : "order",
     label: visual.label,
     footprint: type === "hovel" || type === "good" || type === "bad"
       ? { width: 2, height: 2 }
@@ -728,17 +736,17 @@ export function createTownBuilding(
     bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy.",
     "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy wymagają bezrobotnego chłopa i złota, lecz nie broni ze Zbrojowni."
   };
-  return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100);
+  return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100, undefined, team);
 }
 
-export function createSpecialBuilding(parent: Container, type: SpecialBuildingType, index:number,x:number,y:number): GameEntity {
+export function createSpecialBuilding(parent: Container, type: SpecialBuildingType, index:number,x:number,y:number,team:Faction="player"): GameEntity {
   const spec=specialSpec(type)!;
   const group=new Container();
   parent.addChild(group);
   if(spec.passable) addGlyph(group,{char:spec.glyph,x:0,y:0,size:18,color:type==="tar-pit"?"#9b7955":"#e0c58f",material:"building",weight:"bold"});
-  else drawTeutonicAsset(group,spec.art,0,-4,{faction:"order",footprint:{width:spec.width,height:spec.height},entityId:"special-"+type+"-"+index});
+  else drawTeutonicAsset(group,spec.art,0,-4,{faction:team==="enemy"?"enemy":"order",footprint:{width:spec.width,height:spec.height},entityId:"special-"+type+"-"+index});
   group.position.set(x,y);
-  const created=entity(group,"special-"+type+"-"+index,spec.name,"building",spec.note,"BUDOWLA · "+spec.name.toUpperCase(),x,y,spec.health);
+  const created=entity(group,"special-"+type+"-"+index,spec.name,"building",spec.note,"BUDOWLA · "+spec.name.toUpperCase(),x,y,spec.health,undefined,team);
   created.maxHealth=spec.health;
   created.passable=spec.passable;
   if(type==="stables"||type==="dog-kennel"){created.specialStock=spec.capacity;created.specialProgress=0;}
@@ -751,7 +759,8 @@ export function createStorageBuilding(
   index: number,
   x: number,
   y: number,
-  module = false
+  module = false,
+  team: Faction = "player"
 ): GameEntity {
   const group = new Container();
   parent.addChild(group);
@@ -765,7 +774,7 @@ export function createStorageBuilding(
     stockpile: "stockpile", granary: "granary", armory: "armory"
   };
   drawTeutonicAsset(group, storageArt[type], 0, -4, {
-    scale: 0.94, faction: "order", label: module ? "MODUŁ" : visual.label,
+    scale: 0.94, faction: team === "enemy" ? "enemy" : "order", label: module ? "MODUŁ" : visual.label,
     footprint: module ? { width: 2, height: 2 } : { width: 4, height: 4 }
   });
   if (module) addGlyph(group, { char: "╫", x: 0, y: 7, size: 14, color: "#b9a16e", alpha: 0.9, material: "building" });
@@ -774,7 +783,7 @@ export function createStorageBuilding(
   return entity(
     group, id, module ? "Moduł · " + visual.name : visual.name, "building",
     module ? "Dodatkowy moduł magazynu. Zwiększa liczbę dostępnych pól składowania." : "Fizyczny magazyn. Towary zajmują pola i muszą być dostarczone przez pracowników.",
-    module ? "MAGAZYN · ROZBUDOWA" : visual.role, x, y, 100
+    module ? "MAGAZYN · ROZBUDOWA" : visual.role, x, y, 100, undefined, team
   );
 }
 
@@ -785,7 +794,8 @@ export function createProductionBuilding(
   type: LogisticsBuildingType,
   index: number,
   x: number,
-  y: number
+  y: number,
+  team: Faction = "player"
 ): GameEntity {
   const group = new Container();
   parent.addChild(group);
@@ -819,11 +829,11 @@ export function createProductionBuilding(
     tanner: "tannery", armourer: "armourer", "ox-tether": "ox-tether", market: "market"
   };
   drawTeutonicAsset(group, productionArt[type], 0, -4, {
-    scale: 0.94, faction: "order", label: visual.name.toLocaleUpperCase("pl-PL").slice(0, 13),
+    scale: 0.94, faction: team === "enemy" ? "enemy" : "order", label: visual.name.toLocaleUpperCase("pl-PL").slice(0, 13),
     footprint: type === "quarry" ? { width: 4, height: 3 }
       : ["apple-orchard", "wheat-farm", "hop-farm", "dairy-farm"].includes(type)
         ? { width: 4, height: 4 } : { width: 3, height: 3 }
   });
   group.position.set(x, y);
-  return entity(group, `${type}-${index}`, visual.name, "building", "Pracownicy wykonują cykl produkcyjny i pieszo dostarczają towary do właściwego magazynu.", visual.role, x, y, 100);
+  return entity(group, `${type}-${index}`, visual.name, "building", "Pracownicy wykonują cykl produkcyjny i pieszo dostarczają towary do właściwego magazynu.", visual.role, x, y, 100, undefined, team);
 }

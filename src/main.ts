@@ -236,7 +236,7 @@ try {
   effulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
 }
 effulgence.setSettings(effulgenceSettings);
-const entities = world.entities;
+let entities = world.entities;
 let buildPreviewLayer = new Container();
 buildPreviewLayer.zIndex = 1000;
 buildPreviewLayer.visible = false;
@@ -3056,6 +3056,7 @@ function loadGame(): void {
   effulgence.setLayers(world.layers, buildPreviewLayer);
   world.grid = freshWorld.grid;
   world.setFlattened = freshWorld.setFlattened;
+  world.updateEntityVisualElevation = freshWorld.updateEntityVisualElevation;
   createCampfireVisuals();
   selectionMarkers.clear();
   selectedIds.clear();
@@ -3212,7 +3213,9 @@ function loadGame(): void {
     }
     entity.group.destroy({ children: true });
   }
-  entities.splice(0, entities.length, ...restoredEntities);
+  freshWorld.entities.splice(0, freshWorld.entities.length, ...restoredEntities);
+  world.entities = freshWorld.entities;
+  entities = world.entities;
   rebuildBuildingFootprints(freshWorld.grid, entities);
   for (const unit of entities) {
     if (unit.kind !== "unit") continue;

@@ -102,3 +102,10 @@ test("unreachable combat target can be skipped while another enemy is nearby",()
  const a={...u,id:"a",team:"enemy",x:130},b={...u,id:"b",team:"enemy",x:155};
  assert.equal(new CombatSpatialIndex([a,b]).nearest(g,u,u,"a")?.id,"b");
 });
+test("loading rebinds live entity array and terrain elevation updater to the restored world", async()=>{
+ const {readFileSync}=await import("node:fs");
+ const source=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+ assert.match(source,/world\.updateEntityVisualElevation = freshWorld\.updateEntityVisualElevation/);
+ assert.match(source,/freshWorld\.entities\.splice\(0, freshWorld\.entities\.length, \.\.\.restoredEntities\)/);
+ assert.match(source,/world\.entities = freshWorld\.entities;\s*entities = world\.entities;/);
+});

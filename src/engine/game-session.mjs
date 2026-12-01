@@ -172,10 +172,7 @@ export function createGameSession(players,now=0,options={}){
    if(storage){storage.capacitySlots=Math.max(DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-STORAGE_MODULE_CAPACITY);storage.moduleCount=Math.max(0,storage.moduleCount-1);
     // A destroyed extension loses only goods exceeding the remaining capacity.
     const inventory=storage.inventory;storage.inventory={};
-    for(const [resource,amount] of Object.entries(inventory)){
-     const kept=depositResource(storage,resource,amount);let remaining=amount-kept;
-     for(const other of s.economy.logistics.storages)if(other!==storage&&remaining>0)remaining-=depositResource(other,resource,remaining);
-    }
+    for(const [resource,amount] of Object.entries(inventory))depositResource(storage,resource,amount);
    }
   }else if(e.construction?.storageId){
    for(const module of [...entities.values()].filter(o=>o.storageParentId===e.id)){releaseBuildingFootprint(grid,module);entities.delete(module.id);}

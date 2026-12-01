@@ -1,0 +1,110 @@
+/** Physical construction and registration rules shared by every game controller. */
+import type {GameEntity} from "./world.ts";
+type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind">;
+import {worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
+import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
+import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,RESOURCE_DEFINITIONS,removeStorage,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
+import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,spendStoredResource,storeResource,type SimulationState} from "./simulation.ts";
+const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
+export interface ConstructionRecord {wood:number;stone:number;gold:number;housing?:number;worksiteId?:string;fearObjectId?:string;storageId?:string;storageModuleId?:string;storageModuleSlots?:number}
+export function attachConstruction(simulation:SimulationState,building:EntityState,type:string,source?:WorldPoint):Partial<ConstructionRecord>{
+ const record:Partial<ConstructionRecord>={};
+ const storage=STORAGE_TYPES[type];
+ if(storage){
+  if(!simulation.logistics.storages.some(s=>s.id===building.id)&&!addStorageBuilding(simulation,{id:building.id,type:storage,x:building.x,y:building.y,capacitySlots:DEFAULT_STORAGE_CAPACITY,moduleCount:0,inventory:{}}))throw Error("Nie udało się utworzyć magazynu.");
+  record.storageId=building.id;
+ }else if(type==="ox-tether"){
+  const quarry=simulation.worksites.filter(s=>s.productionType==="quarry").sort((a,b)=>Math.hypot(a.x-building.x,a.y-building.y)-Math.hypot(b.x-building.x,b.y-building.y))[0];
+  if(!quarry)throw Error("Najpierw postaw kamieniołom.");
+  addWorksite(simulation,{id:building.id,kind:"production",requiredWorkers:1,workerIds:[],x:building.x,y:building.y,oxTetherFor:quarry.id});record.worksiteId=building.id;
+ }else if(Object.hasOwn(PRODUCTION_RECIPES,type)){
+  const productionType=type as ProductionType,recipe=PRODUCTION_RECIPES[productionType];
+  addWorksite(simulation,{id:building.id,kind:"production",requiredWorkers:recipe.workers,workerIds:[],enabled:true,x:building.x,y:building.y,productionType,productionProgress:0,inputBuffer:{},sourceX:source?.x,sourceY:source?.y});record.worksiteId=building.id;
+ }else if(type==="hovel"){setHovelCapacity(simulation,1);record.housing=8;}
+ else if(type==="chapel"||type==="church"||type==="cathedral"){
+  addWorksite(simulation,{id:building.id,kind:"religion",requiredWorkers:1,workerIds:[],x:building.x,y:building.y,buildingType:type});record.worksiteId=building.id;
+ }else if(type==="inn"){
+  addWorksite(simulation,{id:building.id,kind:"inn",requiredWorkers:1,workerIds:[],x:building.x,y:building.y});record.worksiteId=building.id;
+ }else if(type==="good"||type==="bad"){
+  simulation.fearObjects.push({id:building.id,kind:type,x:building.x,y:building.y});simulation.fear=calculateFearFactor(simulation.fearObjects,simulation.population);record.fearObjectId=building.id;
+ }
+ syncPopulationCounters(simulation);syncResourceCounters(simulation);return record;
+}
+export function detachConstruction(simulation:SimulationState,record:Partial<ConstructionRecord>):void{
+ if(record.housing)setHovelCapacity(simulation,-1);
+ if(record.worksiteId)removeWorksite(simulation,record.worksiteId);
+ if(record.storageId)removeStorage(simulation.logistics,record.storageId);
+ if(record.fearObjectId){simulation.fearObjects=simulation.fearObjects.filter(o=>o.id!==record.fearObjectId);simulation.fear=calculateFearFactor(simulation.fearObjects,simulation.population);}
+ syncPopulationCounters(simulation);syncResourceCounters(simulation);
+}
+export function spendConstruction(simulation:SimulationState,cost:{wood:number;stone:number;gold:number;pitch?:number}):boolean{
+ const resources:[ResourceId,number][]=[["wood",cost.wood],["stone",cost.stone],["pitch",cost.pitch??0]];
+ if(simulation.gold<cost.gold||resources.some(([r,n])=>totalResource(simulation,r)<n))return false;
+ const spent:[ResourceId,number][]=[];
+ for(const [r,n] of resources){if(!n)continue;if(!spendStoredResource(simulation,r,n)){for(const [resource,amount] of spent)storeResource(simulation,RESOURCE_DEFINITIONS[resource].storage,resource,amount);return false;}spent.push([r,n]);}
+ simulation.gold-=cost.gold;return true;
+}
+export function unitInsideFootprint(grid:WorldGrid,entities:readonly EntityState[],placement: FootprintPlacement): boolean {
+  const occupied = new Set(placement.cells.map((cell) => cell.row * grid.columns + cell.col));
+  return entities.some((entity) => {
+    if (entity.kind !== "unit" || entity.health <= 0) return false;
+    const tile = worldToCell(grid, entity);
+    return !!tile && occupied.has(tile.row * grid.columns + tile.col);
+  });
+}
+
+export function findProductionSource(grid:WorldGrid,hunting:readonly WorldPoint[],type: ProductionType, point: { x: number; y: number }): { x: number; y: number } | null {
+  const recipe = PRODUCTION_RECIPES[type];
+  if (recipe.source === "none") return point;
+  if (recipe.source === "deer") {
+    const nearest = [...hunting].sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+    return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
+  }
+  if (recipe.source === "forest") {
+    const nearest = grid.tiles.filter((tile) => tile.terrain === "forest" && tile.walkable)
+      .map((tile) => worldPositionForCell(grid, tile.col, tile.row))
+      .filter((candidate): candidate is { x: number; y: number } => !!candidate)
+      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+    return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
+  }
+  const tile = worldToCell(grid, point);
+  if (!tile || tile.terrain !== recipe.source) return null;
+  return worldPositionForCell(grid, tile.col, tile.row);
+}
+
+export function resolveProductionPlacement(grid:WorldGrid,entities:readonly EntityState[],simulation:SimulationState,hunting:readonly WorldPoint[],itemId: string, x: number, y: number): { point: { x: number; y: number }; source?: { x: number; y: number }; footprint: FootprintPlacement } | null {
+  if (x < 40 || y < 40 || x > grid.columns*grid.tileWidth - 40 || y > grid.rows*grid.tileHeight - 40) return null;
+  const tile = worldToCell(grid, { x, y });
+  const probe = tile ? worldPositionForCell(grid, tile.col, tile.row) : null;
+  if (!tile || !probe || !tile.walkable) return null;
+
+  const storageType = STORAGE_TYPES[itemId];
+  let source: { x: number; y: number } | undefined;
+  let allowedTerrain = buildingAllowedTerrainForId(itemId);
+  if (storageType || itemId === "market" || itemId === "ox-tether") {
+    if (!tile.buildable) return null;
+  } else {
+    const productionType = itemId as ProductionType;
+    if (!(productionType in PRODUCTION_RECIPES)) return null;
+    const foundSource = findProductionSource(grid,hunting,productionType, probe);
+    if (!foundSource) return null;
+    source = foundSource;
+    const sourceKind = PRODUCTION_RECIPES[productionType].source;
+    if (["stone", "iron", "tar", "oasis"].includes(sourceKind) && tile.terrain !== sourceKind) return null;
+    if (!["stone", "iron", "tar", "oasis"].includes(sourceKind) && !tile.buildable) return null;
+    if (sourceKind === "stone" || sourceKind === "iron" || sourceKind === "tar" || sourceKind === "oasis") {
+      allowedTerrain = sourceKind;
+    }
+  }
+
+  if (itemId === "ox-tether" && !simulation.worksites.some((site) =>
+    site.productionType === "quarry" && Math.hypot(site.x - probe.x, site.y - probe.y) <= 150
+  )) return null;
+
+  const footprint = resolveFootprintPlacement(
+    grid, tile.col, tile.row, buildingFootprintForId(itemId), allowedTerrain
+  );
+  if (!footprint || unitInsideFootprint(grid,entities,footprint)) return null;
+  return { point: footprint.center, source, footprint };
+}
+

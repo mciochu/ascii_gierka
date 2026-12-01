@@ -1,0 +1,75 @@
+/* Lobby is independent of the RTS canvas and uses the existing menu palette. */
+.start-panel:has(#start-home:not([hidden])),.start-panel:has(#start-multiplayer:not([hidden])){width:min(100%,660px)}
+.start-actions:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.start-actions button{display:grid;gap:6px;justify-items:center;min-height:110px;padding:14px 10px}
+.start-actions button span{font-size:30px;line-height:1;color:#d4b16b}
+.start-actions button strong{font-size:15px}
+.start-actions button small{font-size:11px;color:#aca28f;font-weight:400}
+.mp-panel{text-align:left;color:#e5d4b1}
+.mp-panel [hidden],#start-multiplayer[hidden],#start-home[hidden]{display:none!important}
+.mp-heading{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #554a32}
+.mp-heading>span{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border:1px solid #78633d;background:#242319;color:#d4b16b;font-size:26px}
+.mp-heading h2{margin:0;color:#ead3a6;font:600 22px Georgia,serif}
+.mp-heading p,.mp-card-title p{margin:4px 0 0;color:#b1aa98;font-size:12px;line-height:1.4}
+.mp-field{display:flex;flex-direction:column;gap:6px;color:#d8c49b;font-size:12px;font-weight:600;min-width:0}
+.mp-field input{width:100%;min-width:0;height:42px;padding:0 10px;border:1px solid #62573e;border-radius:3px;background:#0e100c;color:#f5ead1;font:14px system-ui,sans-serif}
+.mp-field input::placeholder{color:#999589;opacity:1}
+#mp-code{text-transform:uppercase;letter-spacing:.18em;font:600 15px var(--mono,monospace)}
+.mp-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.mp-card{display:flex;flex-direction:column;gap:13px;border:1px solid #514931;background:#161810;padding:14px;min-width:0}
+.mp-card-title{display:flex;align-items:center;gap:9px}
+.mp-card-title>span{color:#cdb275;font-size:24px;flex-shrink:0}
+.mp-card h3,.mp-room-top h3{margin:0;color:#f0dfb8;font-size:15px;overflow-wrap:anywhere}
+.mp-primary,.mp-secondary{min-height:42px;padding:8px 12px;border:1px solid #877044;border-radius:3px;font:600 13px system-ui,sans-serif;cursor:pointer}
+.mp-primary{background:#a98b4d;color:#15150e;border-color:#e4c47e}
+.mp-primary:hover{background:#c9aa64}
+.mp-secondary{background:#24251b;color:#e7d5af}
+.mp-secondary:hover{background:#343023;border-color:#e4c47e}
+.mp-primary:disabled,.mp-secondary:disabled{opacity:.5;cursor:wait}
+.mp-note{margin:13px 0 0;color:#a8a393;font-size:11px;line-height:1.55}
+#mp-status{min-height:16px;margin:10px 0 0;font-size:12px;color:#b4c39a;overflow-wrap:anywhere}
+#mp-status[data-error="true"]{color:#f1a08f}
+.mp-room-top,.mp-invite{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mp-room-top{margin:0 0 12px}
+.mp-room-top small,.mp-invite small{display:block;color:#a89c83;font-size:10px;letter-spacing:.08em;margin-bottom:4px}
+.mp-room-top h3{font-size:20px}
+.mp-count{color:#e4c47e;font:bold 16px var(--mono,monospace);white-space:nowrap;border:1px solid #62573e;padding:6px 10px;background:#1d2017}
+.mp-invite{padding:10px 12px;border:1px solid #78633d;background:#1e1e14}
+.mp-invite strong{font:bold 23px var(--mono,monospace);letter-spacing:.17em;color:#f4d790;user-select:all;overflow-wrap:anywhere}
+.mp-members{list-style:none;padding:0;margin:12px 0;display:grid;gap:6px}
+.mp-member{display:flex;align-items:center;gap:9px;min-height:54px;padding:7px 9px;border:1px solid #454938;background:#191c14;min-width:0}
+.mp-member.vacant{border-style:dashed;background:#11140e}
+.mp-avatar{display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;color:#d9bd80;border:1px solid #61563c;background:#22231a;font-size:20px}
+.mp-member-name{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.mp-member-name strong{font-size:13px;overflow-wrap:anywhere}
+.mp-member-name small{font-size:11px;color:#aaa898}
+.mp-ready-state{color:#c0b49a;font-size:11px;white-space:nowrap}
+.mp-ready-state[data-ready="true"]{color:#b5d68e}
+.mp-lobby-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mp-locked{display:flex;align-items:center;gap:9px;margin-top:12px;padding:10px 0 0;border-top:1px solid #454938;color:#aaa898}
+.mp-locked>span{color:#a9905c;font-size:22px}
+.mp-locked b,.mp-locked small{display:block;font-size:12px}
+.mp-locked small{font-size:11px;line-height:1.4;margin-top:4px}
+.start-panel:has(#start-multiplayer:not([hidden])) .start-emblem{font-size:30px}
+.start-panel:has(#start-multiplayer:not([hidden])) .start-subtitle{margin-bottom:16px}
+.start-panel:has(#start-multiplayer:not([hidden])) #start-status{display:none}
+.start-panel:has(#start-multiplayer:not([hidden])) .start-footer{display:block;margin-top:12px}
+@media(max-width:480px){
+ .start-actions:not([hidden]){gap:7px}
+ .start-actions button{min-height:100px;padding:9px 5px}
+ .start-actions button strong{font-size:12px}
+ .start-actions button small{font-size:10px}
+ .mp-options{grid-template-columns:1fr;gap:8px;margin-top:8px}
+ .mp-card{padding:10px;gap:8px}
+ .mp-card-title>span{font-size:20px}
+ .mp-card-title p{font-size:11px}
+ .mp-heading{margin-bottom:10px;padding-bottom:8px}
+ .mp-heading h2{font-size:20px}
+ .mp-heading>span{width:36px;height:36px;font-size:22px}
+ .mp-field input{height:39px}
+ .mp-primary,.mp-secondary{min-height:39px}
+ .mp-invite strong{font-size:20px}
+ .start-panel:has(#start-multiplayer:not([hidden])){padding:16px 13px}
+ .start-panel:has(#start-multiplayer:not([hidden])) .start-emblem,.start-panel:has(#start-multiplayer:not([hidden])) .start-kicker,.start-panel:has(#start-multiplayer:not([hidden])) .start-subtitle{display:none}
+ .start-panel:has(#start-multiplayer:not([hidden])) h1{font-size:24px;margin:0 0 12px}
+}

@@ -452,3 +452,41 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .context-panel:has(.building-inspector) .context-heading { height: 32px; flex-basis: 32px; }
   .building-inspector .variant-controls button { min-height: 26px; }
 }
+
+.orders-inspector { display: flex; flex-direction: column; gap: 7px; padding: 5px 0 0; overflow: clip; }
+.order-summary { display: flex; align-items: center; gap: 8px; min-width: 0; color: #d7d7ca; font: 12px var(--ui); }
+.order-summary b { white-space: nowrap; color: #f0c77b; }
+.order-summary meter { margin-left: auto; min-width: 12px; width: min(18%, 100px); accent-color: #9baa70; }
+.order-summary select { max-width: 41%; min-width: 0; min-height: 28px; color: #f0e2c6; background: #23271e; }
+.order-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
+.order-grid button { display: grid; place-content: center; gap: 2px; min-height: 48px; color: #efdeaf; background: #22271f; border: 1px solid #68694f; border-radius: 4px; }
+.order-grid button[aria-pressed=true] { border-color: #e6bf78; background: #50412a; }
+.order-grid button span { font-size: 22px; line-height: 1; }
+.order-grid small { font: 600 11px var(--ui); }
+.context-panel:has(.orders-inspector) .context-heading > div:first-child { flex: 1; overflow: hidden; }
+.context-panel:has(.orders-inspector) #context-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bottom-hud .scribe-panel { overflow: clip; }
+.bottom-hud .scribe-tools { min-height: 0; overflow: visible; }
+@media (min-width:761px) and (max-width:1100px) {
+  .bottom-hud .tool-stack button { height: 28px; min-height: 0; }
+}
+@media (max-width:760px) and (max-height:450px) {
+  .bottom-hud[data-mobile-panel="selected"] { grid-template-rows: 0 minmax(0,1fr); }
+  .bottom-hud[data-mobile-panel="selected"] .mobile-sheet-header { display: none; }
+  .bottom-hud[data-mobile-panel="manage"] .tool-stack { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .bottom-hud[data-mobile-panel="manage"] #options-button { grid-column:auto; }
+}
+
+.building-inspector .market-panel { margin: 0; gap: 3px; }
+.building-inspector .market-row > span { flex-direction: row; }
+.building-inspector .market-thresholds { margin: 0; }
+
+@media (min-width:761px) and (max-width:1100px) {
+  .bottom-hud .tool-stack { gap: 2px; }
+}
+
+@media (max-width:760px) {
+  .bottom-hud[data-mobile-panel="selected"]:has(.orders-inspector) { height: min(185px, 60dvh); }
+  .bottom-hud[data-mobile-panel="selected"]:has(.building-inspector) { height: min(248px, 66dvh); }
+}
+.order-summary { padding-inline: 5px; border-left: 2px solid #b79757; }

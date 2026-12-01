@@ -54,7 +54,7 @@ export function createMatchStock():Stock{
  const stock=Object.fromEntries(Object.keys(RESOURCE_DEFINITIONS).map(id=>[id,0])) as Stock;
  return Object.assign(stock,{gold:600,wood:340,stone:210,apples:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2});
 }
-export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string}
+export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string;siegeBuildRemaining?:number;siegeJobId?:string}
 export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;worksites:{id:string;enabled:boolean}[];storages:{id:string;capacitySlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
 export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
@@ -71,6 +71,7 @@ export type MatchCommand =
  | {type:"output";building:string;resource:Resource}
  | {type:"demolish";building:string}
  | {type:"expand-storage";building:string}
+ | {type:"construct-siege";engineer:string;machine:import("./siege.ts").SiegeMachine}
  | {type:"undo-build"}
  | {type:"gate";building:string}
  | {type:"trade";building:string;resource:Resource;quantity:1|5;direction:"buy"|"sell"}

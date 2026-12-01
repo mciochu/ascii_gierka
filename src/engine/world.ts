@@ -15,6 +15,7 @@ import { createMapOneGrid } from "../maps/map-01";
 import { activeMap } from "../maps/active-map";
 export { unitSpawnPosition } from "./unit-spawn.ts";
 
+import {SIEGE_MACHINES,isSiegeMachine} from "./siege";
 export type EntityKind = "building" | "unit";
 export type Faction = "player" | "enemy" | "neutral" | `faction:${number}`;
 export type UnitStance = "stand-ground" | "defensive" | "aggressive";
@@ -33,6 +34,9 @@ export interface GameEntity {
   maxHealth: number;
   team: Faction;
   unitClass?: string;
+  siegeBuildRemaining?:number;
+  siegeEngineerId?:string;
+  siegeJobId?:string;
   moveSpeed?: number;
   attackDamage?: number;
   attackRange?: number;
@@ -249,7 +253,10 @@ function makeUnit(
     "banner-bearers": "banner-bearer"
   };
   const faction = team === "enemy" ? "enemy" : team === "neutral" ? "neutral" : "order";
-  drawTeutonicAsset(group, unitArt[unitClass] ?? "sergeant", 0, 0, {
+  if(isSiegeMachine(unitClass)){
+    addGlyph(group,{char:SIEGE_MACHINES[unitClass].glyph,x:0,y:0,size:36,color:team==="player"?"#d1b27b":"#c8796c",material:"unit",height:0.6,entityId:unitId});
+    addGlyph(group,{char:"·",x:-11,y:11,size:15,color:"#b1a38c",material:"unit"});addGlyph(group,{char:"·",x:11,y:11,size:15,color:"#b1a38c",material:"unit"});
+  }else drawTeutonicAsset(group, unitArt[unitClass] ?? "sergeant", 0, 0, {
     scale: 0.94,
     faction,
     entityId: unitId
@@ -424,7 +431,7 @@ export function createCombatUnit(
     villagers: { name: "Mieszkaniec", role: "CYWIL", description: "Pojedynczy mieszkaniec osady." },
     "banner-bearers": { name: "Chorąży", role: "ELITA · SZTANDAR", description: "Żołnierz niosący sztandar armii." }
   };
-  const label = labels[unitClass] ?? labels.pikemen!;
+  const label = isSiegeMachine(unitClass)?{name:SIEGE_MACHINES[unitClass].label,role:"MACHINA OBLĘŻNICZA",description:"Machina budowana i obsługiwana przez inżyniera."}:labels[unitClass] ?? labels.pikemen!;
   const group = makeUnit(parent, x, y, unitClass, team, id);
   return entity(group, id, label.name, "unit", label.description, label.role, x, y, 100, undefined, team, unitClass);
 }

@@ -1,16 +1,17 @@
 import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
+import {isSiegeMachine} from "./siege.ts";
 import { routeToExact } from "./movement.ts";
 export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
-export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers"]);
+export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers","catapult","trebuchet"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "garrisonId">;
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "garrisonId" | "siegeBuildRemaining">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
-export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
+export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
   target.health > 0 && target.team !== "neutral" && unit.team !== "neutral" && unit.team !== target.team &&
-  target.fortificationKind !== "moat" && target.fortificationKind !== "moat-plan";
+  (!isSiegeMachine(unit.unitClass)||target.kind==="building") && target.fortificationKind !== "moat" && target.fortificationKind !== "moat-plan";
 export const distance = (a: WorldPoint, b: WorldPoint): number => Math.hypot(a.x-b.x,a.y-b.y);
 
 /** Building combat uses its occupied perimeter, not its inaccessible center. */

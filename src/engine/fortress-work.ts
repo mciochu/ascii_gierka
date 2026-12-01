@@ -22,13 +22,15 @@ export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:Gam
   let free=capacity-entities.filter(e=>e.garrisonId===building.id||e.garrisonTargetId===building.id).length;
   if(free<=0)return "Załoga jest pełna.";
   const wall=!!building.fortificationKind;
-  const stair=wall?entities.find(e=>specialBuildingType(structureType(e))==="stairs"&&e.team===building.team&&e.health>0&&distance(e,building)<=grid.tileWidth*1.1):undefined;
-  const ladder=wall?entities.find(e=>e.unitClass==="laddermen"&&e.team===building.team&&e.health>0&&distance(e,building)<=grid.tileWidth*2):undefined;
-  if(wall&&!stair&&!ladder)return "Potrzebujesz schodów przy murze lub drabiniarza.";
+  const team=units[0]?.team,hostile=team!==building.team;
+  if(hostile&&!wall)return "Wspinanie jest możliwe tylko na mur wroga.";
+  const stair=wall&&!hostile?entities.find(e=>specialBuildingType(structureType(e))==="stairs"&&e.team===team&&e.health>0&&distance(e,building)<=grid.tileWidth*1.1):undefined;
+  const ladder=wall?entities.find(e=>["laddermen","siege-tower"].includes(e.unitClass??"")&&e.team===team&&e.health>0&&!e.siegeBuildRemaining&&distance(e,building)<=grid.tileWidth*2):undefined;
+  if(wall&&!stair&&!ladder&&!units.some(u=>u.unitClass==="assassins"))return "Potrzebujesz schodów przy murze, drabiniarza lub wieży oblężniczej.";
   let assigned=0;
   for(const unit of units){
     if(free<=0)break;
-    if(!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.garrisonId===building.id||unit.garrisonTargetId===building.id)continue;
+    if((wall&&!stair&&!ladder&&unit.unitClass!=="assassins")||unit.team!==team||!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.garrisonId===building.id||unit.garrisonTargetId===building.id)continue;
     leaveGarrisonCore(grid,entities,unit,onMove);const dest=stair??building;
     const route=planMovementRoute(grid,unit,dest);if(!route)continue;
     clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.stanceReturnTarget=undefined;unit.moatWorkTargetId=undefined;unit.moatWorkMode=undefined;
@@ -41,7 +43,7 @@ export function advanceGarrisons(grid:WorldGrid,entities:GameEntity[],onMove?:(u
     if(!unit.garrisonTargetId||unit.moveTarget||unit.movementOrders?.length)continue;
     const building=entities.find(e=>e.id===unit.garrisonTargetId&&e.health>0);
     unit.garrisonTargetId=undefined;
-    if(!building||distance(unit,building)>grid.tileWidth*(Math.max(building.footprintWidth??1,building.footprintHeight??1)/2+2))continue;
+    if(!building||building.team!==unit.team&&unit.unitClass!=="assassins"&&!entities.some(e=>["laddermen","siege-tower"].includes(e.unitClass??"")&&e.team===unit.team&&e.health>0&&!e.siegeBuildRemaining&&distance(e,building)<=grid.tileWidth*2)||distance(unit,building)>grid.tileWidth*(Math.max(building.footprintWidth??1,building.footprintHeight??1)/2+2))continue;
     const occupied=entities.filter(e=>e.garrisonId===building.id);
     if(occupied.length>=garrisonCapacity(building))continue;
     const slot=Array.from({length:garrisonCapacity(building)},(_,i)=>({x:building.x+(i%3-1)*8,y:building.y+(Math.floor(i/3)-1)*8})).find(p=>!occupied.some(o=>distance(o,p)<4));

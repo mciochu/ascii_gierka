@@ -28,8 +28,9 @@ export interface BattleHooks {
 export interface BattleContext {grid:WorldGrid;entities:GameEntity[];fireSystem:FireSystemState;projectiles:BattleProjectile[];hooks:BattleHooks}
 export function createBattleProjectile(unit:GameEntity,target:GameEntity,damage:number,entities:readonly GameEntity[]):BattleProjectile{
  const crossbow=unit.unitClass==="crossbowmen",sling=unit.unitClass==="slingers";
+ const heavy=unit.unitClass==="catapult"||unit.unitClass==="trebuchet";
  const incendiary=unit.unitClass==="fire-throwers"||(["archers","arab-archers","horse-archers"].includes(unit.unitClass??"")&&entities.some(e=>e.team===unit.team&&e.health>0&&specialBuildingType(structureType(e))==="braizer"&&withinRadius(e,unit,75)));
- return {targetId:target.id,incendiary,start:{x:unit.x,y:unit.y},elapsed:0,duration:projectileDuration(distance(unit,target),incendiary?350:sling?460:crossbow?520:680),damage};
+ return {targetId:target.id,incendiary,start:{x:unit.x,y:unit.y},elapsed:0,duration:projectileDuration(distance(unit,target),incendiary?350:heavy?250:sling?460:crossbow?520:680),damage};
 }
 export function advanceBattleProjectiles(projectiles:BattleProjectile[],delta:number,defeated:GameEntity[],entityById:ReadonlyMap<string,GameEntity>,fireSystem:FireSystemState,grid:WorldGrid,hooks:BattleHooks):void{
  for(let index=projectiles.length-1;index>=0;index--){

@@ -61,7 +61,7 @@ export class SessionWorld {
    let view=this.views.get(record.id);
    if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);view=undefined;changed=true;}
    if(!view){view=this.create(record,snapshot.self);if(!view)continue;this.views.set(record.id,view);changed=true;}
-   view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;
+   view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;view.siegeBuildRemaining=record.siegeBuildRemaining;view.siegeJobId=record.siegeJobId;view.group.alpha=record.siegeBuildRemaining?0.55:1;
    if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
   }

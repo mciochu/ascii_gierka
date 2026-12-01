@@ -6,6 +6,7 @@ import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,spendConstruction,unitInsideFootprint} from "./construction.ts";
 import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
+import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./orders.ts";
 import {createBattleProjectile} from "./battle.ts";
@@ -226,8 +227,16 @@ export function createGameSession(players,now=0,options={}){
   paused=phase==="playing"&&sides.some(s=>!s.eliminated&&!s.connected);
  }
  function launch(unit,target,damage,live){const p=createBattleProjectile(unit,target,damage,live);p.id="p"+(++projectileSerial);p.sourceId=unit.id;projectiles.push(p);}
+ function advanceSiege(){
+  for(const machine of entities.values())if(machine.siegeBuildRemaining>0&&machine.hp>0){
+   const engineer=find(machine.siegeEngineerId);if(!engineer||engineer.hp<=0){machine.hp=0;continue;}
+   machine.siegeBuildRemaining=Math.max(0,machine.siegeBuildRemaining-STEP);
+   if(machine.siegeBuildRemaining<=1e-8){machine.siegeBuildRemaining=0;machine.siegeEngineerId=undefined;engineer.hp=0;}
+  }
+  for(const engineer of entities.values())if(engineer.siegeJobId&&(!find(engineer.siegeJobId)||find(engineer.siegeJobId).hp<=0))engineer.siegeJobId=undefined;
+ }
  function tickOnce(){
-  tick++;elapsed+=STEP;
+  tick++;elapsed+=STEP;advanceSiege();
   for(const s of sides){
    if(s.eliminated)continue;
    advanceSimulation(s.economy,STEP);
@@ -278,11 +287,12 @@ export function createGameSession(players,now=0,options={}){
    if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxOrders||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
+   if(units.some(u=>u.siegeBuildRemaining>0||u.siegeJobId))fail("Jednostka zajęta budową machiny.");
    if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0||!new CombatSpatialIndex([...entities.values()]).visibleTo(grid,target,units[0].team)))fail("Nieprawidłowy cel ataku.");
    const leaveGarrison=unit=>leaveGarrisonCore(grid,[...entities.values()],unit);
-   if(c.type==="garrison"){const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.");issueGarrisonCore(grid,[...entities.values()],units,b);return;}
+   if(c.type==="garrison"){const b=find(c.building);if(!b||!garrisonCapacity(b)||b.side!==side&&!["wall-high","wall-low"].includes(b.fortificationKind))fail("Nieprawidłowa fortyfikacja.");const result=issueGarrisonCore(grid,[...entities.values()],units,b);if(!units.some(u=>u.garrisonTargetId===b.id||u.garrisonId===b.id))fail(result);return;}
    if(c.type==="moat"){const b=find(c.building);if(!b||!["dig","fill"].includes(c.mode)||!units.map(u=>assignMoatWorkCore(grid,[...entities.values()],u,b,c.mode)).some(Boolean))fail("Brak dostępnej pracy przy fosie.");return;}
    if(c.type==="stance"&&!["stand-ground","defensive","aggressive"].includes(c.stance))fail("Nieprawidłowa postawa.");
    if(c.type==="attack")for(const u of units)orderAttack(grid,u,target,leaveGarrison);
@@ -310,6 +320,15 @@ export function createGameSession(players,now=0,options={}){
   }
   if(c.type==="release-garrison"){
    const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.",403);releaseGarrisonCore(grid,[...entities.values()],b);return;
+  }
+  if(c.type==="construct-siege"){
+   const engineer=find(c.engineer);if(!engineer||engineer.side!==side||engineer.type!=="engineers"||engineer.hp<=0)fail("Wymagany własny inżynier.",403);
+   if(engineer.siegeJobId||!isSiegeMachine(c.machine))fail("Nieprawidłowa budowa machiny.");
+   if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");const spec=SIEGE_MACHINES[c.machine];
+   if(s.stock.wood<spec.wood||s.stock.gold<spec.gold)fail("Brak drewna lub złota.");
+   const machine=spawn(c.machine,side,engineer);if(!machine||distance(machine,engineer)>75){if(machine)entities.delete(machine.id);fail("Brak miejsca na machinę przy inżynierze.");}
+   if(!spendConstruction(s.economy,spec)){entities.delete(machine.id);fail("Brak surowców.");}
+   orderStop(engineer);engineer.siegeJobId=machine.id;machine.siegeBuildRemaining=spec.seconds;machine.siegeEngineerId=engineer.id;refreshEconomy(s);return;
   }
   if(c.type==="expand-storage"){expandWarehouse(s,find(c.building));return;}
   if(c.type==="undo-build"){const id=s.buildHistory?.at(-1);if(!id)fail("Brak budowy do cofnięcia.");demolish(s,find(id),1);return;}
@@ -384,7 +403,7 @@ export function createGameSession(players,now=0,options={}){
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId}))};
  }
  function checkpoint(){
   const base=gridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];

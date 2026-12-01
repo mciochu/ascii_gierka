@@ -1,4 +1,5 @@
 /** Recruitment recipes and end-of-game rules shared by the DOMINIUM interface and simulation. */
+import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import type { ResourceId } from "./logistics.ts";
 
 export type BarracksUnitClass = "archers" | "crossbowmen" | "spearmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
@@ -57,6 +58,7 @@ const DEFAULT_UNIT_STATS: UnitCombatStats = { health: 100, damage: 9, range: 55,
 
 export function unitCombatStats(unitClass: string | undefined): UnitCombatStats {
   const key = unitClass ?? "";
+  if(isSiegeMachine(key))return SIEGE_MACHINES[key];
   return Object.hasOwn(RECRUITMENT_RECIPES, key) ? RECRUITMENT_RECIPES[key as RecruitableUnitClass] :
     Object.hasOwn(SUPPORT_UNIT_STATS, key) ? SUPPORT_UNIT_STATS[key]! : DEFAULT_UNIT_STATS;
 }
@@ -111,6 +113,7 @@ export function canShootWhileMoving(unitClass: string | undefined): boolean {
   return unitClass === "horse-archers";
 }
 export function unitAttackInterval(unitClass: string | undefined): number {
+  if(isSiegeMachine(unitClass))return SIEGE_MACHINES[unitClass].interval;
   switch (unitClass) {
     case "crossbowmen": return 1.15;
     case "fire-throwers": return 1.8;

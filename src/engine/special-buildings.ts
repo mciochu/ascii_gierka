@@ -49,7 +49,7 @@ export function isMountedClass(unitClass:string|undefined):boolean {
   return ["knights","horse-archers","cavalry","scouts"].includes(unitClass??"");
 }
 export function canGarrisonClass(unitClass:string|undefined):boolean {
-  return !isMountedClass(unitClass)&&!["villagers","priests","messengers"].includes(unitClass??"");
+  return !isMountedClass(unitClass)&&!["villagers","priests","messengers","catapult","trebuchet","ram","siege-tower"].includes(unitClass??"");
 }
 export function withinRadius(a:{x:number;y:number},b:{x:number;y:number},radius:number):boolean {
   return (a.x-b.x)**2+(a.y-b.y)**2<=radius**2;

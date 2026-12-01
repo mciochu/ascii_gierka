@@ -1,6 +1,7 @@
 import type {GameEntity} from "../engine/world";
 import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "../engine/game-definitions";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,type ResourceId} from "../engine/economy-rules";
+import {SIEGE_MACHINES,type SiegeMachine} from "../engine/siege";
 import {MARKET_TARGET_MAX} from "../engine/logistics";
 const pages=new WeakMap<HTMLElement,{selection:string,page:number,resource:string}>();
 export function sessionBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
@@ -25,7 +26,11 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
   const glyph=document.createElement("span"),text=document.createElement("small");glyph.textContent=icon;text.textContent=name;b.append(glyph,text);b.addEventListener("click",fn);
   if(tag)b.dataset.netRecruit=tag;buttons.push(b);paginate();
  }
- const units=selection.filter(e=>e.team==="player"&&e.kind==="unit").slice(0,64);
+ const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs").slice(0,64);
+ const single=units.length===1&&selection.length===1?units[0]:undefined;
+ const unitRecord=single&&snapshot.entities.find(e=>e.id===single.id);
+ if(unitRecord?.siegeBuildRemaining||unitRecord?.siegeJobId){label.textContent="Budowa machiny · "+(unitRecord.siegeBuildRemaining?Math.ceil(unitRecord.siegeBuildRemaining)+" s":"inżynier zajęty");return;}
+ if(single?.unitClass==="engineers"){for(const [id,spec] of Object.entries(SIEGE_MACHINES))button(spec.glyph,spec.label+" · "+spec.gold,()=>send({type:"construct-siege",engineer:single.id,machine:id as SiegeMachine}),own.stock.gold<spec.gold||own.stock.wood<spec.wood);}
  if(units.length){button("✋","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("➶","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["■","Utrzymaj pozycję","stand-ground"],["♜","Obronna","defensive"],["⚔","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
  const e=selection[0];if(selection.length!==1||!e||e.team!=="player")return;
  const record=snapshot.entities.find(r=>r.id===e.id);if(!record||record.kind!=="building")return;

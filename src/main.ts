@@ -1985,6 +1985,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
     }
     if(entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity))return;
     if (entity?.team === "enemy") {
+      if(additive&&["wall-high","wall-low"].includes(entity.fortificationKind??"")&&issueGarrison(units,entity))return;
       issueAttackOrder(entity);
       return;
     }
@@ -3722,7 +3723,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  const key=JSON.stringify([selection.map(e=>{
    const r=replicatedWorld!.records.get(e.id),rule=r&&MATCH_BUILDINGS[r.type];
    const available=rule?.source?Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).map(([id,u])=>p.population-p.employed>0&&p.stock.gold>=u.goldCost&&[...u.requirements,...(id==="knights"?["horse"]:[])].every(k=>p.stock[k as Resource]>=1)):null;
-   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
+   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
  }),paused]);
  if(selection.length&&key!==networkPanelKey&&!contextContent.contains(document.activeElement)){networkPanelKey=key;updateSelection();}
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}

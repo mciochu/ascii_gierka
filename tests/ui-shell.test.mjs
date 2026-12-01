@@ -54,7 +54,7 @@ test("panel wojska wystawia wszystkie trzy postawy", () => {
   }
   assert.match(main, /function setUnitStance/);
   assert.match(main, /CombatSpatialIndex/);
-  assert.match(main, /automaticTargetValid/);
+  assert.match(readFileSync(new URL("../src/engine/battle.ts",import.meta.url),"utf8"), /automaticTargetValid/);
 });
 
 test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => {

@@ -33,11 +33,11 @@ test("browser startup rejects a missing shared runtime before world initializati
  const {readFileSync}=await import("node:fs");
  const {runInNewContext}=await import("node:vm");const ts=(await import("typescript")).default;
  const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
- const startup=main.slice(main.indexOf("function ensureSessionPrepared"),main.indexOf("let networkState="));
+ const startup=main.slice(main.indexOf("function ensureSessionPrepared"),main.indexOf("let sessionState="));
  assert.match(startup,/ensureSessionPrepared\(preparedRuntime\);/);
  const script=ts.transpileModule(startup,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
- assert.throws(()=>runInNewContext(script,{takeNetworkRuntime:()=>undefined}),/Nie przygotowano wspólnej sesji/);
- for(const mode of ["local","remote"])assert.doesNotThrow(()=>runInNewContext(script,{takeNetworkRuntime:()=>({mode})}));
+ assert.throws(()=>runInNewContext(script,{takeGameRuntime:()=>undefined}),/Nie przygotowano wspólnej sesji/);
+ for(const mode of ["local","remote"])assert.doesNotThrow(()=>runInNewContext(script,{takeGameRuntime:()=>({mode})}));
  });
 
 test("browser frame renders snapshots without ticking a second simulation", async () => {

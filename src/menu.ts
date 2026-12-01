@@ -2,18 +2,20 @@ import "./style.css";
 import "./menu.css";
 import "./multiplayer/menu.css";
 import { installMultiplayerMenu } from "./multiplayer/menu";
-import { selectDemoMap, activeMap, type DemoMapId } from "./maps/active-map";
+import {configureScenario,SCENARIO_CATALOG,type ScenarioId} from "./maps/session-scenarios";
+import {launchGameRuntime} from "./runtime/game-runtime";
 import { TERRAIN_RGB } from "./engine/minimap";
 import { initializeMapOne, createMapOneGrid } from "./maps/map-01";
 
 const menu=document.querySelector<HTMLElement>("#start-menu")!;
-const app=document.querySelector<HTMLElement>("#app")!;
 const home=document.querySelector<HTMLElement>("#start-home")!;
 const maps=document.querySelector<HTMLElement>("#start-maps")!;
 const status=document.querySelector<HTMLElement>("#start-status")!;
 const openButton=document.querySelector<HTMLButtonElement>("#demo-maps-button")!;
 const buttons=[...maps.querySelectorAll<HTMLButtonElement>("[data-demo-map]")];
-installMultiplayerMenu();
+const lobby=installMultiplayerMenu();
+const mode=document.querySelector<HTMLSelectElement>("#session-mode")!,sizeControl=document.querySelector<HTMLSelectElement>("#local-map-size")!,aiControl=document.querySelector<HTMLSelectElement>("#local-ai")!;
+mode.onchange=()=>{const remote=mode.value==="remote";aiControl.options[3]!.disabled=remote;if(remote&&Number(aiControl.value)>2)aiControl.value="2";};
 let loading=false;
 let previewReady=false;
 async function preview():Promise<void>{
@@ -38,28 +40,23 @@ document.querySelector("#start-back")?.addEventListener("click",()=>{if(loading)
 document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!menu.hidden&&!maps.hidden&&!loading){maps.hidden=true;home.hidden=false;openButton.focus();}});
 for(const button of buttons)button.addEventListener("click",async()=>{
   if(loading)return;
-  const id=Number(button.dataset.demoMap);
-  if(id!==0&&id!==1)return;
+  const id=button.dataset.scenario as ScenarioId;
+  const remote=mode.value==="remote",humans=remote?2:1;
+  const size=id==="imported-map-one"?200:Number(sizeControl.value);
+  const aiCount=id==="frontier-balanced"?Math.min(4-humans,Number(aiControl.value)):2-humans;
+  const scenario=configureScenario(id,size,humans,aiCount);
+  if(remote){maps.hidden=true;lobby.openWithScenario(scenario);return;}
   loading=true;for(const b of buttons)b.disabled=true;
   status.textContent="Wczytywanie mapy…";
   try{
-    selectDemoMap(id as DemoMapId);
-    if(id===1)await initializeMapOne();
-    document.querySelector<HTMLElement>(".map-location b")!.textContent=activeMap.name;
-    document.title="DOMINIUM — "+activeMap.name;
-    // The game module measures the real viewport during initialization.
-    // Keep it invisible, but laid out, until initialization finishes.
-    app.hidden=false;app.classList.add("game-loading");app.inert=true;
+    if(id==="imported-map-one")await initializeMapOne();
+    const label=SCENARIO_CATALOG.find(s=>s.id===id)!.name;
+    document.title="DOMINIUM — "+label;
     const {prepareLocalRuntime}=await import("./runtime/local-runtime");
-    const size=id===1?200:Number(document.querySelector<HTMLSelectElement>("#local-map-size")!.value);
-    const aiCount=id===1?1:Number(document.querySelector<HTMLSelectElement>("#local-ai")!.value);
-    await prepareLocalRuntime({id:id===1?"imported-map-one":"frontier-balanced",size,participants:1+aiCount});
-    await import("./main");
-    app.classList.remove("game-loading");app.inert=false;
-    menu.hidden=true;status.textContent="";
+    await launchGameRuntime(await prepareLocalRuntime(scenario));
+    status.textContent="";
   }catch(error){
     console.error("DOMINIUM start failed",error);
-    app.hidden=true;app.classList.remove("game-loading");
     status.textContent="Nie udało się uruchomić mapy. Odśwież stronę i spróbuj ponownie.";
     // The module may have partially initialized. Reload to reset cleanly.
     const retry=document.createElement("button");retry.textContent="Wróć do menu";retry.className="start-back";retry.addEventListener("click",()=>location.reload());status.after(retry);

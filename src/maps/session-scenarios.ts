@@ -45,3 +45,13 @@ export function createScenarioGrid(config:ScenarioConfig=DEFAULT_SCENARIO):World
 export function scenarioHunting(config:ScenarioConfig){
  return config.id==="imported-map-one"?MAP_ONE.hunting:config.id==="frontier-legacy"?LEGACY_MAP.hunting:scenarioStarts(config).flatMap(s=>[{x:s.x-180*s.dir,y:s.y+360},{x:s.x+360*s.dir,y:s.y+250}]);
 }
+
+/** Both local setup and lobby use the same validated participant configuration. */
+export function configureScenario(id:ScenarioId,size:number,humans:number,aiCount:number):ScenarioConfig{
+ if(!Number.isInteger(humans)||humans<1||humans>4||!Number.isInteger(aiCount)||aiCount<0)throw new RangeError("Nieprawidłowi uczestnicy.");
+ const scenario={id,size,participants:humans+aiCount};validateScenario(scenario);return scenario;
+}
+export function createAIControllers(count:number):{id:string;nick:string;controller:"ai"}[]{
+ if(!Number.isInteger(count)||count<0||count>3)throw new RangeError("Nieprawidłowa liczba lordów AI.");
+ return Array.from({length:count},(_,i)=>({id:"ai-"+i,nick:"Lord AI "+(i+1),controller:"ai"}));
+}

@@ -1,12 +1,12 @@
 import {createLocalSession,type SessionParticipant} from "../engine/local-session.mjs";
 import {initRustEngine} from "../engine/rust-engine.ts";
-import {setGameRuntime,type GameRuntime} from "./game-runtime.ts";
+import type {GameRuntime} from "./game-runtime.ts";
 import type {MatchSnapshot} from "../engine/game-definitions.ts";
-import type {ScenarioConfig} from "../maps/session-scenarios.ts";
+import {createAIControllers,type ScenarioConfig} from "../maps/session-scenarios.ts";
 
-export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<void>{
+export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<GameRuntime>{
  await initRustEngine();
- const participants:SessionParticipant[]=[{id:"local",nick:"Ty"},...Array.from({length:(scenario.participants??2)-1},(_,i):SessionParticipant=>({id:i===0?"ai":"ai-"+i,nick:"Lord AI "+(i+1),controller:"ai"}))];
+ const participants:SessionParticipant[]=[{id:"local",nick:"Ty"},...createAIControllers((scenario.participants??2)-1)];
  let session=createLocalSession(participants,{scenario}),clock=0,wall=performance.now(),paused=false,closed=false,rate=40;
  const key="dominium.session.v1."+scenario.id+"."+scenario.size+((scenario.participants??2)!==2?"."+scenario.participants:"");
  const view=():MatchSnapshot=>({...session.snapshot(),paused});
@@ -21,5 +21,5 @@ export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<void>
   load:()=>{const raw=localStorage.getItem(key);if(!raw)throw Error("Brak zapisu wspólnego silnika. Starsze zapisy pozostają zachowane.");const next=createLocalSession(participants,{scenario,checkpoint:JSON.parse(raw)});session=next;clock=0;wall=performance.now();paused=false;return view();},
   exit:async()=>{closed=true;location.reload();}
  };
- setGameRuntime(runtime);
+ return runtime;
 }

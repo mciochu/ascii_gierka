@@ -58,7 +58,7 @@ test("panel wojska wystawia wszystkie trzy postawy", () => {
 
 test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => {
   assert.match(main,/data-dialog-action="save"/);assert.match(main,/data-dialog-action="load"/);
-  assert.match(main,/networkRuntime.save\(\)/);assert.match(main,/networkRuntime.load\(\)/);
+  assert.match(main,/gameRuntime.save\(\)/);assert.match(main,/gameRuntime.load\(\)/);
   assert.match(runtime,/localStorage.setItem\(key,JSON.stringify\(session.checkpoint\(\)\)\)/);
   assert.match(runtime,/localStorage.getItem\(key\)/);
   assert.match(engine,/validateCheckpoint\(raw,scenario\)/);
@@ -145,7 +145,7 @@ test("panel budynku pozwala wstrzymać i wznowić pracę oraz odsyła mieszkańc
 test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje północ u góry", () => {
   assert.doesNotMatch(html, /Burzenie \(X\)/);
   assert.match(html, /class="map-compass"[\s\S]*?<b>↑<\/b>/);
-  assert.match(main, /const MAP_PIVOT = networkState\?\.scenario\?\{x:world\.grid\.columns\*world\.grid\.tileWidth\/2,y:world\.grid\.rows\*world\.grid\.tileHeight\/2\}:GRID_PIVOT/);
+  assert.match(main,/const MAP_PIVOT = \{x:world\.grid\.columns\*world\.grid\.tileWidth\/2,y:world\.grid\.rows\*world\.grid\.tileHeight\/2\}/);
   assert.doesNotMatch(main, /function updateCompass\(|function rotateMap\(/);
 });
 

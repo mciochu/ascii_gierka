@@ -15,7 +15,18 @@ export interface GameRuntime {
  exit():Promise<void>;
 }
 let pending:GameRuntime|undefined;
-export function setGameRuntime(runtime:GameRuntime):void{pending=runtime;}
-export function takeNetworkRuntime():GameRuntime|undefined{
+export function takeGameRuntime():GameRuntime|undefined{
  const value=pending;pending=undefined;return value;
+}
+
+/** One browser bootstrap for every transport. The renderer never chooses a simulation. */
+export async function launchGameRuntime(runtime:GameRuntime):Promise<void>{
+ if(pending)throw Error("Sesja jest już przygotowana.");
+ const app=document.querySelector<HTMLElement>("#app")!;
+ const menu=document.querySelector<HTMLElement>("#start-menu")!;
+ pending=runtime;app.hidden=false;app.classList.add("game-loading");app.inert=true;
+ try{
+  await import("../main");
+  app.classList.remove("game-loading");app.inert=false;menu.hidden=true;
+ }catch(error){pending=undefined;app.inert=false;app.hidden=true;app.classList.remove("game-loading");menu.hidden=false;throw error;}
 }

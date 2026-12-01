@@ -104,7 +104,7 @@ test("unreachable combat target can be skipped while another enemy is nearby",()
 });
 test("loading resets and repopulates the existing shared renderer and entity array", async()=>{
  const {readFileSync}=await import("node:fs");const source=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8"),renderer=readFileSync(new URL("../src/rendering/session-world.ts",import.meta.url),"utf8");
- assert.match(source,/replicatedWorld!\.reset\(snapshot.scenario/);assert.match(source,/acceptNetwork\(snapshot\)/);
+ assert.match(source,/replicatedWorld!\.reset\(snapshot.scenario/);assert.match(source,/applySessionSnapshot\(snapshot\)/);
  assert.match(renderer,/this.world.entities.splice\(0\)/);assert.match(renderer,/this.world.entities.splice\(0,this.world.entities.length,\.\.\.this.views.values\(\)\)/);
  assert.match(renderer,/this.world.updateEntityVisualElevation\(e\)/);
  });

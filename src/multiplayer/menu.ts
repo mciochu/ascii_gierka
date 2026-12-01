@@ -1,8 +1,8 @@
 import { LobbyClient, LobbyRequestError, normalizeCode, type LobbySession, type RoomSummary } from "./client";
-import {SCENARIO_CATALOG,type ScenarioId} from "../maps/session-scenarios";
+import {SCENARIO_CATALOG,type ScenarioId,type ScenarioConfig} from "../maps/session-scenarios";
 import { generateNickname, loadNickname, saveNickname, validNickname } from "./profile";
 
-export function installMultiplayerMenu():void {
+export function installMultiplayerMenu() {
   const get=<T extends HTMLElement>(id:string)=>document.querySelector<T>("#"+id)!;
   const home=get("start-home"), panel=get("start-multiplayer"), entry=get("mp-entry"), lobby=get("mp-lobby");
   const open=get<HTMLButtonElement>("multiplayer-button"), back=get<HTMLButtonElement>("mp-back");
@@ -87,6 +87,7 @@ export function installMultiplayerMenu():void {
     ready.setAttribute("aria-pressed",String(!!self?.ready));
     const host=r.selfId===r.hostId,allReady=r.players.length===r.capacity&&r.players.every(p=>p.ready);
     startMatch.hidden=!host;startMatch.disabled=busy||!allReady;
+    get("mp-scenario-summary").textContent=(SCENARIO_CATALOG.find(s=>s.id===r.scenario.id)?.name??r.scenario.id)+" · "+r.scenario.size+" × "+r.scenario.size+" · 2 graczy + "+r.aiCount+" AI";
     startHint.textContent=allReady?(host?"Wszyscy gotowi. Możesz rozpocząć mecz.":"Wszyscy gotowi. Czekaj na gospodarza."):"Obaj gracze muszą być gotowi.";
   }
   async function launchMatch(){
@@ -145,4 +146,8 @@ export function installMultiplayerMenu():void {
   window.addEventListener("pagehide",()=>{if(session&&!launching)void client.leave(session).catch(()=>{});});
   const invited=normalizeCode(new URLSearchParams(location.search).get("room")??"");
   if(invited.length===6){code.value=invited;show();}
+  return {openWithScenario(scenario:ScenarioConfig){
+   map.value=scenario.id;size.value=String(scenario.size);ai.value=String((scenario.participants??2)-2);
+   map.onchange?.call(map,new Event("change"));show();roomName.focus();
+  }};
 }

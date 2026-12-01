@@ -1,7 +1,7 @@
 import {unitInsideFootprint,resolveProductionPlacement} from "./engine/construction";
 import {garrisonCapacity} from "./engine/battle";
-import {takeNetworkRuntime} from "./runtime/game-runtime";
-import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO} from "./maps/session-scenarios";
+import {takeGameRuntime} from "./runtime/game-runtime";
+import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
 import {createActionIcon} from "./ui/action-icons";
 import {SessionWorld} from "./rendering/session-world";
@@ -9,7 +9,6 @@ import {supportedBuild,sessionBuildingId,renderSessionInspector} from "./ui/sess
 import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./engine/game-definitions";
 import { wholeStock, wholeNumber } from "./ui/numbers";
 import { Application, Container, Graphics } from "pixi.js";
-import { activeMap } from "./maps/active-map";
 import { initializeMapOne } from "./maps/map-01";
 import { initRustEngine } from "./engine/rust-engine.ts";
 import "./style.css";
@@ -43,7 +42,6 @@ import {
   type FortificationKind
 } from "./engine/fortifications";
 import {
-  GRID_PIVOT,
   ISO_PROJECTION,
   viewportToWorld,
   viewportToWorldOnTerrain,
@@ -58,17 +56,17 @@ import {
   type FootprintPlacement
 } from "./engine/placement";
 
-function ensureSessionPrepared(runtime: ReturnType<typeof takeNetworkRuntime>): asserts runtime is NonNullable<ReturnType<typeof takeNetworkRuntime>> {
+function ensureSessionPrepared(runtime: ReturnType<typeof takeGameRuntime>): asserts runtime is NonNullable<ReturnType<typeof takeGameRuntime>> {
   if (!runtime) {
     throw new Error("Nie przygotowano wspólnej sesji DOMINIUM. Uruchom grę ponownie z menu.");
   }
 }
 
-const preparedRuntime=takeNetworkRuntime();
+const preparedRuntime=takeGameRuntime();
 ensureSessionPrepared(preparedRuntime);
-const networkRuntime:NonNullable<ReturnType<typeof takeNetworkRuntime>>=preparedRuntime;
-let networkState=networkRuntime.initial;
-await Promise.all([initRustEngine(),(activeMap.id===1||networkState?.scenario?.id==="imported-map-one")?initializeMapOne():Promise.resolve()]);
+const gameRuntime:NonNullable<ReturnType<typeof takeGameRuntime>>=preparedRuntime;
+let sessionState=gameRuntime.initial;
+await Promise.all([initRustEngine(),(sessionState.scenario?.id==="imported-map-one")?initializeMapOne():Promise.resolve()]);
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
 const RATION_OPTIONS: [number, string][] = [
@@ -164,7 +162,8 @@ viewport.prepend(canvas);
 const worldRoot = new Container();
 worldRoot.sortableChildren = true;
 app.stage.addChild(worldRoot);
-const world = createWorld(worldRoot,{empty:true,grid:networkState?.scenario?createScenarioGrid(networkState.scenario):undefined});
+const scenario=sessionState.scenario??DEFAULT_SCENARIO;
+const world = createWorld(worldRoot,createScenarioGrid(scenario),scenarioHunting(scenario));
 const replicatedWorld=new SessionWorld(world);
 const effulgence = createEffulgenceRenderGraph(worldRoot, world.layers);
 let effulgenceSettings: EffulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
@@ -190,7 +189,7 @@ let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
 let flatProjection=false;
-const MAP_PIVOT = networkState?.scenario?{x:world.grid.columns*world.grid.tileWidth/2,y:world.grid.rows*world.grid.tileHeight/2}:GRID_PIVOT;
+const MAP_PIVOT = {x:world.grid.columns*world.grid.tileWidth/2,y:world.grid.rows*world.grid.tileHeight/2};
 /** Apply projection only to the visual scene; simulation coordinates stay untouched. */
 function applyIsometricCameraTransform(): void {
   if(flatProjection){worldRoot.rotation=0;worldRoot.skew.set(0,0);worldRoot.scale.set(zoom);return;}
@@ -200,7 +199,7 @@ function applyIsometricCameraTransform(): void {
 }
 let mode: ToolMode = "select";
 let paused = false;
-const initialPlayer=networkState.players[networkState.self]!;
+const initialPlayer=sessionState.players[sessionState.self]!;
  // Presentation-only values, never a second hudState.
  const hudState={gold:initialPlayer.stock.gold,wood:initialPlayer.stock.wood,stone:initialPlayer.stock.stone,food:foodTotal(initialPlayer.stock),population:initialPlayer.population,housing:initialPlayer.housing,unemployed:initialPlayer.population-initialPlayer.employed,popularity:initialPlayer.popularity,month:initialPlayer.month,speed:40,tax:initialPlayer.economy?.tax??("none" as TaxLevel),ration:initialPlayer.economy?.ration??(1 as RationLevel)};
 let fireSystem: FireSystemState = createFireSystemState();
@@ -270,7 +269,7 @@ function resolveStructureFootprint(itemId: string, point: { x: number; y: number
 function hasUnitInsideFootprint(placement:FootprintPlacement):boolean{return unitInsideFootprint(world.grid,entities,placement);}
 
 function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
-  if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&networkState.players[networkState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=networkState.players[networkState.self]!,keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||networkState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return (itemId!=="bridge"&&itemId!=="drawbridge"||entities.some(e=>e.fortificationKind==="moat"&&e.gridCol===t.col&&e.gridRow===t.row))&&canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);if(itemId==="tar-pit"&&p.stock.pitch<1)return false;if(itemId==="stairs"&&!entities.some(e=>e.team==="player"&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&distance(e,point)<=world.grid.tileWidth*1.1))return false;const fp=buildPreviewFootprint(itemId,point);return !!fp&&!hasUnitInsideFootprint(fp);
+  if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&sessionState.players[sessionState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=sessionState.players[sessionState.self]!,keep=sessionState.entities.find(e=>e.side===sessionState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||sessionState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return (itemId!=="bridge"&&itemId!=="drawbridge"||entities.some(e=>e.fortificationKind==="moat"&&e.gridCol===t.col&&e.gridRow===t.row))&&canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);if(itemId==="tar-pit"&&p.stock.pitch<1)return false;if(itemId==="stairs"&&!entities.some(e=>e.team==="player"&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&distance(e,point)<=world.grid.tileWidth*1.1))return false;const fp=buildPreviewFootprint(itemId,point);return !!fp&&!hasUnitInsideFootprint(fp);
 }
 
 function syncBuildPreviewFootprint(
@@ -296,8 +295,8 @@ function buildPreviewFootprint(itemId: string, point: { x: number; y: number }):
   if (FORTIFICATION_BUILDING_IDS.includes(itemId) || itemId==="crenellations") return null;
   const id=sessionBuildingId(itemId),rule=MATCH_BUILDINGS[id];
   if(rule&&(rule.production||rule.storage||id==="market"||id==="ox-tether")){
-   const own=networkState.players[networkState.self]!;
-   return resolveProductionPlacement(world.grid,entities,{worksites:own.economy?.worksites??[]},scenarioHunting(networkState.scenario??DEFAULT_SCENARIO),id,point.x,point.y)?.footprint??null;
+   const own=sessionState.players[sessionState.self]!;
+   return resolveProductionPlacement(world.grid,entities,{worksites:own.economy?.worksites??[]},scenarioHunting(sessionState.scenario??DEFAULT_SCENARIO),id,point.x,point.y)?.footprint??null;
   }
   return resolveStructureFootprint(id,point);
 }
@@ -545,7 +544,7 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
-  contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderSessionInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;
+  contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderSessionInspector(contextContent,selection,sessionState,c=>void sendCommand(c),()=>setMode("attack-move"));return;
 }
 
 
@@ -660,15 +659,15 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
 }
 
 function issueFormationOrder(x: number, y: number, queued: boolean): void {
-  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"move",ids,x,y,queued});return;
+  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"move",ids,x,y,queued});return;
 }
 
 function issueAttackOrder(target: GameEntity): void {
-  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack",ids,target:target.id});return;
+  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"attack",ids,target:target.id});return;
 }
 
 function issueAttackMove(x: number, y: number): void {
-  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack-move",ids,x,y});setMode("select");return;
+  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"attack-move",ids,x,y});setMode("select");return;
 }
 
 
@@ -694,11 +693,11 @@ function wallAt(point:{x:number;y:number}):GameEntity|undefined {
 
 
 function undoLastBuild(): void {
-  void sendNetwork({type:"undo-build"});return;
+  void sendCommand({type:"undo-build"});return;
 }
 
 function demolishAt(x: number, y: number): void {
-  const e=findEntityAt(x,y);if(e?.team==="player"&&e.kind==="building")void sendNetwork({type:"demolish",building:e.id});return;
+  const e=findEntityAt(x,y);if(e?.team==="player"&&e.kind==="building")void sendCommand({type:"demolish",building:e.id});return;
 }
 
 function handleLeftClick(clientX: number, clientY: number, additive: boolean, toggle: boolean): void {
@@ -708,7 +707,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
-    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendNetwork({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;
+    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;
 }
   if (mode === "demolish") {
     demolishAt(point.x, point.y);
@@ -935,7 +934,7 @@ function centerCamera(): void {
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
     applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
-  const keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep");if(keep)centerCameraOnPoint(keep);
+  const keep=sessionState.entities.find(e=>e.side===sessionState.self&&e.type==="keep");if(keep)centerCameraOnPoint(keep);else centerCameraOnPoint(MAP_PIVOT);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
   minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
@@ -1061,15 +1060,15 @@ function closeDialog(): void {
 }
 
 function renderReports(): void {
-  openDialog("RAPORTY","GOSPODARKA",sessionReports(networkState));return;
+  openDialog("RAPORTY","GOSPODARKA",sessionReports(sessionState));return;
 }
 
 function openRanking(): void {
-  openDialog("TABELA WYNIKÓW","SIŁA WOJSK I WŁADCY",sessionRanking(networkState));return;
+  openDialog("TABELA WYNIKÓW","SIŁA WOJSK I WŁADCY",sessionRanking(sessionState));return;
 }
 
 function openDiplomacy(): void {
-  openDialog("DYPLOMACJA","FRAKCJE",sessionDiplomacy(networkState));return;
+  openDialog("DYPLOMACJA","FRAKCJE",sessionDiplomacy(sessionState));return;
 }
 
 function applyEffulgenceSettings(next: unknown): void {
@@ -1111,11 +1110,11 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
 
 function setRation(value: number): void {
   if (![0, 0.5, 1, 1.5, 2].includes(value)) return;
-  void sendNetwork({type:"set-ration",ration:value as typeof hudState.ration});return;
+  void sendCommand({type:"set-ration",ration:value as typeof hudState.ration});return;
 }
 
 function openOptions(): void {
-  const remote=networkRuntime?.mode==="remote";
+  const remote=gameRuntime?.mode==="remote";
 
   const taxValues: [string, string][] = [
     ["bribe-generous", "Hojna łapówka · +7"], ["bribe-large", "Duża łapówka · +5"],
@@ -1161,7 +1160,7 @@ function openOptions(): void {
 }
 
 function runDialogAction(action: string): void {
-  if(networkRuntime?.mode==="remote"){if(action==="menu"){if(networkState?.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void networkRuntime.exit();return;}if(action!=="flatten"&&action!=="hud")return;}
+  if(gameRuntime?.mode==="remote"){if(action==="menu"){if(sessionState?.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void gameRuntime.exit();return;}if(action!=="flatten"&&action!=="hud")return;}
   if (action === "slower") changeSessionSpeed(-5);
   else if (action === "faster") changeSessionSpeed(5);
   else if (action === "flatten") {toggleFlatten();closeDialog();return;}
@@ -1189,8 +1188,8 @@ function invalidateTerrainVisuals():void {
 function renderMinimap(terrainChanged = false): void {
   if (terrainChanged) invalidateTerrainVisuals();
   world.surface.refresh(entities);
-  minimapRenderer.render(world.grid, entities.filter(e=>e.group.visible), networkState.civilians, selectedIds,
-    currentMinimapCamera(), minimapViewportSize(), networkState.players[networkState.self]?.economy?.report?.campfire??{x:0,y:0});
+  minimapRenderer.render(world.grid, entities.filter(e=>e.group.visible), sessionState.civilians, selectedIds,
+    currentMinimapCamera(), minimapViewportSize(), sessionState.players[sessionState.self]?.economy?.report?.campfire??{x:0,y:0});
 }
 
 function moveCameraFromMinimap(clientX: number, clientY: number): void {
@@ -1331,7 +1330,7 @@ dialogContent.addEventListener("change", (event) => {
     setRation(Number(control.value));
   } else if (control.matches("[data-option-tax]")) {
     if (control.value in TAX_RULES) {
-      void sendNetwork({type:"set-tax",tax:control.value as typeof hudState.tax});return;
+      void sendCommand({type:"set-tax",tax:control.value as typeof hudState.tax});return;
 }
   }
 });
@@ -1339,15 +1338,15 @@ dialogContent.addEventListener("change", (event) => {
 
 function togglePause(): void {
 
-    if(!networkRuntime.pause){setStatus("Czas meczu kontroluje serwer.");return;}
-    acceptNetwork(networkRuntime.pause(!paused));
+    if(!gameRuntime.pause){setStatus("Czas meczu kontroluje serwer.");return;}
+    applySessionSnapshot(gameRuntime.pause(!paused));
     const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.innerHTML=paused?"<span>▶</span><small>WZNÓW</small>":"<span>Ⅱ</span><small>PAUZA</small>";button.classList.toggle("paused",paused);}
     updateSelection();setStatus(paused?"Symulacja zatrzymana.":"Symulacja wznowiona.");return;
 
 }
 document.querySelector<HTMLButtonElement>("#pause-button")?.addEventListener("click", togglePause);
 
-function changeSessionSpeed(delta:number):void{if(networkRuntime?.speed)hudState.speed=networkRuntime.speed(hudState.speed+delta);updateSpeedLabel();}
+function changeSessionSpeed(delta:number):void{if(gameRuntime?.speed)hudState.speed=gameRuntime.speed(hudState.speed+delta);updateSpeedLabel();}
 function updateSpeedLabel(): void {
   const label = document.querySelector<HTMLElement>("#speed-value");
   if (label) label.textContent = wholeNumber(hudState.speed);
@@ -1381,11 +1380,11 @@ function restoreCamera(bookmark: CameraState): void {
 
 
 function saveGame(): void {
-  if(!networkRuntime.save){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}try{networkRuntime.save();closeDialog();setStatus("Zapisano stan wspólnego silnika.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;
+  if(!gameRuntime.save){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}try{gameRuntime.save();closeDialog();setStatus("Zapisano stan wspólnego silnika.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;
 }
 
 function loadGame(): void {
-  if(!networkRuntime.load){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}if(networkBusy){setStatus("Najpierw zakończ oczekujące rozkazy.");return;}try{const snapshot=networkRuntime.load();networkEpoch++;networkState=snapshot;networkFinished=false;controlGroups.clear();networkPanelKey="";selectedIds.clear();replicatedWorld!.reset(snapshot.scenario?createScenarioGrid(snapshot.scenario):undefined);acceptNetwork(snapshot);centerCamera();closeDialog();setStatus("Wczytano wspólną sesję.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;
+  if(!gameRuntime.load){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}if(sessionBusy){setStatus("Najpierw zakończ oczekujące rozkazy.");return;}try{const snapshot=gameRuntime.load();sessionEpoch++;sessionState=snapshot;sessionFinished=false;controlGroups.clear();sessionPanelKey="";selectedIds.clear();replicatedWorld!.reset(snapshot.scenario?createScenarioGrid(snapshot.scenario):undefined);applySessionSnapshot(snapshot);centerCamera();closeDialog();setStatus("Wczytano wspólną sesję.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;
 }
 
 function saveCameraBookmark(number: number): void {
@@ -1468,11 +1467,11 @@ window.addEventListener("keydown", (event) => {
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
   if (key === "z" && !event.repeat) zoomAt(zoom < 0.9 ? 1.15 : 0.62);
-  if ((networkRuntime.mode==="local") && (key === "+" || key === "=" || key === "add") && !event.repeat) {
+  if ((gameRuntime.mode==="local") && (key === "+" || key === "=" || key === "add") && !event.repeat) {
     changeSessionSpeed(5);
     setStatus("Prędkość symulacji: " + wholeNumber(hudState.speed) + ".");
   }
-  if ((networkRuntime.mode==="local") && (key === "-" || key === "subtract") && !event.repeat) {
+  if ((gameRuntime.mode==="local") && (key === "-" || key === "subtract") && !event.repeat) {
     changeSessionSpeed(-5);
     setStatus("Prędkość symulacji: " + wholeNumber(hudState.speed) + ".");
   }
@@ -1525,7 +1524,7 @@ canvas.addEventListener("wheel", (event) => {
 
 
 function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
- void sendNetwork({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;
+ void sendCommand({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;
 }
 
 
@@ -1566,7 +1565,7 @@ function syncFireVisuals(): void {
 }
 
 function issueGarrison(units:GameEntity[],building:GameEntity):boolean{
- void sendNetwork({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;
+ void sendCommand({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;
 }
 function panCamera(deltaSeconds: number): void {
   const speed = 520 * deltaSeconds;
@@ -1625,7 +1624,7 @@ viewportObserver.observe(viewport);
 window.addEventListener("resize",resizeGameViewport);
 
 /** The original renderer/UI consumes server snapshots instead of running the local hudState. */
-let networkBusy=false,networkPolling=false,networkEpoch=0,networkPanelKey="",networkFinished=false;
+let sessionBusy=false,sessionPolling=false,sessionEpoch=0,sessionPanelKey="",sessionFinished=false;
 let commandTail:Promise<void>=Promise.resolve(),pendingCommands=0;
 let campfireGlyph:GlyphDisplay|undefined,campfireLabel:GlyphDisplay|undefined;
 function renderCampfire(snapshot:MatchSnapshot):void{
@@ -1637,9 +1636,9 @@ function renderCampfire(snapshot:MatchSnapshot):void{
  campfireGlyph.position.set(x,y);campfireLabel.position.set(x,y-44);
  campfireLabel.text=report.unemployed+" · "+Math.floor(report.spawnProgress*100)+"%";
 }
-function acceptNetwork(snapshot:MatchSnapshot):void{
- if(snapshot.tick<networkState.tick&&snapshot.phase!=="finished")return;
- networkState=snapshot;const p=snapshot.players[snapshot.self]!;
+function applySessionSnapshot(snapshot:MatchSnapshot):void{
+ if(snapshot.tick<sessionState.tick&&snapshot.phase!=="finished")return;
+ sessionState=snapshot;const p=snapshot.players[snapshot.self]!;
  restoreFireSystem(fireSystem,world.grid,snapshot.fires??[]);syncFireVisuals();
  const changed=replicatedWorld!.apply(snapshot);
  hudState.gold=p.stock.gold;hudState.wood=p.stock.wood;hudState.stone=p.stock.stone;hudState.food=foodTotal(p.stock);
@@ -1661,40 +1660,40 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
    const available=rule?.source?Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).map(([id,u])=>p.population-p.employed>0&&p.stock.gold>=u.goldCost&&[...u.requirements,...(id==="knights"?["horse"]:[])].every(k=>p.stock[k as Resource]>=1)):null;
    return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
  }),paused]);
- if(selection.length&&key!==networkPanelKey&&!contextContent.contains(document.activeElement)){networkPanelKey=key;updateSelection();}
+ if(selection.length&&key!==sessionPanelKey&&!contextContent.contains(document.activeElement)){sessionPanelKey=key;updateSelection();}
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
 
- if(snapshot.paused&&networkRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
- if((snapshot.phase==="finished"||p.eliminated)&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
+ if(snapshot.paused&&gameRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
+ if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
-async function sendNetwork(command:MatchCommand):Promise<void>{
- if(networkRuntime.closed||paused)return;
+async function sendCommand(command:MatchCommand):Promise<void>{
+ if(gameRuntime.closed||paused)return;
  if(pendingCommands>=64){setStatus("Kolejka rozkazów jest pełna.");return;}
- pendingCommands++;networkBusy=true;networkEpoch++;
- const runtime=networkRuntime;
+ pendingCommands++;sessionBusy=true;sessionEpoch++;
+ const runtime=gameRuntime;
  const task=commandTail.then(async()=>{
   if(runtime.closed)return;
-  try{acceptNetwork(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
+  try{applySessionSnapshot(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
   catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
   // The shared command queue waits for the authoritative acknowledgement.
- }).finally(()=>{pendingCommands--;networkBusy=pendingCommands>0;});
+ }).finally(()=>{pendingCommands--;sessionBusy=pendingCommands>0;});
  commandTail=task;await task;
 }
-function initializeNetwork():void{
+function initializeSession():void{
 
- document.querySelector<HTMLElement>(".map-location b")!.textContent=(networkState.scenario?.id==="imported-map-one"?"A piece of Heaven":"Zamek graniczny")+(networkRuntime.mode==="remote"?" · PvP":networkState.players.length===1?" · Rozbudowa":" · AI");
+ document.querySelector<HTMLElement>(".map-location b")!.textContent=(SCENARIO_CATALOG.find(s=>s.id===scenario.id)?.name??scenario.id)+(gameRuntime.mode==="remote"?" · Sieć":sessionState.players.length===1?" · Rozbudowa":" · AI");
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
- for(const id of networkRuntime.mode==="remote"?["pause-button","speed-down","speed-up"]:[]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
- acceptNetwork(networkState);centerCamera();renderBuildCategory();
- setStatus(networkRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":networkState.players.length===1?"Swobodna rozbudowa · wspólny silnik lokalny.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
- if(networkRuntime.subscribe){networkRuntime.subscribe(snapshot=>acceptNetwork(snapshot),message=>setStatus(message));return;}
+ for(const id of gameRuntime.mode==="remote"?["pause-button","speed-down","speed-up"]:[]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
+ applySessionSnapshot(sessionState);centerCamera();renderBuildCategory();
+ setStatus(gameRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":sessionState.players.length===1?"Swobodna rozbudowa · wspólny silnik lokalny.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
+ if(gameRuntime.subscribe){gameRuntime.subscribe(snapshot=>applySessionSnapshot(snapshot),message=>setStatus(message));return;}
  window.setInterval(async()=>{
-  if(networkRuntime.closed||networkPolling||networkBusy||networkFinished)return;
-  networkPolling=true;const epoch=networkEpoch;
-  try{const state=await networkRuntime.fetch();if(epoch===networkEpoch&&!networkBusy)acceptNetwork(state);}
-  catch{setStatus(networkRuntime.mode==="remote"?"Połączenie z serwerem przerwane — ponawianie.":"Nie można zaktualizować lokalnej sesji.");}
-  finally{networkPolling=false;}
- },networkRuntime.mode==="local"?100:300);
+  if(gameRuntime.closed||sessionPolling||sessionBusy||sessionFinished)return;
+  sessionPolling=true;const epoch=sessionEpoch;
+  try{const state=await gameRuntime.fetch();if(epoch===sessionEpoch&&!sessionBusy)applySessionSnapshot(state);}
+  catch{setStatus(gameRuntime.mode==="remote"?"Połączenie z serwerem przerwane — ponawianie.":"Nie można zaktualizować lokalnej sesji.");}
+  finally{sessionPolling=false;}
+ },gameRuntime.mode==="local"?100:300);
 }
 
-initializeNetwork();
+initializeSession();

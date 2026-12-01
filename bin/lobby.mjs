@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from "node:crypto";
 import {createMatch,MatchError} from "./match.mjs";
-import {DEFAULT_SCENARIO,validateScenario} from "../src/maps/session-scenarios.ts";
+import {DEFAULT_SCENARIO,configureScenario,createAIControllers} from "../src/maps/session-scenarios.ts";
 
 const ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_ROOMS=300, MAX_PLAYERS=2, TTL=120_000;
@@ -60,7 +60,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
       let code;for(let i=0;i<50;i++){const c=codeGenerator();if(!rooms.has(c)){code=c;break;}}
       if(!code)fail(503,"Nie można utworzyć kodu.");
       const aiCount=body.aiCount??0;if(!Number.isInteger(aiCount)||aiCount<0||aiCount>2)fail(400,"Nieprawidłowa liczba lordów AI.");
-      const scenario={...DEFAULT_SCENARIO,...body.scenario,participants:2+aiCount};try{validateScenario(scenario);}catch{fail(400,"Nieprawidłowa konfiguracja mapy.");}
+      const requested={...DEFAULT_SCENARIO,...body.scenario};let scenario;try{scenario=configureScenario(requested.id,requested.size,2,aiCount);}catch{fail(400,"Nieprawidłowa konfiguracja mapy.");}
       const room={code,name,visibility,hostId:p.id,players:[p],scenario,aiCount};rooms.set(code,room);
       return {token:p.token,room:view(room,p)};
     }
@@ -84,7 +84,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
       if(p.id!==room.hostId)fail(403,"Tylko gospodarz może rozpocząć mecz.");
       if(room.players.length!==2||!room.players.every(q=>q.ready&&q.seen>=now()-15000))fail(409,"Obaj gracze muszą być połączeni i gotowi.");
       if([...rooms.values()].filter(r=>!!r.match).length>=20)fail(503,"Limit aktywnych meczów.");
-      const participants=[...room.players,...Array.from({length:room.aiCount},(_,i)=>({id:"ai-"+i,nick:"Lord AI "+(i+1),controller:"ai"}))];
+      const participants=[...room.players,...createAIControllers(room.aiCount)];
       const allocated=[...rooms.values()].filter(r=>r.match?.phase==="playing").reduce((n,r)=>n+r.scenario.size**2,0);
       if(allocated+room.scenario.size**2>1600000)fail(503,"Limit pamięci aktywnych map.");
       room.match=createMatch(participants,now(),{scenario:room.scenario});

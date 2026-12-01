@@ -4,6 +4,7 @@ import {resolve} from "node:path";
 import assert from "node:assert/strict";
 import {worldToCell} from "../src/engine/grid.ts";
 import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
+import {createGameSession} from "../src/engine/game-session.mjs";
 import {applySnapshotDelta} from "../src/networking/snapshot-delta.ts";
 import {resolveFootprintPlacement} from "../src/engine/placement.ts";
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
@@ -16,7 +17,9 @@ async function open(width,height,nick){
  const c={page,state:null};
  page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
  page.on("websocket",socket=>socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);}catch{}}));
- await page.goto(base,{waitUntil:"domcontentloaded"});await page.locator("#multiplayer-button").click();await page.locator("#mp-nick").fill(nick);
+ await page.goto(base,{waitUntil:"domcontentloaded"});
+ if(nick==="Host PvP"){await page.locator("#demo-maps-button").click();await page.locator("#session-mode").selectOption("remote");await page.locator("#local-ai").selectOption("0");await page.locator("[data-demo-map=\"0\"]").click();assert.equal(await page.locator("#mp-map").inputValue(),"frontier-balanced");assert.equal(await page.locator("#mp-size").inputValue(),"200");assert.equal(await page.locator("#mp-ai").inputValue(),"0");}else await page.locator("#multiplayer-button").click();
+ await page.locator("#mp-nick").fill(nick);
  return c;
 }
 async function until(fn,timeout=20000){const start=Date.now();while(Date.now()-start<timeout){if(fn())return;await new Promise(r=>setTimeout(r,150));}throw Error("State condition not met");}
@@ -27,6 +30,20 @@ async function clickWorld(c,x,y){
  await c.page.mouse.click(px,py);
 }
 try{
+ // Actual local browser uses the same inspector and world coordinates as the online match.
+ const localContext=await browser.newContext({viewport:{width:1440,height:900},deviceScaleFactor:1}),localPage=await localContext.newPage();
+ localPage.on("pageerror",e=>errors.push(e.message));localPage.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
+ await localPage.goto(base,{waitUntil:"domcontentloaded"});await localPage.locator("#demo-maps-button").click();await localPage.locator("#local-ai").selectOption("0");await localPage.locator('[data-demo-map="0"]').click();
+ await localPage.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:60000});
+ const local={page:localPage,state:createGameSession([{id:"local",nick:"Ty"}],0,{scenario:{id:"frontier-balanced",size:200,participants:1}}).snapshot(0)};
+ await localPage.keyboard.down("v");const localBarracks=own(local,"barracks"),readGold=async()=>Number((await localPage.locator("#gold-value").textContent()).replace(/\s/g,""));
+ const initialGold=await readGold();await clickWorld(local,localBarracks.x,localBarracks.y);await localPage.locator("[data-net-recruit=archers]").click();
+ await localPage.waitForFunction(g=>Number(document.querySelector("#gold-value").textContent.replace(/\s/g,""))===g-12,initialGold);
+ await localPage.locator("#options-button").click();await localPage.locator("[data-dialog-action=save]").click();await localPage.locator("#dialog-overlay").waitFor({state:"hidden"});
+ const savedGold=await readGold();await localPage.locator("[data-net-recruit=archers]").click();
+ await localPage.waitForFunction(g=>Number(document.querySelector("#gold-value").textContent.replace(/\s/g,""))===g-12,savedGold);
+ await localPage.locator("#options-button").click();await localPage.locator("[data-dialog-action=load]").click();await localPage.locator("#dialog-overlay").waitFor({state:"hidden"});assert.equal(await readGold(),savedGold);
+ await localPage.screenshot({path:resolve(out,"shared-local.png")});await localPage.keyboard.up("v");await localContext.close();checks.push("local shared recruitment and checkpoint save/load");
  const a=await open(1440,900,"Host PvP"),b=await open(390,844,"Gość PvP");
  await a.page.locator("#mp-name").fill("Test meczu");await a.page.locator("#mp-private").check();await a.page.locator("#mp-create button").click();
  await a.page.locator("#mp-lobby").waitFor({state:"visible"});const code=(await a.page.locator("#mp-room-code").textContent()).trim();

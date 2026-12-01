@@ -53,7 +53,7 @@ test("panel wojska wystawia wszystkie trzy postawy", () => {
     assert.ok(main.includes('["stance", "' + stance + '"'), "brak postawy " + stance);
   }
   assert.match(main, /function setUnitStance/);
-  assert.match(main, /CombatSpatialIndex/);
+  assert.match(readFileSync(new URL("../src/engine/battle.ts",import.meta.url),"utf8"), /CombatSpatialIndex/);
   assert.match(readFileSync(new URL("../src/engine/battle.ts",import.meta.url),"utf8"), /automaticTargetValid/);
 });
 

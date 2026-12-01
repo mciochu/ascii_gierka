@@ -2,9 +2,9 @@ import type {GameEntity} from "./world.ts";
 import {specialSpec} from "./special-buildings.ts";
 import {fireCells,type FireSystemState} from "./fire-system.ts";
 import {type WorldGrid,worldToCell,worldPositionForCell,tileAt} from "./grid.ts";
-import {repairInvalidPosition,planMovementRoute,routeToExact,installRoute,advanceUnitRoute} from "./movement.ts";
+import {repairInvalidPosition,planMovementRoute,routeToAny,installRoute,advanceUnitRoute} from "./movement.ts";
 import {canStoreBatch,findStorageForBatch} from "./logistics.ts";
-import {collectProductionOutput,advanceProduction,storeResource,pickupProductionInput,completeProductionInputDelivery,syncPopulationCounters,assignAvailableWorkers,campfireIdlePosition,simulationCampfire,BLESSING_DURATION_SECONDS,VILLAGER_MOVE_SPEED,type SimulationState,type Villager} from "./simulation.ts";
+import {collectProductionOutput,advanceProduction,storeResource,pickupProductionInput,completeProductionInputDelivery,assignAvailableWorkers,campfireIdlePosition,simulationCampfire,BLESSING_DURATION_SECONDS,VILLAGER_MOVE_SPEED,type SimulationState,type Villager} from "./simulation.ts";
 
 /** Actual civilian simulation extracted from the original single-player ticker.
  * The renderer and network transport do not participate in work, routing or resource delivery.
@@ -20,30 +20,30 @@ function routeVillagerTo(grid:WorldGrid,villager: Villager, target: { x: number;
       candidates.push(worldPositionForCell(grid,col,row)!);
     }
     candidates.sort((a,b)=>Math.hypot(a.x-villager.x,a.y-villager.y)-Math.hypot(b.x-villager.x,b.y-villager.y));
-    for(const p of candidates){route=routeToExact(grid,villager,p);if(route)break;}
+    route=routeToAny(grid,villager,candidates);
   }else route=planMovementRoute(grid,villager,target);
   if (!route) return false;
   installRoute(villager, route.length ? route : [{x:villager.x,y:villager.y}]);
   return true;
 }
 
-function routeVillagerOut(grid:WorldGrid,villager: Villager): void {
+function routeVillagerOut(grid:WorldGrid,villager: Villager): boolean {
   const current = worldToCell(grid, villager);
-  if (!current) return;
-  const edgeTiles = grid.tiles.filter((tile) =>
-    tile.walkable && (tile.row === 0 || tile.row === grid.rows - 1 || tile.col === 0 || tile.col === grid.columns - 1)
-  );
+  if (!current) return false;
+  const edgeTiles=[];
+  for(let col=0;col<grid.columns;col++)for(const row of [0,grid.rows-1]){const tile=tileAt(grid,col,row);if(tile?.walkable)edgeTiles.push(tile);}
+  for(let row=1;row<grid.rows-1;row++)for(const col of [0,grid.columns-1]){const tile=tileAt(grid,col,row);if(tile?.walkable)edgeTiles.push(tile);}
+
   edgeTiles.sort((left, right) =>
     (Math.abs(left.col - current.col) + Math.abs(left.row - current.row)) -
     (Math.abs(right.col - current.col) + Math.abs(right.row - current.row))
   );
-  for (const tile of edgeTiles.slice(0, 12)) {
-    const exit = worldPositionForCell(grid, tile.col, tile.row);
-    if (exit && routeVillagerTo(grid,villager, exit)) return;
-  }
+  const exits=edgeTiles.slice(0,12).map(tile=>worldPositionForCell(grid,tile.col,tile.row)!);
+  const route=routeToAny(grid,villager,exits);if(!route)return false;
+  installRoute(villager,route.length?route:[{x:villager.x,y:villager.y}]);return true;
 }
 
-function advanceVillagerRoute(grid:WorldGrid,villager: Villager, gameDelta: number): boolean {
+function advanceVillagerRoute(grid:WorldGrid,villager: Villager, gameDelta: number,now:number): boolean {
   if (!villager.moveTarget) return false;
   const result = advanceUnitRoute(grid, villager, VILLAGER_MOVE_SPEED * gameDelta);
   if (result === "blocked") {
@@ -51,6 +51,7 @@ function advanceVillagerRoute(grid:WorldGrid,villager: Villager, gameDelta: numb
     if (destination && routeVillagerTo(grid,villager, destination)) return false;
     villager.moveTarget = undefined;
     villager.movementQueue = [];
+    villager.routeRetryAt=now+1.5;
     return false;
   }
   return !villager.moveTarget && villager.movementQueue.length === 0;
@@ -100,6 +101,9 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
     return true;
   };
 
+  // Deterministic staggered retries avoid repeated A* searches on sealed castles.
+  const defer=(v:Villager)=>{v.routeRetryAt=simulation.elapsedSeconds+1.5+(Number(v.id.match(/\d+$/)?.[0]??0)%7)*.1;};
+  const waiting=(v:Villager)=>!v.moveTarget&&(v.routeRetryAt??0)>simulation.elapsedSeconds;
   let returnedToCampfire = false;
   for (const villager of simulation.villagers) {
     // Building destruction can invalidate either leg of a physical delivery.
@@ -122,21 +126,16 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       if(lostSite){if(!simulation.worksites.some(w=>w.id===villager.worksiteId&&w.enabled!==false))villager.worksiteId=undefined;villager.returnWorksiteId=undefined;}
       sendWorkerBack(villager);
     }
-    if(villager.status==="collecting-output"&&!villager.moveTarget){const site=getWorksite(villager);if(!site||!routeVillagerTo(grid,villager,site)){if(site)site.waitingReason="Wół nie ma drogi do kamieniołomu";sendWorkerBack(villager);}}
-    if(villager.status==="gathering"&&!villager.moveTarget){const site=getWorksite(villager);if(!site||site.sourceX===undefined||site.sourceY===undefined||!routeVillagerTo(grid,villager,{x:site.sourceX,y:site.sourceY})){if(site)site.waitingReason="Brak drogi do źródła";sendWorkerBack(villager);}}
+    if(waiting(villager))continue;
+    if(villager.status==="collecting-output"&&!villager.moveTarget){const site=getWorksite(villager);if(!site||!routeVillagerTo(grid,villager,site)){if(site)site.waitingReason="Wół nie ma drogi do kamieniołomu";sendWorkerBack(villager);defer(villager);}}
+    if(villager.status==="gathering"&&!villager.moveTarget){const site=getWorksite(villager);if(!site||site.sourceX===undefined||site.sourceY===undefined||!routeVillagerTo(grid,villager,{x:site.sourceX,y:site.sourceY})){if(site)site.waitingReason="Brak drogi do źródła";sendWorkerBack(villager);defer(villager);}}
     if (villager.status === "walking-to-work" && !villager.moveTarget && villager.movementQueue.length === 0) {
       const target = { x: villager.targetX ?? villager.x, y: villager.targetY ?? villager.y };
       if (!routeVillagerTo(grid,villager, target)) {
-        for (const site of simulation.worksites) {
-          const workerIndex = site.workerIds.indexOf(villager.id);
-          if (workerIndex >= 0) site.workerIds.splice(workerIndex, 1);
-        }
-        villager.status = "returning-to-campfire";
-        villager.worksiteId = undefined;
-        villager.targetX = undefined;
-        villager.targetY = undefined;
-        villager.role = "laborer";
-        syncPopulationCounters(simulation);
+        const site=getWorksite(villager);
+        if(site){villager.returnWorksiteId=site.id;villager.status="waiting-for-route";site.waitingReason="Brak dostępnej drogi";}
+        else sendWorkerBack(villager);
+        defer(villager);
       }
     }
     if (["fetching-input", "hauling-output", "waiting-for-route"].includes(villager.status) &&
@@ -146,9 +145,9 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       if (destination) {
         const routed = routeVillagerTo(grid,villager, destination);
         if (routed) villager.status = returning ? "returning-to-work" : villager.logisticsTask === "fetch-input" ? "fetching-input" : "hauling-output";
-        else villager.status = "waiting-for-route";
+        else {villager.status = "waiting-for-route";defer(villager);}
       } else {
-        villager.status = "waiting-for-route";
+        villager.status = "waiting-for-route";defer(villager);
       }
     }
     if (villager.status === "waiting-at-storage") {
@@ -159,19 +158,19 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       const site = getWorksite(villager);
       if (site && !routeVillagerTo(grid,villager, site)) {
         villager.status = "waiting-for-route";
-        site.waitingReason = "Pracownik nie ma drożnej trasy powrotnej";
+        site.waitingReason = "Pracownik nie ma drożnej trasy powrotnej";defer(villager);
       }
     }
     if (villager.status === "returning-to-campfire" && !villager.moveTarget && villager.movementQueue.length === 0) {
-      routeVillagerTo(grid,villager, simulationCampfire(simulation));
+      if(!routeVillagerTo(grid,villager, simulationCampfire(simulation)))defer(villager);
     }
     if (villager.status === "leaving" && !villager.moveTarget && villager.movementQueue.length === 0) {
-      routeVillagerOut(grid,villager);
+      if(!routeVillagerOut(grid,villager))defer(villager);
     }
 
     const movingStatuses = ["servicing","collecting-output","gathering","walking-to-work", "returning-to-campfire", "leaving", "fetching-input", "hauling-output", "returning-to-work"];
     if (gameDelta > 0 && movingStatuses.includes(villager.status)) {
-      const arrived = advanceVillagerRoute(grid,villager, gameDelta);
+      const arrived = advanceVillagerRoute(grid,villager, gameDelta,simulation.elapsedSeconds);
       if (arrived && villager.status === "leaving") villager.departed = true;
       if (arrived && villager.status === "returning-to-campfire") {
         const idlePosition = campfireIdlePosition(simulation.villagers.filter((candidate) => candidate.status === "idle").length,simulationCampfire(simulation));
@@ -221,6 +220,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
    if(site.kind!=="service"||!site.serviceType||site.enabled===false)continue;
    const spec=specialSpec(site.serviceType),worker=simulation.villagers.find(v=>v.id===site.workerIds[0]);
    if(!worker||!spec){site.waitingReason="Brak pracownika";continue;}
+   if(waiting(worker))continue;
    if(worker.status==="servicing"&&!worker.moveTarget){sendWorkerBack(worker);continue;}
    if(worker.status!=="working"){site.waitingReason=worker.status==="servicing"?"Interwencja":"Oczekiwanie na pracownika";continue;}
    if((worker.serviceReadyAt??0)>simulation.elapsedSeconds)continue;
@@ -233,6 +233,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
 
   // Priests roam between residents. Blessings expire, so they revisit the least recently blessed people.
   for (const priest of simulation.villagers.filter((villager) => villager.role === "priest" && villager.status === "working")) {
+    if(waiting(priest))continue;
     if (priest.blessingReadyAt && priest.blessingReadyAt > simulation.elapsedSeconds) continue;
     let target = simulation.villagers.find((villager) => villager.id === priest.blessingTargetId && villager.status !== "leaving" && villager.role !== "priest");
     if (!target || (!priest.moveTarget && priest.movementQueue.length === 0 && Math.hypot(target.x - priest.x, target.y - priest.y) < 70)) {
@@ -252,7 +253,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       priest.movementQueue = [];
       continue;
     }
-    if (!priest.moveTarget && priest.movementQueue.length === 0) routeVillagerTo(grid,priest, target);
-    if (gameDelta > 0) advanceVillagerRoute(grid,priest, gameDelta);
+    if (!priest.moveTarget && priest.movementQueue.length === 0&&!routeVillagerTo(grid,priest, target))defer(priest);
+    if (gameDelta > 0) advanceVillagerRoute(grid,priest, gameDelta,simulation.elapsedSeconds);
   }
 }

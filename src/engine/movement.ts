@@ -221,3 +221,19 @@ export function repairInvalidPosition(grid:WorldGrid,unit:WorldPoint,reserved?:S
   if(!point)return false;
   unit.x=point.x;unit.y=point.y;reserved?.add(pointKey(grid,point));return true;
 }
+
+/** One search for an entire set of accessible entrance cells, rather than a
+ * separate expensive A* for each cell on an obstructed building perimeter. */
+export function routeToAny(grid:WorldGrid,start:WorldPoint,goals:readonly WorldPoint[],maxVisited=18000):WorldPoint[]|null{
+ if(!worldToCell(grid,start)?.walkable||!goals.length)return null;
+ const candidates=goals.filter(p=>worldToCell(grid,p)?.walkable);
+ if(!candidates.length)return null;
+ for(const p of candidates){if(walkableSegment(grid,start,p))return dist(start,p)<1e-6?[]:[p];}
+ const raw=findGridPath(grid,start,candidates[0]!,maxVisited,candidates);
+ if(!raw)return null;if(!raw.length)return [];
+ const tile=worldToCell(grid,start)!,center=worldPositionForCell(grid,tile.col,tile.row)!;
+ const from=walkableSegment(grid,start,raw[0]!)?start:center;
+ const route=smoothRoute(grid,from,raw);
+ if(from===center&&dist(start,center)>1e-6)route.unshift(center);
+ let previous=start;return route.every(p=>{const ok=walkableSegment(grid,previous,p);previous=p;return ok;})?route:null;
+}

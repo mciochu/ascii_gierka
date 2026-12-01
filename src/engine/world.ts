@@ -80,6 +80,8 @@ export interface GameEntity {
   garrisonId?: string;
   garrisonTargetId?: string;
   crownRoute?: string[];
+  crownCrossing?: boolean;
+  crownDestination?: {x:number;y:number};
   miningTargetId?: string;
   miningProgress?: number;
   group: Container;

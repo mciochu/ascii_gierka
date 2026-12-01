@@ -14,13 +14,12 @@ type JsonRecord = Record<string, unknown>;
 /** Reconcile Rust snapshots in place so the UI can safely keep entity references. */
 function reconcileRustValue(target: unknown, source: unknown): unknown {
   if (Array.isArray(target) && Array.isArray(source)) {
-    const existing = target.slice();
+    const existing = target.slice(),byId=new Map(existing.filter(v=>v&&typeof v==="object"&&"id" in v).map(v=>[(v as {id:unknown}).id,v]));
     const next = source.map((item, index) => {
       const id = item && typeof item === "object" && "id" in item
         ? (item as { id?: unknown }).id : undefined;
       const previous = id !== undefined
-        ? existing.find((candidate) => candidate && typeof candidate === "object" &&
-            "id" in candidate && (candidate as { id?: unknown }).id === id)
+        ? byId.get(id)
         : existing[index];
       return reconcileRustValue(previous, item);
     });
@@ -84,6 +83,7 @@ export interface Villager {
   gatherReady?: boolean;
   serviceTarget?: {x:number;y:number;id?:string;col?:number;row?:number};
   serviceReadyAt?:number;
+  routeRetryAt?:number;
   targetStorageId?: string;
   returnWorksiteId?: string;
 }

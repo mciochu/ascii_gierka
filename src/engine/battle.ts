@@ -100,7 +100,7 @@ export function advanceSpecialBuildings(grid:WorldGrid,entities:GameEntity[],fir
       const tile=worldToCell(grid,building);
       if(!tile)continue;
       if(type==="wolf-pit"){
-        const enemy=entities.find(e=>e.kind==="unit"&&e.team!==building.team&&e.team!=="neutral"&&e.health>0&&worldToCell(grid,e)===tile);
+        const enemy=entities.find(e=>e.kind==="unit"&&e.team!==building.team&&e.team!=="neutral"&&e.health>0&&!e.garrisonId&&worldToCell(grid,e)===tile);
         if(enemy){enemy.health-=spec.damage??90;building.health=0;if(enemy.health<=0)defeated.push(enemy);}
       }else if(fireSystem.cells.has(tile.col+","+tile.row)){igniteFire(fireSystem,tile.col,tile.row,90);building.health=0;}
       if(building.health<=0)defeated.push(building);

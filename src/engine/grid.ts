@@ -323,7 +323,7 @@ function beginPathSearch(grid:WorldGrid,total:number):PathScratch{
  return s;
 }
 /** A* route on the shared Stronghold grid. Buildings, walls, water and cliffs are hard blockers. */
-export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint, maxVisited = Infinity): WorldPoint[] | null {
+export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint, maxVisited = Infinity, alternatives?: readonly WorldPoint[]): WorldPoint[] | null {
   const startTile = worldToCell(grid, start);
   const targetTile = worldToCell(grid, destination);
   if (!startTile || !targetTile) return null;
@@ -334,8 +334,14 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
 
   const total = grid.columns * grid.rows;
   const startIndex = startPassable.row * grid.columns + startPassable.col;
-  const targetIndex = targetPassable.row * grid.columns + targetPassable.col;
-  if (startIndex === targetIndex) return startTile.walkable ? [] : [worldPositionForCell(grid, startPassable.col, startPassable.row)!];
+  let targetIndex = targetPassable.row * grid.columns + targetPassable.col;
+  const goals=alternatives?.map(p=>worldToCell(grid,p)).filter(t=>t?.walkable)??[];
+  const goalIndices=goals.length?new Set(goals.map(t=>t!.row*grid.columns+t!.col)):undefined;
+  if(goalIndices?.has(startIndex))return [];
+  const left=goals.length?Math.min(...goals.map(t=>t!.col)):targetPassable.col,right=goals.length?Math.max(...goals.map(t=>t!.col)):targetPassable.col;
+  const top=goals.length?Math.min(...goals.map(t=>t!.row)):targetPassable.row,bottom=goals.length?Math.max(...goals.map(t=>t!.row)):targetPassable.row;
+  const heuristic=(col:number,row:number)=>octileDistance(col,row,Math.max(left,Math.min(right,col)),Math.max(top,Math.min(bottom,row)));
+  if (!goalIndices&&startIndex === targetIndex) return startTile.walkable ? [] : [worldPositionForCell(grid, startPassable.col, startPassable.row)!];
 
   const {previous,costs,seen,closed,generation}=beginPathSearch(grid,total);
   previous[startIndex]=-1;
@@ -346,7 +352,7 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
   open.push({
     index: startIndex,
     cost: 0,
-    score: octileDistance(startPassable.col, startPassable.row, targetPassable.col, targetPassable.row),
+    score: heuristic(startPassable.col,startPassable.row),
     sequence: sequence++
   });
 
@@ -355,13 +361,13 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
     [-1, -1], [1, -1], [-1, 1], [1, 1]
   ];
 
-  let visited = 0;
+  let visited = 0,found=false;
   while (open.size > 0) {
     const currentEntry = open.pop();
     if (!currentEntry) break;
     const currentIndex = currentEntry.index;
     if (closed[currentIndex]===generation || currentEntry.cost > costs[currentIndex]!) continue;
-    if (currentIndex === targetIndex) break;
+    if (goalIndices?goalIndices.has(currentIndex):currentIndex===targetIndex){targetIndex=currentIndex;found=true;break;}
     if (++visited > maxVisited) return null;
     closed[currentIndex] = generation;
 
@@ -391,13 +397,13 @@ export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: Wo
       open.push({
         index: nextIndex,
         cost: nextCost,
-        score: nextCost + octileDistance(col, row, targetPassable.col, targetPassable.row),
+        score: nextCost + heuristic(col,row),
         sequence: sequence++
       });
     }
   }
 
-  if (seen[targetIndex]!==generation) return null;
+  if (!found||seen[targetIndex]!==generation) return null;
   const reversed: WorldPoint[] = [];
   let cursor = targetIndex;
   while (cursor !== startIndex) {

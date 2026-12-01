@@ -79,3 +79,20 @@ test("pausing a workshop in transit preserves and delivers its cargo",()=>{
  runUntil(()=>totalResource(state,"apples")===4);
  assert.equal(state.worksites[0].enabled,false);assert.equal(state.villagers.some(v=>v.cargo?.length),false);
 });
+test("a worker blocked by a sealed perimeter retains its job and resumes when the entrance opens",()=>{
+ const {state,grid,p,runUntil,tick}=setup(),site=p(46,27),cell=worldToCell(grid,site);
+ const blocked=[];
+ for(let y=cell.row-1;y<=cell.row+1;y++)for(let x=cell.col-1;x<=cell.col+1;x++){
+  if(x===cell.col&&y===cell.row)continue;
+  const tile=grid.tiles[y*grid.columns+x];blocked.push({tile,walkable:tile.walkable});tile.walkable=false;
+ }
+ addWorksite(state,{id:"sealed",kind:"production",productionType:"apple-orchard",requiredWorkers:1,workerIds:[],...site});
+ runUntil(()=>state.villagers.some(v=>v.status==="waiting-for-route"),200);
+ const worker=state.villagers.find(v=>v.status==="waiting-for-route"),id=worker.id,retry=worker.routeRetryAt;
+ assert.equal(worker.worksiteId,"sealed");assert.ok(retry>state.elapsedSeconds);
+ for(let i=0;i<5;i++)tick();
+ assert.equal(state.villagers.find(v=>v.id===id).routeRetryAt,retry);
+ for(const {tile,walkable} of blocked)tile.walkable=walkable;
+ runUntil(()=>totalResource(state,"apples")>0,1000);
+ assert.equal(state.worksites[0].workerIds[0],id);
+});

@@ -296,7 +296,7 @@ export function createGameSession(players,now=0,options={}){
    if(c.type==="garrison"){const b=find(c.building);if(!b||!garrisonCapacity(b)||b.side!==side&&!["wall-high","wall-low"].includes(b.fortificationKind))fail("Nieprawidłowa fortyfikacja.");const result=issueGarrisonCore(grid,[...entities.values()],units,b);if(!units.some(u=>u.garrisonTargetId===b.id||u.garrisonId===b.id))fail(result);return;}
    if(c.type==="moat"){const b=find(c.building);if(!b||!["dig","fill"].includes(c.mode)||!units.map(u=>assignMoatWorkCore(grid,[...entities.values()],u,b,c.mode)).some(Boolean))fail("Brak dostępnej pracy przy fosie.");return;}
    if(c.type==="stance"&&!["stand-ground","defensive","aggressive"].includes(c.stance))fail("Nieprawidłowa postawa.");
-   if(c.type==="attack"){let accepted=0;for(const u of units){if(u.crownRoute?.length)cancelCrownTravel([...entities.values()],u);if(u.type==="miners"&&isMiningTarget(target)){if(assignMiningCore(grid,u,target))accepted++;}else{orderAttack(grid,u,target,leaveGarrison);accepted++;}}if(!accepted)fail("Brak dostępnej drogi do podkopu.");}
+   if(c.type==="attack"){let accepted=0;for(const u of units){if(isSiegeMachine(u.type)&&(target.kind!=="building"||u.type==="siege-tower"))continue;if(u.crownRoute?.length)cancelCrownTravel([...entities.values()],u);if(u.type==="miners"&&isMiningTarget(target)){if(assignMiningCore(grid,u,target))accepted++;}else{orderAttack(grid,u,target,leaveGarrison);accepted++;}}if(!accepted)fail("Brak dostępnej drogi lub odpowiedniej jednostki do ataku.");}
    if(c.type==="stop")for(const u of units){cancelCrownTravel([...entities.values()],u);orderStop(u);}
    if(c.type==="stance")for(const u of units){cancelCrownTravel([...entities.values()],u);orderStance(u,c.stance);}
    if(c.type==="move"||c.type==="attack-move")for(const {unit,point} of formationDestinations(grid,units,c)){if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,leaveGarrison);else orderAttackMove(unit,point,leaveGarrison);}
@@ -324,7 +324,7 @@ export function createGameSession(players,now=0,options={}){
   }
   if(c.type==="construct-siege"){
    const engineer=find(c.engineer);if(!engineer||engineer.side!==side||engineer.type!=="engineers"||engineer.hp<=0)fail("Wymagany własny inżynier.",403);
-   if(engineer.siegeJobId||!isSiegeMachine(c.machine))fail("Nieprawidłowa budowa machiny.");
+   if(engineer.garrisonId||engineer.garrisonTargetId||engineer.siegeJobId||!isSiegeMachine(c.machine))fail("Nieprawidłowa budowa machiny.");
    if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");const spec=SIEGE_MACHINES[c.machine];
    if(s.stock.wood<spec.wood||s.stock.gold<spec.gold)fail("Brak drewna lub złota.");
    const machine=spawn(c.machine,side,engineer);if(!machine||distance(machine,engineer)>75){if(machine)entities.delete(machine.id);fail("Brak miejsca na machinę przy inżynierze.");}

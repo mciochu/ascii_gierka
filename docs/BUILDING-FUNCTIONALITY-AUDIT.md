@@ -22,3 +22,18 @@ Added 4 fortress mechanics tests and 24 production-flow tests covering two actua
 Full npm run verify: 364 JS/TS passed, 3 skipped, 0 failed; 5 Rust passed; typecheck, Vite build and WASM URL check passed.
 
 Remaining: detailed special defense tests, full visual inspector audit across seven sizes, production-scale benchmarks, extended AI and real browser multiplayer checks, and final release. No production deployment.
+
+## Third implementation tranche — connected fortress defense and civilian routing
+Base: a6772bd. Crown traversal now supports towers connected to walls along shared footprint edges, reserves capacity, follows the edge portal rather than passing outside the footprint, and cancels when a connection disappears. Defense regressions exercise the wolf pit, incendiary tar pit, oil cauldron, kennel, staffed towers and siege command restrictions. Workers retain their assigned job when a route is temporarily blocked, retry with deterministic delays, and use one multi-goal path search for building entrances. Rust state reconciliation indexes existing records by ID.
+
+Verification: npm run verify passed (373 JS/TS passed, 3 skipped, 0 failures; 5 Rust tests passed; typecheck/build/WASM URL passed). The intermediate browser match passed six checks with no console errors, but timed out during the final return to menu; this is not a successful full browser run.
+
+Headless synthetic 400x400, four factions, 200 ticks (first 20 warm-up), same fixture and WASM before/after; mean tick milliseconds and p95:
+| Buildings | Workers | Before mean / p95 | After mean / p95 |
+|---:|---:|---:|---:|
+| 50 | 80 | 5.80 / 8.05 | 6.04 / 8.43 |
+| 100 | 80 | 65.32 / 77.47 | 10.77 / 27.31 |
+| 250 | 174 | 18.19 / 25.21 | 24.53 / 60.49 |
+| 500 | 348 | 28.11 / 34.90 | 35.41 / 69.21 |
+
+500 exceeds the normal 280-building total limit. This test is not browser FPS or a guarantee of production capacity. Improved blocked-route scenario at 100 buildings; large scenarios regress compared with the previous baseline and still require optimization. Reproducible script: scripts/building-benchmark.mjs. Remaining gates: full long-duration economy and AI campaigns, visual inspector matrix at seven sizes, final real browser match and larger-load optimization. No production deployment.

@@ -90,3 +90,24 @@ test("Crusader roster: seven barracks units and seven mercenaries", async () => 
   assert.ok(armorDamageMultiplier("crossbowmen","pikemen",true)>armorDamageMultiplier("archers","pikemen",true));
   assert.equal(armorDamageMultiplier("fire-throwers","pikemen",true),1);
 });
+
+test("czarni mnisi wymagają chłopa i 10 zł, nie wymagają uzbrojenia; najemnicy wymagają chłopa", () => {
+  assert.equal(RECRUITMENT_RECIPES["black-monks"].source,"cathedral");
+  assert.equal(canRecruitUnit("black-monks",1,0,"playing",10),true);
+  assert.equal(canRecruitUnit("black-monks",0,0,"playing",10),false);
+  assert.equal(canRecruitUnit("black-monks",1,0,"playing",9),false);
+  assert.equal(canHireMercenary("slaves",5,"playing",0),false);
+  assert.equal(canHireMercenary("slaves",5,"playing",1),true);
+});
+test("asasyn ukryty poza promieniem wykrywania; konny łucznik nie ściga automatycznie", async () => {
+  const { CombatSpatialIndex, isRangedUnit } = await import("../src/engine/unit-ai.ts");
+  const grid={tileWidth:25,tileHeight:25};
+  const assassin={id:"a",x:200,y:200,kind:"unit",team:"enemy",health:80,unitClass:"assassins"};
+  const observer={id:"p",x:99,y:200,kind:"unit",team:"player",health:40,unitClass:"archers"};
+  assert.equal(new CombatSpatialIndex([assassin,observer]).visibleTo(grid,assassin,"player"),false);
+  assert.equal(new CombatSpatialIndex([assassin,{...observer,x:100}]).visibleTo(grid,assassin,"player"),true);
+  assert.equal(new CombatSpatialIndex([assassin,{...observer,x:100,health:0}]).visibleTo(grid,assassin,"player"),false);
+  assert.equal(new CombatSpatialIndex([assassin,observer]).visibleTo(grid,assassin,"enemy"),true);
+  assert.equal(isRangedUnit({unitClass:"slingers"}),true);
+  assert.equal(isRangedUnit({unitClass:"fire-throwers"}),true);
+});

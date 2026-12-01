@@ -530,3 +530,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 
 .order-grid button .session-action-reason{font:500 9px/1.1 var(--ui);color:#e6bc8b;overflow-wrap:anywhere}.order-grid button:disabled{opacity:.78}.order-grid:has(.session-action-reason) button{min-height:64px}
 @media(max-width:760px){.order-grid:has(.session-action-reason) button{min-height:80px}.bottom-hud[data-mobile-panel="selected"]:has(.order-grid:not([hidden]) .session-action-reason){height:min(224px,60dvh)}}
+
+/* Purpose-built building pictograms occupy the available catalog tile height. */
+.build-catalog .build-glyph .building-icon {width:40px;height:40px;stroke-width:1.55;}
+.session-selection-label .building-icon {width:27px;height:27px;stroke-width:1.65;}
+@media(max-width:760px){.build-catalog .build-glyph .building-icon{width:34px;height:34px;}}
+@media(max-width:760px) and (max-height:330px){.build-catalog .build-glyph .building-icon{width:25px;height:25px;}}

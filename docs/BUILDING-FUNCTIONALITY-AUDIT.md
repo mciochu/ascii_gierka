@@ -65,3 +65,8 @@ Reproducible Chromium component matrix: scripts/test-building-inspectors-browser
 Real browser match passed 7/7, including local recruitment/save/load, two actual WebSocket clients (desktop and mobile), recruitment, construction, movement, surrender and return to menu, no console errors. Run used the intermediate UI build with the leave fix; final cosmetic/HP changes separately passed the component matrix and full npm run verify (375 JS/TS passed, 3 optional skips, 0 failed; 5 Rust passed; TypeScript/build/WASM URL passed).
 
 Remaining release gates: broader end-to-end multiplayer building action and reconnect coverage, real-map zoom and footprint visual coverage, further worst-case large-settlement routing optimization and final release audit. No merge or production deployment in this tranche.
+
+## Building icon refinement
+Base: b6f4a17. Replaced category-based fallback symbols for known buildings with 61 original, function-specific SVG paths. All 56 catalog entries have distinct paths; canonical aliases consistently match the inspector, and the keep, dug moat and three storage modules also have explicit icons. Enlarged catalog pictograms to 40 px desktop and 34 px mobile (25 px for very short landscape), selected-building header to 27 px. World glyphs and game mechanics remain unchanged.
+
+Two dedicated registry tests pass. Chromium rendered all 61 icons, checked geometry and nonempty/distinct rasterization at 24, 34 and 40 px (183 unique raster checks, no errors). Gallery visually reviewed and similar silhouettes refined. Full verify and inspector matrix were run with the new registry and dimensions; final path-only refinements additionally passed both dedicated tests and the gallery check. No deployment.

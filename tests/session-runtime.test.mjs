@@ -41,3 +41,12 @@ test("browser startup rejects a missing shared runtime before world initializati
    assert.doesNotThrow(()=>runInNewContext(script,{takeNetworkRuntime:()=>({mode})}));
  }
 });
+
+test("browser frame renders snapshots without ticking a second simulation", async () => {
+ const {readFileSync}=await import("node:fs");
+ const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+ const frame=main.match(/app\.ticker\.add\(\(ticker\) => \{([\s\S]*?)\n\}\);/)?.[1];
+ assert.ok(frame, "browser frame callback");
+ assert.match(frame,/replicatedWorld\?\.interpolate\(deltaSeconds\)/);
+ assert.doesNotMatch(frame,/\b(?:advanceSimulation|advanceWorldFrame|advanceBotLord|updateCombat)\s*\(/);
+});

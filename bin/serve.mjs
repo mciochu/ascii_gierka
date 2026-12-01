@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { createLobbyHandler } from "./lobby.mjs";
 import { createReadStream, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 
@@ -26,13 +27,8 @@ function exists(file) {
   try { return statSync(file).isFile(); } catch { return false; }
 }
 
-const server = createServer((req, res) => {
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    res.writeHead(405, { Allow: "GET, HEAD" });
-    res.end("Method not allowed\n");
-    return;
-  }
-
+const lobby = createLobbyHandler();
+const server = createServer(async (req, res) => {
   let pathname;
   try {
     pathname = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
@@ -45,6 +41,10 @@ const server = createServer((req, res) => {
   // Vite builds with base /dominium/. Also accept root asset paths for reverse proxies.
   if (pathname === "/dominium") pathname = "/";
   else if (pathname.startsWith("/dominium/")) pathname = pathname.slice("/dominium".length);
+  if (await lobby(req,res,pathname)) return;
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405,{Allow:"GET, HEAD"});res.end("Method not allowed\n");return;
+  }
   const candidate = resolve(root, "." + pathname);
   if (candidate !== root && !candidate.startsWith(root + sep)) {
     res.writeHead(400);

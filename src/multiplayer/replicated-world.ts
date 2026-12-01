@@ -17,7 +17,7 @@ export class ReplicatedWorld {
   if(record.kind==="unit")e=createCombatUnit(this.world.layers.actors,id,type,x,y,team);
   else if(type==="keep")e=createKeepEntity(parent,id,x,y,team);
   else if(type==="watchtower")e=createWatchtower(parent,x,y,index,team);
-  else if(/^(wall-|gate-)/.test(type)){
+  else if(/^(wall-|gate-)/.test(type)||["moat-plan","moat","bridge","drawbridge"].includes(type)){
    const tile=worldToCell(this.world.grid,record);if(!tile)return;
    e=createFortification(parent,this.world.grid,id,type as FortificationKind,tile.col,tile.row);
    if(!e)return;
@@ -26,7 +26,7 @@ export class ReplicatedWorld {
   else if(rule?.production||type==="market"||type==="ox-tether")e=createProductionBuilding(parent,type as LogisticsBuildingType,index,x,y,team);
   else if(["hovel","chapel","church","cathedral","inn","good","bad","mercenary-camp"].includes(type))e=createTownBuilding(parent,type as TownBuildingType,index,x,y,team);
   else return;
-  e.id=id;e.group.label=id;e.team=team;e.health=record.hp;e.maxHealth=record.maxHp;
+  e.id=id;e.group.label=id;e.team=team;e.structureType=record.kind==="building"?type:undefined;e.health=record.hp;e.maxHealth=record.maxHp;
   if(record.type==="lord")e.lordSide=team;
   if(e.kind==="building"&&!e.fortificationKind){
    const width=record.width??record.size,height=record.height??record.size,g=this.world.grid;
@@ -45,10 +45,11 @@ export class ReplicatedWorld {
    if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
    e.group.destroy({children:true});this.views.delete(id);this.records.delete(id);this.goals.delete(id);changed=true;
   }
-  for(const record of snapshot.entities){
+  for(const record of [...snapshot.entities].sort((a,b)=>Number(["bridge","drawbridge"].includes(a.type))-Number(["bridge","drawbridge"].includes(b.type)))){
    let view=this.views.get(record.id);
+   if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);view=undefined;changed=true;}
    if(!view){view=this.create(record,snapshot.self);if(!view)continue;this.views.set(record.id,view);changed=true;}
-   view.health=record.hp;view.maxHealth=record.maxHp;
+   view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;
    if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
   }

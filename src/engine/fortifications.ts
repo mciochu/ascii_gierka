@@ -88,3 +88,10 @@ export function removeFortificationFromTile(grid: WorldGrid, entity: GameEntity)
 export function fortificationWorldPosition(grid: WorldGrid, col: number, row: number): { x: number; y: number } | null {
   return worldPositionForCell(grid, col, row);
 }
+
+export const FORTIFICATION_HEALTH:Record<FortificationKind,number>={"wall-high":360,"wall-low":240,"gate-small":320,"gate-large":420,"moat-plan":100,moat:200,bridge:240,drawbridge:300};
+export function completeMoatState(grid:WorldGrid,entity:GameEntity):boolean{
+ if(entity.fortificationKind!=="moat-plan")return false;
+ entity.fortificationKind="moat";entity.maxHealth=FORTIFICATION_HEALTH.moat;entity.health=entity.maxHealth;entity.workProgress=0;
+ return applyFortificationToTile(grid,entity);
+}

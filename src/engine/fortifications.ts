@@ -2,7 +2,7 @@
 import { tileAt, worldPositionForCell, type WorldGrid } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 
-export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat-plan" | "moat" | "bridge";
+export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat-plan" | "moat" | "bridge" | "drawbridge";
 export interface FortificationCost { wood: number; stone: number; gold: number; }
 export const FORTIFICATION_COSTS: Record<FortificationKind, FortificationCost> = {
   "wall-high": { wood: 5, stone: 20, gold: 0 },
@@ -11,20 +11,22 @@ export const FORTIFICATION_COSTS: Record<FortificationKind, FortificationCost> =
   "gate-large": { wood: 15, stone: 18, gold: 0 },
   "moat-plan": { wood: 0, stone: 0, gold: 0 },
   moat: { wood: 0, stone: 0, gold: 0 },
-  bridge: { wood: 25, stone: 0, gold: 0 }
+  bridge: { wood: 25, stone: 0, gold: 0 },
+  drawbridge: {wood:20,stone:10,gold:0}
 };
 
 export function fortificationBlocks(kind: FortificationKind, gateOpen = false): boolean {
   if (kind === "moat-plan") return false;
   if (kind === "moat") return true;
   if (kind === "bridge") return false;
+  if (kind === "drawbridge") return !gateOpen;
   if (kind === "gate-small" || kind === "gate-large") return !gateOpen;
   return true;
 }
 
 export function canPlaceFortification(grid: WorldGrid, col: number, row: number, kind?: FortificationKind): boolean {
   const tile = tileAt(grid, col, row);
-  if (kind === "bridge") return !!tile && tile.terrain === "moat" && !tile.walkable && !tile.structureId;
+  if (kind === "bridge" || kind === "drawbridge") return !!tile && tile.terrain === "moat" && !tile.walkable && !tile.structureId;
   return !!tile && tile.walkable && tile.buildable && !tile.structureId && !tile.fortificationId &&
     tile.terrain !== "water" && tile.terrain !== "cliff" && tile.terrain !== "moat";
 }
@@ -37,13 +39,13 @@ export function applyFortificationToTile(
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
   if (!tile || tile.structureId) return false;
-  const isBridge = entity.fortificationKind === "bridge";
+  const isBridge = entity.fortificationKind === "bridge" || entity.fortificationKind === "drawbridge";
   if (tile.fortificationId && tile.fortificationId !== entity.id && !isBridge) return false;
   if (entity.underlyingTerrain === undefined) entity.underlyingTerrain = tile.terrain;
   if (entity.underlyingWalkable === undefined) entity.underlyingWalkable = tile.walkable;
   if (entity.underlyingBuildable === undefined) entity.underlyingBuildable = tile.buildable;
   tile.walkable = isBridge
-    ? true
+    ? !fortificationBlocks(entity.fortificationKind,entity.gateOpen===true)
     : entity.fortificationKind === "moat-plan"
       ? (entity.underlyingWalkable ?? true)
       : !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
@@ -55,11 +57,11 @@ export function applyFortificationToTile(
 }
 
 export function setFortificationGate(grid: WorldGrid, entity: GameEntity, open: boolean): boolean {
-  if (entity.fortificationKind !== "gate-small" && entity.fortificationKind !== "gate-large") return false;
+  if (entity.fortificationKind !== "gate-small" && entity.fortificationKind !== "gate-large" && entity.fortificationKind !== "drawbridge") return false;
   const tile = tileAt(grid, entity.gridCol ?? -1, entity.gridRow ?? -1);
   if (!tile) return false;
   entity.gateOpen = open;
-  tile.walkable = open && (entity.underlyingWalkable ?? true);
+  tile.walkable = open && (entity.fortificationKind==="drawbridge" || (entity.underlyingWalkable ?? true));
   tile.buildable = false;
   if (entity.group) {
     for (const child of entity.group.children) {
@@ -73,7 +75,7 @@ export function removeFortificationFromTile(grid: WorldGrid, entity: GameEntity)
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
   if (!tile) return false;
-  const isBridge = entity.fortificationKind === "bridge";
+  const isBridge = entity.fortificationKind === "bridge" || entity.fortificationKind === "drawbridge";
   if (!isBridge && tile.fortificationId && entity.id && tile.fortificationId !== entity.id) return false;
   if (entity.underlyingTerrain !== undefined) tile.terrain = entity.underlyingTerrain;
   if (entity.underlyingWalkable !== undefined) tile.walkable = entity.underlyingWalkable;

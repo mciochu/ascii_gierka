@@ -12,7 +12,7 @@ const unitKinds = new Set([
   "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
   "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
   "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer",
-    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk"
+    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk", "ladderman", "war-dog"
 ]);
 
 test("Teutonic catalogue contains the complete medieval asset set", () => {
@@ -27,7 +27,7 @@ test("Teutonic catalogue contains the complete medieval asset set", () => {
 });
 
 test("ordinary troop types are individual one-glyph tokens", () => {
-  for (const kind of ["sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager", "banner-bearer", "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk"]) {
+  for (const kind of ["sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager", "banner-bearer", "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk", "ladderman", "war-dog"]) {
     const parent = new Container();
     const stats = drawTeutonicAsset(parent, kind, 120, 80, { faction: "order", scale: 0.78 });
     assert.equal(stats.category, "unit", kind);

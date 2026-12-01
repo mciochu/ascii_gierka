@@ -1,8 +1,9 @@
+import {advanceWorldFrame} from "./engine/game-core";
 import {activateSpecial} from "./engine/special-actions";
-import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,advanceGarrisons,assignMoatWorkCore,finishMoatWorkCore,advanceMoatWork} from "./engine/fortress-work";
+import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,assignMoatWorkCore,finishMoatWorkCore} from "./engine/fortress-work";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
-import {advanceBattle,advanceCombatMovement,garrisonCapacity,createBattleProjectile} from "./engine/battle";
+import {garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
 import {ReplicatedWorld} from "./multiplayer/replicated-world";
@@ -39,7 +40,7 @@ import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { installRoute, formationDestinations, repairInvalidPosition, MovementCrowd } from "./engine/movement";
+import { installRoute, formationDestinations, repairInvalidPosition } from "./engine/movement";
 import { distance } from "./engine/unit-ai";
 import {
   createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
@@ -3403,10 +3404,6 @@ canvas.addEventListener("wheel", (event) => {
 
 let movementRoundRobin = 0;
 
-function moveUnit(unit:GameEntity,deltaSeconds:number,crowd:MovementCrowd<GameEntity>,allowPlan:()=>boolean):void{
- const before={x:unit.x,y:unit.y};advanceCombatMovement(world.grid,unit,deltaSeconds,crowd,allowPlan);
- if(unit.x!==before.x||unit.y!==before.y){unit.group.rotation=Math.atan2(unit.y-before.y,unit.x-before.x)*0.08;world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;}
-}
 function assignMoatWork(unit:GameEntity,target:GameEntity,mode:"dig"|"fill"):boolean{return assignMoatWorkCore(world.grid,entities,unit,target,mode);}
 function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
  if(networkRuntime){void sendNetwork({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;}
@@ -3429,13 +3426,11 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
 }
 
 function finishMoatWork(targetId:string):void{finishMoatWorkCore(entities,targetId);}
-function updateMoatWork(deltaSeconds:number):void{
- advanceMoatWork(world.grid,entities,deltaSeconds,target=>completeMoatPlan(world.grid,target),target=>{
+function removeFilledMoat(target:GameEntity):void{
  const index=entities.indexOf(target);if(index>=0)entities.splice(index,1);
  selectedIds.delete(target.id);target.group.destroy({children:true});placedStructures.delete(target.id);
  const i=undoStack.lastIndexOf(target.id);if(i>=0)undoStack.splice(i,1);
  setStatus("Zasypano fosę. Przejście przez teren jest ponownie otwarte.");updateSelection();renderMinimap(true);
- },()=>{setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");updateSelection();renderMinimap(true);});
 }
 function clearCombatProjectiles(): void {
   for (const projectile of combatProjectiles) projectile.glyph.destroy({ children: true });
@@ -3503,7 +3498,6 @@ function issueGarrison(units:GameEntity[],building:GameEntity):boolean{
  if(networkRuntime){void sendNetwork({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;}
  setStatus(issueGarrisonCore(world.grid,entities,units,building,refreshGarrisonVisual));return true;
 }
-function updateGarrisons():void{advanceGarrisons(world.grid,entities,refreshGarrisonVisual);}
 function specialPanel(entity:GameEntity):string {
   const type=specialBuildingType(entity.id), spec=specialSpec(entity.id);
   if(entity.team!=="player")return "";
@@ -3524,7 +3518,7 @@ function specialAction(entity:GameEntity):void{
  }));setResources();renderSelectionPanel();
 }
 function updateCombat(deltaSeconds:number):void{
- const defeated=advanceBattle({grid:world.grid,entities,fireSystem,projectiles:combatProjectiles,hooks:{
+ movementRoundRobin=advanceWorldFrame({grid:world.grid,entities,fireSystem,projectiles:combatProjectiles,hooks:{
   launch:launchRangedProjectile,
   projectileMoved:(projectile,point,target)=>{const glyph=(projectile as CombatProjectile).glyph;glyph.position.set(point.x,point.y);glyph.rotation=Math.atan2(target.y-point.y,target.x-point.x);},
   projectileRemoved:projectile=>(projectile as CombatProjectile).glyph.destroy({children:true}),
@@ -3534,7 +3528,16 @@ function updateCombat(deltaSeconds:number):void{
   fillMoat:(unit,moat)=>{assignMoatWork(unit,moat,"fill");},
   fearMultiplier:unit=>unit.team==="player"?getFearDamageMultiplier(simulation.fear):1,
   isBot:unit=>unit.team==="enemy"
- }},deltaSeconds);
+ }},deltaSeconds,movementRoundRobin,{
+ removeDefeated:removeDefeatedUnits,
+ moved:(unit,before)=>{unit.group.rotation=Math.atan2(unit.y-before.y,unit.x-before.x)*0.08;world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;},
+ garrisonMoved:refreshGarrisonVisual,
+ completeMoat:target=>completeMoatPlan(world.grid,target),fillMoat:removeFilledMoat,
+ dugMoat:()=>{setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");updateSelection();renderMinimap(true);}
+ });
+}
+function removeDefeatedUnits(defeated:GameEntity[]):void{
+
   for (const entity of new Set(defeated)) {
     releaseGarrisonOf(entity);
     if (entity.fortificationKind) {
@@ -3657,19 +3660,6 @@ app.ticker.add((ticker) => {
     setStatus(`Rozliczenie miesiąca ${latest.month - 1}: żywność −${wholeNumber(latest.foodConsumed)}, złoto ${signedWhole(latest.taxes)}${latest.bribeCost ? `, łapówka −${wholeNumber(latest.bribeCost)}` : ""}, popularność ${signedWhole(latest.popularityChange)}. ${latest.messages.join(" ")}`);
   }
   updateCombat(deltaSeconds);
-  const movingUnits = entities.filter(entity => entity.kind === "unit" && entity.health > 0);
-  const crowd = new MovementCrowd(movingUnits.filter(unit=>!unit.garrisonId));
-  let movePlans = 4;
-  for (let i=0;i<movingUnits.length;i++) {
-    const unit = movingUnits[(movementRoundRobin+i)%movingUnits.length]!;
-    moveUnit(unit, deltaSeconds, crowd, () => {
-      if (movePlans <= 0) return false;
-      movePlans--; return true;
-    });
-  }
-  if (movingUnits.length) movementRoundRobin = (movementRoundRobin+4)%movingUnits.length;
-  updateGarrisons();
-  updateMoatWork(deltaSeconds);
   moatUiRefresh += deltaSeconds;
   if (moatUiRefresh >= 0.4) {
     moatUiRefresh = 0;

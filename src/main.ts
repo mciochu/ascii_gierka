@@ -1,3 +1,4 @@
+import { wholeStock, wholeNumber, signedWhole, healthPercent, wholeProgress, displaySaveDate } from "./ui/numbers";
 import { Application, Container, Graphics } from "pixi.js";
 import { activeMap, mapSaveKey } from "./maps/active-map";
 import { initializeMapOne } from "./maps/map-01";
@@ -571,12 +572,12 @@ function selectBuildItem(itemId: string): void {
 
 function setResources(): void {
   gold = simulation.gold; food = simulation.food; wood = simulation.wood; stone = simulation.stone;
-  if (goldValue) goldValue.textContent = gold.toLocaleString("pl-PL");
-  if (foodValue) foodValue.textContent = food.toLocaleString("pl-PL");
-  if (woodValue) woodValue.textContent = wood.toLocaleString("pl-PL");
-  if (stoneValue) stoneValue.textContent = stone.toLocaleString("pl-PL");
+  if (goldValue) goldValue.textContent = wholeStock(gold);
+  if (foodValue) foodValue.textContent = wholeStock(food);
+  if (woodValue) woodValue.textContent = wholeStock(wood);
+  if (stoneValue) stoneValue.textContent = wholeStock(stone);
   const scribeGold = document.querySelector<HTMLElement>("#scribe-gold");
-  if (scribeGold) scribeGold.textContent = gold.toLocaleString("pl-PL");
+  if (scribeGold) scribeGold.textContent = wholeStock(gold);
   updateScribe();
 }
 
@@ -585,7 +586,7 @@ function updateScribe(): void {
   const population = document.querySelector<HTMLElement>("#scribe-population");
   const face = document.querySelector<HTMLElement>("#scribe-face");
   if (popularity) {
-    popularity.textContent = String(simulation.popularity);
+    popularity.textContent = wholeNumber(simulation.popularity);
     popularity.style.color = simulation.popularity >= 50 ? "#87966b" : "#a63832";
   }
   if (population) population.textContent = simulation.population + "/" + simulation.housing;
@@ -842,10 +843,10 @@ function updateVillagerVisuals(realDeltaSeconds: number, forceUiRefresh = realDe
     const topPopulation = document.querySelector<HTMLElement>("#population-value");
     if (topPopulation) topPopulation.textContent = simulation.population + "/" + simulation.housing;
     const topPopularity = document.querySelector<HTMLElement>("#popularity-value");
-    if (topPopularity) topPopularity.textContent = String(simulation.popularity);
+    if (topPopularity) topPopularity.textContent = wholeNumber(simulation.popularity);
     campfireRingGreen.alpha = simulation.popularity >= 50 ? 0.95 : 0.12;
     campfireRingRed.alpha = simulation.popularity < 50 ? 0.95 : 0.12;
-    campfireLabel.text = simulation.unemployed + "/24 · " + Math.round(simulation.spawnProgress * 100) + "%";
+    campfireLabel.text = simulation.unemployed + "/24 · " + wholeProgress(simulation.spawnProgress * 100) + "%";
     campfireLabel.style.fill = simulation.unemployed >= 24 ? "#96372f" : "#9aa36d";
     const ring = ["◔", "◑", "◕", "●"];
     campfireProgressGlyph.text = ring[Math.min(3, Math.floor(simulation.spawnProgress * 4))] ?? "◔";
@@ -1053,7 +1054,7 @@ function renderSelectionPanel(): void {
   if (selection.length > 1) {
     const totalSoldiers = units.length;
     const types = [...new Set(units.map((unit) => unit.unitClass ?? unit.role))];
-    const health = Math.round(selection.reduce((sum, entity) => sum + entity.health, 0) / selection.length);
+    const health = selection.reduce((sum, entity) => sum + Math.max(0,Math.min(100,entity.health/Math.max(1,entity.maxHealth)*100)), 0) / selection.length;
     const typeButtons = types.map((type) =>
       '<button type="button" class="unit-filter" data-unit-type="' + type + '"><span class="unit-portrait">♟</span><b>' + type +
       '</b><small>×' + units.filter((unit) => (unit.unitClass ?? unit.role) === type).length + '</small></button>'
@@ -1070,7 +1071,7 @@ function renderSelectionPanel(): void {
       selection.length + ' OBIEKTY</strong></div><h2>Wybrane jednostki</h2><p>' + totalSoldiers +
       ' pojedynczych żołnierzy' + (buildings.length ? ' · ' + buildings.length + ' budynki' : '') +
       '</p><div class="selection-health"><span style="width:' + health + '%"></span></div>' +
-      '<div class="selection-meta">ŚREDNI STAN <b>' + health + '%</b></div><div class="unit-type-list">' +
+      '<div class="selection-meta">ŚREDNI STAN <b>' + healthPercent(health) + '%</b></div><div class="unit-type-list">' +
       typeButtons + '</div>' + stanceButtons + '<div class="selection-actions"><button type="button" data-command="stop">■ STOP</button>' +
       '<button type="button" data-command="attack-move">⚔ ATAK W RUCHU</button></div></div>';
   } else {
@@ -1085,14 +1086,14 @@ function renderSelectionPanel(): void {
     const storageRows = storage
       ? (Object.entries(storage.inventory) as [ResourceId, number][]).filter(([, amount]) => amount > 0)
         .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([resource, amount]) => '<div class="dialog-row"><span>' + RESOURCE_DEFINITIONS[resource].name + '</span><b>' + amount.toLocaleString("pl-PL", { maximumFractionDigits: 2 }) + '</b></div>').join("")
+        .map(([resource, amount]) => '<div class="dialog-row"><span>' + RESOURCE_DEFINITIONS[resource].name + '</span><b>' + wholeStock(amount) + '</b></div>').join("")
       : '';
     const storageMarkup = storage
       ? '<div class="storage-panel"><div class="selection-meta">MAGAZYN · WYKORZYSTANIE POL <b>' + storageUsedSlots(storage) + '/' + storage.capacitySlots +
         ' · WOLNE ' + storageFreeSlots(storage) + '</b></div>' + (storageRows || '<p class="dialog-note">Magazyn jest pusty.</p>') +
         '<button type="button" data-storage-expand="' + storage.id + '"' + (paused ? ' disabled' : '') + '>＋ DOSTAW MODUŁ +' + STORAGE_MODULE_CAPACITY + ' PÓL · ' + STORAGE_MODULE_COST.wood + ' DREWNA / ' + STORAGE_MODULE_COST.stone + ' KAMIENIA</button></div>'
       : '';
-    const worksiteStatus = worksite?.waitingReason ? ' · ' + worksite.waitingReason : worksite?.productionType ? ' · POSTĘP ' + Math.floor(((worksite.productionProgress ?? 0) / PRODUCTION_RECIPES[worksite.productionType].cycleSeconds) * 100) + '%' : '';
+    const worksiteStatus = worksite?.waitingReason ? ' · ' + worksite.waitingReason : worksite?.productionType ? ' · POSTĘP ' + wholeProgress(((worksite.productionProgress ?? 0) / PRODUCTION_RECIPES[worksite.productionType].cycleSeconds) * 100) + '%' : '';
     const variants: Partial<Record<ProductionType, ResourceId[]>> = {
       bowyer: ["bow", "crossbow"], poleturner: ["spear", "pike"], blacksmith: ["mace", "sword"]
     };
@@ -1114,7 +1115,7 @@ function renderSelectionPanel(): void {
         marketResources.filter((resource) => RESOURCE_DEFINITIONS[resource].buyPrice > 0).map((resource) => {
           const info = RESOURCE_DEFINITIONS[resource];
           const owned = totalResource(simulation, resource);
-          return '<div class="market-row"><span>' + info.name + '<small>Masz: ' + owned + ' · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span><div>' +
+          return '<div class="market-row"><span>' + info.name + '<small>Masz: ' + wholeStock(owned) + ' · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span><div>' +
             '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>+1</button>' +
             '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>+5</button>' +
             '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>−1</button>' +
@@ -1132,7 +1133,7 @@ function renderSelectionPanel(): void {
           const hasEquipment = stocks.every((amount) => amount >= 1);
           const enabled = canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 0, gameOutcome, simulation.gold) &&
             hasEquipment && simulation.villagers.some((villager) => villager.status === "idle") && !paused;
-          const gear = recipe.requirements.map((resource, index) => RESOURCE_DEFINITIONS[resource].name + ": " + stocks[index]).join(" · ");
+          const gear = recipe.requirements.map((resource, index) => RESOURCE_DEFINITIONS[resource].name + ": " + wholeStock(stocks[index] ?? 0)).join(" · ");
           return '<div class="dialog-row"><span>' + recipe.label + '<small>' + gear + ' · ' + recipe.goldCost + ' zł</small></span>' +
             '<button type="button" data-recruit-unit="' + unitClass + '"' + (enabled ? '' : ' disabled') + '>ZWERBUJ</button></div>';
         }).join("") +
@@ -1152,12 +1153,12 @@ function renderSelectionPanel(): void {
       : '';
     const botEconomyMarkup = entity.id === "enemy-stockpile"
       ? '<div class="selection-meta">ZAPASY BOTLORDA <b>' +
-        Math.floor(botEconomy.gold) + ' ZŁ · ' + Math.floor(botEconomy.wood) + ' DREWNA · ' +
-        Math.floor(botEconomy.stone) + ' KAMIENIA · ' + Math.floor(botEconomy.population) + ' LUDZI</b></div>'
+        wholeStock(botEconomy.gold) + ' ZŁ · ' + wholeStock(botEconomy.wood) + ' DREWNA · ' +
+        wholeStock(botEconomy.stone) + ' KAMIENIA · ' + wholeStock(botEconomy.population) + ' LUDZI</b></div>'
       : '';
     const moatWorkMarkup = entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat"
       ? '<div class="selection-meta">' + (entity.fortificationKind === "moat-plan" ? 'KOPANIE FOSY' : 'ZASYPUWANIE FOSY') +
-        ' <b>' + Math.floor(entity.workProgress ?? 0) + '% · ' +
+        ' <b>' + wholeProgress(entity.workProgress ?? 0) + '% · ' +
         entities.filter((unit) => unit.moatWorkTargetId === entity.id).length + ' PRACUJĄCYCH</b></div>'
       : '';
     const gateMarkup = entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large"
@@ -1173,7 +1174,7 @@ function renderSelectionPanel(): void {
       '</span><strong>' + entity.role + '</strong></div><h2>' + entity.name + '</h2><p>' +
       entity.description + '</p><div class="selection-health"><span style="width:' + health +
       '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
-      '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + Math.ceil(health) + '%</b></div>' +
+      '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + healthPercent(health) + '%</b></div>' +
       storageMarkup + worksiteMarkup + marketMarkup + barracksMarkup + mercenaryMarkup + botEconomyMarkup + moatWorkMarkup + gateMarkup +
       (entity.kind === "unit" && entity.team === "player" ?
         '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
@@ -2402,7 +2403,7 @@ function toggleTacticalOverlay(): void {
 function toggleFlatten(): void {
   flattenLatched = !flattenLatched;
   applyFlattenState();
-  setStatus(flattenLatched ? "Widok 2D z góry." : "Widok izometryczny 2.5D.");
+  setStatus(flattenLatched ? "Widok 2D z góry." : "Widok izometryczny.");
 }
 
 function openDialog(title: string, kicker: string, html: string): void {
@@ -2443,16 +2444,16 @@ function renderReports(): void {
   const storageRows = simulation.logistics.storages.map((storage) => {
     const contents = (Object.entries(storage.inventory) as [ResourceId, number][])
       .filter(([, amount]) => amount > 0)
-      .map(([resource, amount]) => RESOURCE_DEFINITIONS[resource].name + " " + amount.toLocaleString("pl-PL", { maximumFractionDigits: 2 }))
+      .map(([resource, amount]) => RESOURCE_DEFINITIONS[resource].name + " " + wholeStock(amount))
       .join(" · ") || "pusty";
     return '<div class="dialog-row"><span>' + storage.id + ' · ' + storage.type + '</span><b>' + storageUsedSlots(storage) + '/' + storage.capacitySlots + ' pól · ' + contents + '</b></div>';
   }).join("");
   const productionRows = simulation.worksites.filter((site) => site.productionType).map((site) => {
     const recipe = PRODUCTION_RECIPES[site.productionType!];
-    const status = site.enabled === false ? "wstrzymano" : site.waitingReason ?? Math.floor(((site.productionProgress ?? 0) / recipe.cycleSeconds) * 100) + "% cyklu";
+    const status = site.enabled === false ? "wstrzymano" : site.waitingReason ?? wholeProgress(((site.productionProgress ?? 0) / recipe.cycleSeconds) * 100) + "% cyklu";
     return '<div class="dialog-row"><span>' + recipe.name + ' · ' + site.workerIds.length + '/' + recipe.workers + ' prac.</span><b>' + status + '</b></div>';
   }).join("") || '<p class="dialog-note">Brak uruchomionych łańcuchów produkcji.</p>';
-  const formatModifier = (value: number): string => (value > 0 ? "+" : "") + value;
+  const formatModifier = signedWhole;
   const rows = [
     ["Racje żywnościowe", modifiers.ration],
     ["Różnorodność żywności", modifiers.variety],
@@ -2470,24 +2471,23 @@ function renderReports(): void {
   const rationNames: Record<number, string> = { 0: "Brak", 0.5: "Połowa", 1: "Normalne", 1.5: "Dodatkowe", 2: "Podwójne" };
   const historyRows = simulation.monthlyHistory.slice(-12).map((report) =>
     '<div class="dialog-row"><span>M' + (report.month - 1) + ' · ' + report.population + ' mieszk. · ' +
-      report.unemployed + ' bezrob.</span><b>Popularność ' + (report.popularityChange >= 0 ? '+' : '') +
-      report.popularityChange + ' · Żywność −' + report.foodConsumed.toFixed(2) +
-      ' · Podatki +' + report.taxes.toFixed(1) +
-      (report.bribeCost ? ' · Łapówka −' + report.bribeCost.toFixed(1) : '') + '</b></div>'
+      report.unemployed + ' bezrob.</span><b>Popularność ' + signedWhole(report.popularityChange) + ' · Żywność −' + wholeNumber(report.foodConsumed) +
+      ' · Podatki ' + signedWhole(report.taxes) +
+      (report.bribeCost ? ' · Łapówka −' + wholeNumber(report.bribeCost) : '') + '</b></div>'
   ).join("");
   const historyMarkup = historyRows
     ? historyRows
     : '<p class="dialog-note">Brak rozliczonych miesięcy. Historia będzie wypełniać się po kolejnych 30 sekundach symulacji (z uwzględnieniem prędkości gry).</p>';
   openDialog("KSIĘGA RAPORTÓW", "BILANS BIEŻĄCY · PROGNOZA I OSTATNIE 12 MIESIĘCY",
     '<div class="dialog-grid">' +
-      '<div class="dialog-stat"><small>OBECNA POPULARNOŚĆ</small><b>' + simulation.popularity + '/100</b></div>' +
-      '<div class="dialog-stat"><small>PROGNOZA PO NASTĘPNYM TICKU</small><b>' + projected + '/100</b></div>' +
+      '<div class="dialog-stat"><small>OBECNA POPULARNOŚĆ</small><b>' + wholeNumber(simulation.popularity) + '/100</b></div>' +
+      '<div class="dialog-stat"><small>PROGNOZA PO NASTĘPNYM TICKU</small><b>' + wholeNumber(projected) + '/100</b></div>' +
       '<div class="dialog-stat"><small>MIESZKAŃCY / MIEJSCA</small><b>' + simulation.population + '/' + simulation.housing + '</b></div>' +
       '<div class="dialog-stat"><small>BEZROBOTNI PRZY OGNISKU</small><b>' + simulation.unemployed + '/24</b></div>' +
       '<div class="dialog-stat"><small>PRACUJĄCY / MIEJSCA PRACY</small><b>' + employed + ' / ' + simulation.worksites.reduce((sum, site) => sum + site.requiredWorkers, 0) + '</b></div>' +
       '<div class="dialog-stat"><small>KAPŁANI / BŁOGOSŁAWIEŃSTWA</small><b>' + priests + ' / ' + Math.round(simulation.blessedShare * 100) + '%</b></div>' +
-      '<div class="dialog-stat"><small>ŻYWNOŚĆ · RACJE ' + (rationNames[ration] ?? "brak") + '</small><b>' + foodConsumed.toLocaleString("pl-PL") + (foodShortage ? ' · NIEDOBÓR' : '') + '</b></div>' +
-      '<div class="dialog-stat"><small>ZŁOTO · BILANS Z PODATKÓW</small><b>' + (goldDelta > 0 ? '+' : '') + goldDelta.toLocaleString("pl-PL") + '</b></div>' +
+      '<div class="dialog-stat"><small>ŻYWNOŚĆ · RACJE ' + (rationNames[ration] ?? "brak") + '</small><b>' + wholeNumber(foodConsumed) + (foodShortage ? ' · NIEDOBÓR' : '') + '</b></div>' +
+      '<div class="dialog-stat"><small>ZŁOTO · BILANS Z PODATKÓW</small><b>' + signedWhole(goldDelta) + '</b></div>' +
     '</div><h3>Składniki popularności</h3>' + rows +
     '<h3>Praca i strach</h3>' +
     '<div class="dialog-row"><span>Obsadzone miejsca pracy</span><b>' + activeSites + '/' + simulation.worksites.length + '</b></div>' +
@@ -2508,8 +2508,8 @@ function openRanking(): void {
   const playerLord = entities.some((entity) => entity.lordSide === "player" && entity.health > 0);
   const enemyLord = entities.some((entity) => entity.lordSide === "enemy" && entity.health > 0);
   openDialog("TABELA WYNIKÓW", "ORDER OF MERIT · SIŁA WOJSK I WŁADCY",
-    '<div class="dialog-row"><span>CASTELLUM · gracz</span><b>Złoto ' + simulation.gold.toLocaleString("pl-PL") +
-    ' · Armia ' + ownArmy + ' · Popularność ' + simulation.popularity + ' · Lord ' + (playerLord ? 'ŻYJE' : 'POLEGŁ') + '</b></div>' +
+    '<div class="dialog-row"><span>CASTELLUM · gracz</span><b>Złoto ' + wholeStock(simulation.gold) +
+    ' · Armia ' + ownArmy + ' · Popularność ' + wholeNumber(simulation.popularity) + ' · Lord ' + (playerLord ? 'ŻYJE' : 'POLEGŁ') + '</b></div>' +
     '<div class="dialog-row"><span>WROGI LORD · NAJEŹDŹCY</span><b>Armia ' + enemyArmy + ' · Lord ' + (enemyLord ? 'ŻYJE' : 'POLEGŁ') + '</b></div>' +
     '<p class="dialog-note">Zestawienie pokazuje bieżący stan sił i władców. Przeciwnik nie posiada jeszcze własnego skarbca, populacji ani gospodarki, więc tych wskaźników nie symulujemy.</p>');
 }
@@ -2549,10 +2549,10 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
   applyEffulgenceSettings(next);
   const bloomOutput = dialogContent.querySelector<HTMLOutputElement>('[data-effulgence-value="bloom"]');
   const ambientOutput = dialogContent.querySelector<HTMLOutputElement>('[data-effulgence-value="ambient"]');
-  if (bloomOutput) bloomOutput.value = `${effulgenceSettings.bloomIntensity}%`;
-  if (ambientOutput) ambientOutput.value = `${effulgenceSettings.terrainAmbient}%`;
+  if (bloomOutput) bloomOutput.value = `${wholeNumber(effulgenceSettings.bloomIntensity)}%`;
+  if (ambientOutput) ambientOutput.value = `${wholeNumber(effulgenceSettings.terrainAmbient)}%`;
   const textureOutput=dialogContent.querySelector<HTMLOutputElement>('[data-effulgence-value="texture"]');
-  if(textureOutput)textureOutput.value=effulgenceSettings.terrainTexture+"%";
+  if(textureOutput)textureOutput.value=wholeNumber(effulgenceSettings.terrainTexture)+"%";
   return true;
 }
 
@@ -2575,18 +2575,18 @@ function openOptions(): void {
     '<option value="' + value + '"' + (simulation.tax === value ? " selected" : "") + '>' + label + '</option>'
   ).join("");
   openDialog("OPCJE", "USTAWIENIA ROZGRYWKI I STEROWANIA",
-    '<div class="dialog-grid"><div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + simulation.speed + '</b>' +
+    '<div class="dialog-grid"><div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + wholeNumber(simulation.speed) + '</b>' +
     '<div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>' +
-    '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "2D z góry" : "Izometryczny 2.5D") +
-    '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / 2.5D</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Tab / prawy górny róg na ekranie dotykowym.</small></div></div>' +
+    '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "2D z góry" : "Izometryczny") +
+    '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / izometria</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Tab / prawy górny róg na ekranie dotykowym.</small></div></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
     '<label class="dialog-stat"><small>GĘSTOŚĆ GLIFÓW</small><select data-effulgence-density>' +
     '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Czytelne · 10×16</option>' +
     '<option value="medium"' + (effulgenceSettings.density === "medium" ? " selected" : "") + '>Szczegółowe · 14×22 (zalecane)</option>' +
     '<option value="large"' + (effulgenceSettings.density === "large" ? " selected" : "") + '>Maksimum · 18×26</option></select></label>' +
-    '<label class="dialog-stat"><small>POŚWIATA OGNIA · <output data-effulgence-value="bloom">' + effulgenceSettings.bloomIntensity + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
-    '<label class="dialog-stat"><small>JASNOŚĆ TERENU · <output data-effulgence-value="ambient">' + effulgenceSettings.terrainAmbient + '%</output></small><input type="range" min="50" max="150" step="5" value="' + effulgenceSettings.terrainAmbient + '" data-effulgence-ambient></label>' +
-    '<label class="dialog-stat"><small>FAKTURA TERENU · <output data-effulgence-value="texture">' + effulgenceSettings.terrainTexture + '%</output></small><input type="range" min="0" max="100" step="5" value="' + effulgenceSettings.terrainTexture + '" data-effulgence-texture></label>' +
+    '<label class="dialog-stat"><small>POŚWIATA OGNIA · <output data-effulgence-value="bloom">' + wholeNumber(effulgenceSettings.bloomIntensity) + '%</output></small><input type="range" min="0" max="150" step="5" value="' + effulgenceSettings.bloomIntensity + '" data-effulgence-bloom></label>' +
+    '<label class="dialog-stat"><small>JASNOŚĆ TERENU · <output data-effulgence-value="ambient">' + wholeNumber(effulgenceSettings.terrainAmbient) + '%</output></small><input type="range" min="50" max="150" step="5" value="' + effulgenceSettings.terrainAmbient + '" data-effulgence-ambient></label>' +
+    '<label class="dialog-stat"><small>FAKTURA TERENU · <output data-effulgence-value="texture">' + wholeNumber(effulgenceSettings.terrainTexture) + '%</output></small><input type="range" min="0" max="100" step="5" value="' + effulgenceSettings.terrainTexture + '" data-effulgence-texture></label>' +
     '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
     '</div><p class="dialog-note">Każdy znak jest osobnym, pełnokolorowym glifem GPU. Kształt obiektu budują litery i symbole, a jego kontur podkreślają cień, materiał, kierunek światła i wysokość. Gęstość dotyczy maski pojedynczego glifu; kamera nie zamienia znaków na inne symbole. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
     '<h3>Gospodarka</h3><div class="dialog-grid">' +
@@ -2615,7 +2615,7 @@ function runDialogAction(action: string): void {
   else if (action === "load") { loadGame(); return; }
   else if(action==="menu"){if(window.confirm("Wrócić do menu? Niezapisane postępy zostaną utracone."))window.location.reload();return;}
   const speedLabel = document.querySelector<HTMLElement>("#option-speed");
-  if (speedLabel) speedLabel.textContent = String(simulation.speed);
+  if (speedLabel) speedLabel.textContent = wholeNumber(simulation.speed);
 }
 
 
@@ -2789,17 +2789,17 @@ document.querySelector<HTMLButtonElement>("#pause-button")?.addEventListener("cl
 
 function updateSpeedLabel(): void {
   const label = document.querySelector<HTMLElement>("#speed-value");
-  if (label) label.textContent = String(simulation.speed);
+  if (label) label.textContent = wholeNumber(simulation.speed);
   const optionSpeed = document.querySelector<HTMLElement>("#option-speed");
-  if (optionSpeed) optionSpeed.textContent = String(simulation.speed);
+  if (optionSpeed) optionSpeed.textContent = wholeNumber(simulation.speed);
 }
 document.querySelector<HTMLButtonElement>("#speed-down")?.addEventListener("click", () => {
   setGameSpeed(simulation, simulation.speed - 5); updateSpeedLabel();
-  setStatus(`Prędkość symulacji: ${simulation.speed}.`);
+  setStatus(`Prędkość symulacji: ${wholeNumber(simulation.speed)}.`);
 });
 document.querySelector<HTMLButtonElement>("#speed-up")?.addEventListener("click", () => {
   setGameSpeed(simulation, simulation.speed + 5); updateSpeedLabel();
-  setStatus(`Prędkość symulacji: ${simulation.speed}.`);
+  setStatus(`Prędkość symulacji: ${wholeNumber(simulation.speed)}.`);
 });
 
 
@@ -3324,12 +3324,12 @@ function loadGame(): void {
   const popularityLabel = document.querySelector<HTMLElement>("#popularity-value");
   if (monthLabel) monthLabel.textContent = "M" + simulation.month;
   if (populationLabel) populationLabel.textContent = simulation.population + "/" + simulation.housing;
-  if (popularityLabel) popularityLabel.textContent = String(simulation.popularity);
+  if (popularityLabel) popularityLabel.textContent = wholeNumber(simulation.popularity);
   updateSelection();
   updateVillagerVisuals(0);
   renderMinimap(true);
   closeDialog();
-  setStatus("Wczytano zapis z " + (typeof parsed.savedAt === "string" ? parsed.savedAt : "nieznanej daty") + ".");
+  setStatus("Wczytano zapis z " + displaySaveDate(parsed.savedAt) + ".");
 }
 
 function saveCameraBookmark(number: number): void {
@@ -3415,12 +3415,12 @@ window.addEventListener("keydown", (event) => {
   if ((key === "+" || key === "=" || key === "add") && !event.repeat) {
     setGameSpeed(simulation, simulation.speed + 5);
     updateSpeedLabel();
-    setStatus("Prędkość symulacji: " + simulation.speed + ".");
+    setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
   }
   if ((key === "-" || key === "subtract") && !event.repeat) {
     setGameSpeed(simulation, simulation.speed - 5);
     updateSpeedLabel();
-    setStatus("Prędkość symulacji: " + simulation.speed + ".");
+    setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
   }
   if (["h", "g", "m", "b", "n", "i", "s"].includes(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
     jumpToBuilding(key);
@@ -3562,7 +3562,7 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
   if (assigned) {
     target.workProgress ??= 0;
     setStatus(mode === "dig"
-      ? "Jednostki kopią wyznaczoną fosę. Postęp: " + Math.floor(target.workProgress) + "%."
+      ? "Jednostki kopią wyznaczoną fosę. Postęp: " + wholeProgress(target.workProgress) + "%."
       : "Jednostki zasypują fosę.");
   } else {
     setStatus(mode === "dig"
@@ -4041,10 +4041,10 @@ app.ticker.add((ticker) => {
     const popularityLabel = document.querySelector<HTMLElement>("#popularity-value");
     if (monthLabel) monthLabel.textContent = `M${simulation.month}`;
     if (populationLabel) populationLabel.textContent = `${simulation.population}/${simulation.housing}`;
-    if (popularityLabel) { popularityLabel.textContent = String(simulation.popularity); popularityLabel.style.color = simulation.popularity >= 50 ? "#87966b" : "#a63832"; }
+    if (popularityLabel) { popularityLabel.textContent = wholeNumber(simulation.popularity); popularityLabel.style.color = simulation.popularity >= 50 ? "#87966b" : "#a63832"; }
     updateScribe();
     updateVillagerVisuals(0);
-    setStatus(`Rozliczenie miesiąca ${latest.month - 1}: żywność −${latest.foodConsumed.toFixed(2)}, złoto ${latest.taxes >= 0 ? "+" : ""}${latest.taxes.toFixed(1)}${latest.bribeCost ? `, łapówka −${latest.bribeCost.toFixed(1)}` : ""}, popularność ${latest.popularityChange >= 0 ? "+" : ""}${latest.popularityChange}. ${latest.messages.join(" ")}`);
+    setStatus(`Rozliczenie miesiąca ${latest.month - 1}: żywność −${wholeNumber(latest.foodConsumed)}, złoto ${signedWhole(latest.taxes)}${latest.bribeCost ? `, łapówka −${wholeNumber(latest.bribeCost)}` : ""}, popularność ${signedWhole(latest.popularityChange)}. ${latest.messages.join(" ")}`);
   }
   updateCombat(deltaSeconds);
   const movingUnits = entities.filter(entity => entity.kind === "unit" && entity.health > 0);
@@ -4082,7 +4082,7 @@ const initialPopulation = document.querySelector<HTMLElement>("#population-value
 const initialPopularity = document.querySelector<HTMLElement>("#popularity-value");
 if (initialMonth) initialMonth.textContent = `M${simulation.month}`;
 if (initialPopulation) initialPopulation.textContent = `${simulation.population}/${simulation.housing}`;
-if (initialPopularity) initialPopularity.textContent = String(simulation.popularity);
+if (initialPopularity) initialPopularity.textContent = wholeNumber(simulation.popularity);
 renderBuildCategory();
 updateVillagerVisuals(0);
 renderMinimap();

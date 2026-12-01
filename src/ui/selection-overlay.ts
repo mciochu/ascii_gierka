@@ -52,7 +52,7 @@ export class SelectionOverlay {
     };
     for(const entity of this.selected){
       if(entity.health<=0)continue;
-      const color=PALETTE[entity.team];
+      const color=PALETTE[entity.team==="player"||entity.team==="neutral"?entity.team:"enemy"];
       if(entity.kind==="unit"){
         const p=unitScreenCenter(entity,grid,camera,flattened),{rx,ry}=unitSelectionRadii(camera.zoom);
         if(p.x+rx+4<0||p.y+ry+4<0||p.x-rx-4>width||p.y-ry-4>height)continue;

@@ -269,7 +269,7 @@ function entity(
   y: number,
   health: number,
   _legacyCount?: number,
-  team: "player" | "enemy" | "neutral" = "player",
+  team: Faction = "player",
   unitClass?: string
 ): GameEntity {
   group.label = id;

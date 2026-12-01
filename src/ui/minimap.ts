@@ -105,7 +105,7 @@ export class MinimapRenderer {
       for (const entity of buildings) {
         const footprint = minimapFootprint(grid, entity);
         ctx.fillStyle = entity.fortificationKind === "moat" ? "#0096c7"
-          : entity.fortificationKind === "moat-plan" ? "#00556e" : entity.fortificationKind === "bridge" ? "#c19a64" : FACTION[entity.team];
+          : entity.fortificationKind === "moat-plan" ? "#00556e" : entity.fortificationKind === "bridge" ? "#c19a64" : FACTION[entity.team==="player"||entity.team==="neutral"?entity.team:"enemy"];
         ctx.fillRect(footprint.x, footprint.y, footprint.width, footprint.height);
       }
       ctx.restore();
@@ -116,7 +116,7 @@ export class MinimapRenderer {
         const fp = minimapFootprint(grid, entity);
         const center = worldToMinimap({ x: fp.x + fp.width / 2, y: fp.y + fp.height / 2 }, transform);
         const min = 2.3 * this.pixelRatio;
-        ctx.fillStyle = entity.fortificationKind === "bridge" ? "#c19a64" : FACTION[entity.team];
+        ctx.fillStyle = entity.fortificationKind === "bridge" ? "#c19a64" : FACTION[entity.team==="player"||entity.team==="neutral"?entity.team:"enemy"];
         ctx.fillRect(center.x - min / 2, center.y - min / 2, min, min);
         if (entity.id === "keep" || entity.id === "enemy-keep") {
           ctx.strokeStyle = ctx.fillStyle;
@@ -150,7 +150,7 @@ export class MinimapRenderer {
     for (const entity of entities) {
       if (entity.health <= 0) continue;
       if (selected.has(entity.id)) point(entity, "#ffffff", 4);
-      if (entity.kind === "unit") point(entity, FACTION[entity.team], 1.8);
+      if (entity.kind === "unit") point(entity, FACTION[entity.team==="player"||entity.team==="neutral"?entity.team:"enemy"], 1.8);
     }
     this.renderCamera(camera, viewport);
   }

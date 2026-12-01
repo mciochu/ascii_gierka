@@ -549,7 +549,7 @@ function setMode(next: ToolMode): void {
 
 function renderBuildCategory(): void {
   buildingSection.hidden = true;
-  contextContent.classList.remove("building-inspector");
+  contextContent.classList.remove("building-inspector", "orders-inspector");
   const category = findBuildCategory(activeCategoryId) ?? BUILD_CATEGORIES[0]!;
   contextTitle.textContent = category.name.toLocaleUpperCase("pl-PL");
   contextSubtitle.textContent = category.description;
@@ -1128,7 +1128,7 @@ function renderSelectionPanel(): void {
   contextContent.classList.remove("build-catalog");
   buildPager.hidden = true;
   buildingSection.hidden = true;
-  contextContent.classList.remove("building-inspector");
+  contextContent.classList.remove("building-inspector", "orders-inspector");
   const selection = allSelected();
   const units = selection.filter((entity) => entity.kind === "unit");
   const buildings = selection.filter((entity) => entity.kind === "building");
@@ -1148,29 +1148,48 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
-  if (selection.length > 1) {
-    const totalSoldiers = units.length;
-    const types = [...new Set(units.map((unit) => unit.unitClass ?? unit.role))];
-    const health = selection.reduce((sum, entity) => sum + Math.max(0,Math.min(100,entity.health/Math.max(1,entity.maxHealth)*100)), 0) / selection.length;
-    const typeButtons = types.map((type) =>
-      '<button type="button" class="unit-filter" data-unit-type="' + type + '"><span class="unit-portrait">♟</span><b>' + type +
-      '</b><small>×' + units.filter((unit) => (unit.unitClass ?? unit.role) === type).length + '</small></button>'
-    ).join("");
-    const stanceButtons = units.length
-      ? '<div class="stance-controls"><small>POSTAWY BOJOWE</small><div>' +
-        '<button type="button" data-stance="stand-ground">▣ UTRZYMAĆ POZYCJĘ</button>' +
-        '<button type="button" data-stance="defensive">◇ OBRONNA</button>' +
-        '<button type="button" data-stance="aggressive">⚔ AGRESYWNA</button>' +
-        '</div></div>'
-      : "";
-    contextContent.innerHTML =
-      '<div class="selection-panel group-selection"><div class="selection-topline"><span>WIELOKROTNE ZAZNACZENIE</span><strong>' +
-      selection.length + ' OBIEKTY</strong></div><h2>Wybrane jednostki</h2><p>' + totalSoldiers +
-      ' pojedynczych żołnierzy' + (buildings.length ? ' · ' + buildings.length + ' budynki' : '') +
-      '</p><div class="selection-health"><span style="width:' + health + '%"></span></div>' +
-      '<div class="selection-meta">ŚREDNI STAN <b>' + healthPercent(health) + '%</b></div><div class="unit-type-list">' +
-      typeButtons + '</div>' + stanceButtons + '<div class="selection-actions"><button type="button" data-command="stop">■ STOP</button>' +
-      '<button type="button" data-command="attack-move">⚔ ATAK W RUCHU</button></div></div>';
+  if (selection.length > 1 || selection[0]!.kind === "unit") {
+    const single = selection.length === 1 ? selection[0] : undefined;
+    const ownUnits = units.filter((unit) => unit.team === "player");
+    const health = selection.reduce((sum, item) => sum + Math.min(1, Math.max(0, item.health / Math.max(1, item.maxHealth))), 0) / selection.length;
+    contextTitle.textContent = single?.name ?? "Zaznaczenie · " + selection.length;
+    contextSubtitle.textContent = single?.description ?? "";
+    contextContent.classList.add("orders-inspector");
+    const actions = [
+      ["stance", "stand-ground", "⚑", "Utrzymaj", "Utrzymaj pozycję"],
+      ["stance", "defensive", "🛡", "Broń", "Postawa obronna"],
+      ["stance", "aggressive", "⚔", "Nacieraj", "Postawa agresywna"],
+      ["command", "stop", "✋", "Stop", "Zatrzymaj ruch"],
+      ["command", "attack-move", "➶", "Marsz", "Atak w ruchu"]
+    ] as const;
+    const buttons = ownUnits.length ? actions.map(([kind, value, icon, label, title]) => {
+      const pressed = kind === "stance" ? ' aria-pressed="' + ownUnits.every((unit) => (unit.stance ?? "defensive") === value) + '"' : "";
+      return '<button type="button" data-' + kind + '="' + value + '" title="' + title + '" aria-label="' + title + '"' + pressed +
+        '><span aria-hidden="true">' + icon + '</span><small>' + label + '</small></button>';
+    }).join("") : "";
+    const info = single ? (single.team === "enemy" ? "Przeciwnik" : "Twoja jednostka") :
+      units.length + " jedn. · " + buildings.length + " bud.";
+    contextContent.innerHTML = '<div class="order-summary"><span>' + info + '</span>' +
+      '<meter min="0" max="1" value="' + health + '" aria-label="Wytrzymałość"></meter><b>♥ ' +
+      healthPercent(health * 100) + '%</b></div>' + (buttons ? '<div class="order-grid">' + buttons + '</div>' : '');
+    if (!single && units.length) {
+      const filter = document.createElement("select");
+      filter.setAttribute("aria-label", "Filtruj grupę według typu");
+      filter.add(new Option("Filtruj grupę…", ""));
+      const types = [...new Set(units.map((unit) => unit.unitClass ?? unit.role))];
+      for (const [index, type] of types.entries()) {
+        const name = RECRUITMENT_RECIPES[type as RecruitableUnitClass]?.label ?? type;
+        filter.add(new Option("Tylko " + name, String(index + 1)));
+        filter.add(new Option("Usuń " + name, String(-index - 1)));
+      }
+      filter.addEventListener("change", () => {
+        const choice = Number(filter.value);
+        if (!choice) return;
+        const type = types[Math.abs(choice) - 1];
+        replaceSelection(selection.filter((item) => (item.kind === "unit" && (item.unitClass ?? item.role) === type) === (choice > 0)));
+      });
+      contextContent.querySelector(".order-summary")!.prepend(filter);
+    }
   } else {
     const entity = selection[0]!;
     if (entity.kind === "building" && inspectedBuildingId !== entity.id) {
@@ -1324,22 +1343,6 @@ function renderSelectionPanel(): void {
       buildingSection.hidden = sections.length < 2;
       contextContent.classList.add("building-inspector");
       contextContent.innerHTML = current[1]!;
-    } else {
-      contextContent.innerHTML =
-      '<div class="selection-panel single-selection"><div class="selection-topline"><span>' +
-      (entity.team === "enemy" ? "WROGI OBIEKT" : entity.kind === "unit" ? "POJEDYNCZA JEDNOSTKA" : "BUDOWLA") +
-      '</span><strong>' + entity.role + '</strong></div><h2>' + entity.name + '</h2><p>' +
-      entity.description + '</p><div class="selection-health"><span style="width:' + health +
-      '%;background:' + (entity.team === "enemy" ? "#a63832" : "#c9a45c") +
-      '"></span></div><div class="selection-meta">WYTRZYMAŁOŚĆ <b>' + healthPercent(health) + '%</b></div>' +
-      (entity.kind === "unit" && entity.team === "player" ?
-        '<div class="stance-controls"><small>POSTAWA BOJOWA · ' + (entity.stance ?? "DOMYŚLNA").toUpperCase() +
-        '</small><div><button type="button" data-stance="stand-ground">▣ UTRZYMAĆ POZYCJĘ</button>' +
-        '<button type="button" data-stance="defensive">◇ OBRONNA</button>' +
-        '<button type="button" data-stance="aggressive">⚔ AGRESYWNA</button></div></div>' +
-        '<div class="selection-actions"><button type="button" data-command="stop">■ STOP</button>' +
-        '<button type="button" data-command="attack-move">⚔ ATAK W RUCHU</button></div>' : '') +
-      '</div>';
     }
   }
 
@@ -1464,19 +1467,7 @@ function renderSelectionPanel(): void {
       if (unitClass && campId && Object.hasOwn(RECRUITMENT_RECIPES, unitClass)) recruitAtMercenaryCamp(unitClass, campId);
     });
   });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-unit-type]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const type = button.dataset.unitType ?? "";
-      replaceSelection(allSelected().filter((entity) => entity.kind === "unit" && (entity.unitClass ?? entity.role) === type));
-      setStatus("Zawężono zaznaczenie do jednostek typu " + type + ".");
-    });
-    button.addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      const type = button.dataset.unitType ?? "";
-      replaceSelection(allSelected().filter((entity) => !(entity.kind === "unit" && (entity.unitClass ?? entity.role) === type)));
-      setStatus("Usunięto typ " + type + " z zaznaczenia.");
-    });
-  });
+
 }
 
 function expandSelectedStorage(storageId: string): void {
@@ -1633,6 +1624,10 @@ function findEntityAt(x:number,y:number,screen?:{x:number;y:number}):GameEntity|
   return null;
 }
 
+function showMobileSelection(): void {
+  if (selectedIds.size && matchMedia("(max-width:760px)").matches) setMobilePanel("selected");
+}
+
 function selectBox(a:{x:number;y:number},b:{x:number;y:number},additive:boolean,toggle:boolean):void {
   const hits=unitsInsideScreenRect(entities,world.grid,selectionCamera(),flattenLatched||temporaryFlatten,a,b);
 
@@ -1642,6 +1637,7 @@ function selectBox(a:{x:number;y:number},b:{x:number;y:number},additive:boolean,
     else selectedIds.add(entity.id);
   }
   updateSelection();
+  showMobileSelection();
   setStatus(hits.length
     ? "Zaznaczono " + hits.length + " jednostek. LPM na mapie wydaje rozkaz ruchu lub ataku."
     : additive || toggle ? "Nie znaleziono kolejnych jednostek w zaznaczonym obszarze." : "Pusty obszar — zaznaczenie wyczyszczone.");
@@ -1655,6 +1651,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
   } else {
     replaceSelection([entity]);
   }
+  showMobileSelection();
 
   if (entity.kind === "unit" && entity.team === "player") {
     const now = performance.now();
@@ -2942,6 +2939,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((button)
   });
 });
 document.querySelector<HTMLButtonElement>("#context-clear")?.addEventListener("click", () => {
+  if (matchMedia("(max-width:760px)").matches) setMobilePanel("build");
   clearSelection();
   selectedBuildItemId = null;
   renderBuildCategory();

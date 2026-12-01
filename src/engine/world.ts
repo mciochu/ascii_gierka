@@ -9,6 +9,7 @@ import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootp
 import { unitSpawnPosition } from "./unit-spawn.ts";
 import { repairInvalidPosition } from "./movement.ts";
 import { unitCombatState } from "./warfare.ts";
+import { specialSpec, type SpecialBuildingType } from "./special-buildings.ts";
 import { createMapOneGrid } from "../maps/map-01";
 import { activeMap } from "../maps/active-map";
 export { unitSpawnPosition } from "./unit-spawn.ts";
@@ -68,6 +69,12 @@ export interface GameEntity {
   underlyingTerrain?: TerrainKind;
   underlyingWalkable?: boolean;
   underlyingBuildable?: boolean;
+  passable?: boolean;
+  crenellated?: boolean;
+  specialStock?: number;
+  specialProgress?: number;
+  garrisonId?: string;
+  garrisonTargetId?: string;
   group: Container;
 }
 
@@ -235,7 +242,7 @@ function makeUnit(
     assassins: "assassin", raiders: "raider", archers: "archer", "arab-archers": "arab-archer",
     crossbowmen: "crossbowman", cavalry: "cavalry", knights: "knight", "horse-archers": "horse-archer",
     lord: "lord", sergeants: "sergeant", scouts: "scout", engineers: "engineer",
-    miners: "miner", messengers: "messenger", priests: "priest", villagers: "villager",
+    miners: "miner", laddermen: "ladderman", messengers: "messenger", priests: "priest", villagers: "villager",
     "banner-bearers": "banner-bearer"
   };
   const faction = team === "enemy" ? "enemy" : team === "neutral" ? "neutral" : "order";
@@ -296,7 +303,8 @@ export function createFortification(
     "gate-large": { name: "Brama duża", glyph: "╬", color: "#d2ae72", size: 44, health: 420 },
     "moat-plan": { name: "Plan fosy", glyph: "░", color: "#08758b", size: 30, health: 100 },
     moat: { name: "Fosa", glyph: "≈", color: "#577f89", size: 37, health: 200 },
-    bridge: { name: "Most drewniany", glyph: "╪", color: "#d2ae72", size: 34, health: 240 }
+    bridge: { name: "Most drewniany", glyph: "╪", color: "#d2ae72", size: 34, health: 240 },
+    drawbridge: { name: "Most zwodzony", glyph: "╫", color: "#d2ae72", size: 34, health: 300 }
   };
   const visual = visuals[kind];
   if (kind === "moat") {
@@ -306,8 +314,8 @@ export function createFortification(
   } else if (kind === "moat-plan") {
     addGlyph(group, { char: "░", x: 0, y: 0, size: 18, color: "#08758b", alpha: 0.92, material: "terrain" });
     addGlyph(group, { char: "·", x: 0, y: 6, size: 8, color: "#75cddd", alpha: 0.65, material: "terrain" });
-  } else if (kind === "bridge") {
-    addGlyph(group, { char: "╪", x: 0, y: -1, size: 18, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
+  } else if (kind === "bridge" || kind === "drawbridge") {
+    addGlyph(group, { char: kind==="drawbridge"?"╫":"╪", x: 0, y: -1, size: 18, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
     addGlyph(group, { char: "═", x: 0, y: 5, size: 14, color: "#936b45", alpha: 0.92, material: "building" });
   } else {
     const isGate = kind === "gate-small" || kind === "gate-large";
@@ -336,6 +344,7 @@ export function createFortification(
     group, id, visual.name, "building",
     kind === "moat" ? "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia." :
       kind === "moat-plan" ? "Wyznaczone pole fosy. Zaznacz włóczników, pałkarzy lub niewolników i kliknij plan, aby go wykopać." :
+        kind === "drawbridge" ? "Most zwodzony nad fosą. Opuszczaj i podnoś w panelu budynku." :
         kind === "bridge" ? "Drewniany most nad wykopaną fosą. Przywraca przejście; można go zburzyć niezależnie od fosy." :
           kind.includes("gate") ? "Brama fortyfikacji. Można ją otwierać i zamykać; zamknięta blokuje ruch." :
             "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
@@ -349,8 +358,8 @@ export function createFortification(
   if (kind === "moat-plan" || kind === "moat") created.workProgress = 0;
   created.gridCol = col;
   created.gridRow = row;
-  created.gateOpen = false;
-  created.gateAutoClose = kind === "gate-small" || kind === "gate-large";
+  created.gateOpen = kind === "drawbridge";
+  created.gateAutoClose = kind === "gate-small" || kind === "gate-large" || kind === "drawbridge";
   created.underlyingTerrain = tile.terrain;
   created.underlyingWalkable = tile.walkable;
   created.underlyingBuildable = tile.buildable;
@@ -407,7 +416,8 @@ export function createCombatUnit(
     sergeants: { name: "Sierżant", role: "PIECHOTA · SIERŻANT", description: "Doświadczony podoficer piechoty." },
     scouts: { name: "Zwiadowca", role: "ZWIAD", description: "Lekki zwiadowca poruszający się przed głównymi siłami." },
     engineers: { name: "Inżynier", role: "WSPARCIE · INŻYNIER", description: "Specjalista od machin i prac oblężniczych." },
-    miners: { name: "Górnik", role: "WSPARCIE · GÓRNIK", description: "Specjalista od wydobycia i podkopów." },
+    miners: { name: "Kopacz", role: "WSPARCIE · PODKOPY", description: "Podkopuje fortyfikacje; bardzo duże obrażenia murów." },
+    laddermen: {name:"Drabiniarz",role:"WSPARCIE · DRABINA",description:"Umożliwia piechocie wejście na mur w pobliżu."},
     messengers: { name: "Posłaniec", role: "WSPARCIE · ŁĄCZNIK", description: "Szybki posłaniec przenoszący rozkazy." },
     priests: { name: "Kapłan", role: "DUCHOWNY", description: "Duchowny wspierający mieszkańców i wojsko." },
     villagers: { name: "Mieszkaniec", role: "CYWIL", description: "Pojedynczy mieszkaniec osady." },
@@ -716,6 +726,20 @@ export function createTownBuilding(
     "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy wymagają bezrobotnego chłopa i złota, lecz nie broni ze Zbrojowni."
   };
   return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100);
+}
+
+export function createSpecialBuilding(parent: Container, type: SpecialBuildingType, index:number,x:number,y:number): GameEntity {
+  const spec=specialSpec(type)!;
+  const group=new Container();
+  parent.addChild(group);
+  if(spec.passable) addGlyph(group,{char:spec.glyph,x:0,y:0,size:18,color:type==="tar-pit"?"#9b7955":"#e0c58f",material:"building",weight:"bold"});
+  else drawTeutonicAsset(group,spec.art,0,-4,{faction:"order",footprint:{width:spec.width,height:spec.height},entityId:"special-"+type+"-"+index});
+  group.position.set(x,y);
+  const created=entity(group,"special-"+type+"-"+index,spec.name,"building",spec.note,"BUDOWLA · "+spec.name.toUpperCase(),x,y,spec.health);
+  created.maxHealth=spec.health;
+  created.passable=spec.passable;
+  if(type==="stables"||type==="dog-kennel"){created.specialStock=spec.capacity;created.specialProgress=0;}
+  return created;
 }
 
 export function createStorageBuilding(

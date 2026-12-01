@@ -51,8 +51,9 @@ export function createMatchStock():Stock{
  return Object.assign(stock,{gold:600,wood:340,stone:210,apples:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2});
 }
 export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string}
-export interface MatchPlayer {side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number}
-export interface MatchSnapshot {tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[]}
+export interface MatchPlayer {side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
+export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
+export interface MatchSnapshot {tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[]}
 export type MatchCommand =
  | {type:"move";ids:string[];x:number;y:number}
  | {type:"attack";ids:string[];target:string}

@@ -1,5 +1,5 @@
 import { Container, Graphics } from "pixi.js";
-import { addGlyph, addWord, applyGlyphClipBounds, GlyphDisplay } from "./glyph";
+import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { HUNTING_NODES, type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
@@ -69,6 +69,27 @@ export interface WorldState {
   layers: WorldLayers;
   grid: WorldGrid;
   setFlattened(flattened: boolean): void;
+  /** Re-sync render-only terrain height after an entity changes map cell. */
+  updateEntityVisualElevation(entity: GameEntity): void;
+}
+
+interface EntityLayerElevationContext {
+  grid: WorldGrid;
+  flattened: boolean;
+}
+
+const ENTITY_LAYER_ELEVATION_CONTEXTS = new WeakMap<Container, EntityLayerElevationContext>();
+
+function syncEntityElevation(
+  group: Container,
+  x: number,
+  y: number,
+  context: EntityLayerElevationContext
+): void {
+  const tile = worldToCell(context.grid, { x, y });
+  const rise = Math.max(0, tile?.elevation ?? 0) * context.grid.heightStep;
+  group.position.set(x, y + (context.flattened ? rise : 0));
+  setGlyphTreeTerrainLift(group, context.flattened ? 0 : rise);
 }
 
 const WORLD_WIDTH = DEFAULT_MAP_SIDE * TILE_WIDTH;
@@ -117,6 +138,7 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
       entityId: "terrain:" + tile.terrain,
       animated: tile.terrain === "water"
     });
+    setGlyphTreeTerrainLift(glyph, rise);
     elevationMarks.push({ glyph, rise });
   }
   return elevationMarks;
@@ -217,6 +239,8 @@ function entity(
 ): GameEntity {
   group.label = id;
   group.zIndex = x + y + (kind === "building" ? TILE_WIDTH * 0.5 : 0);
+  const elevationContext = group.parent ? ENTITY_LAYER_ELEVATION_CONTEXTS.get(group.parent) : undefined;
+  if (elevationContext) syncEntityElevation(group, x, y, elevationContext);
 
   return {
     group, id, name, kind, description, role, x, y, health, maxHealth: 100, team, unitClass,
@@ -457,6 +481,7 @@ export function addRestoredBuildingFootprintOutline(target: GameEntity, grid: Wo
 }
 
 export function createWorld(root: Container): WorldState {
+  const grid = createWorldGrid();
   const entitiesLayer = new Container();
   entitiesLayer.sortableChildren = true;
   const layers: WorldLayers = {
@@ -469,16 +494,28 @@ export function createWorld(root: Container): WorldState {
   // Buildings and soldiers share one ordered scene layer. The aliases keep all
   // construction and unit-spawn code untouched while allowing visual interleaving.
   root.addChild(layers.terrain, layers.details, entitiesLayer, layers.effects);
+  const elevationContext = { grid, flattened: false };
+  ENTITY_LAYER_ELEVATION_CONTEXTS.set(entitiesLayer, elevationContext);
 
-  const grid = createWorldGrid();
   const elevationMarks = addGridTerrain(layers, grid);
   let isFlattened = false;
+  const entities: GameEntity[] = [];
+  const updateEntityVisualElevation = (target: GameEntity): void => {
+    const tile = worldToCell(grid, target);
+    const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep;
+    target.group.position.set(target.x, target.y + (isFlattened ? rise : 0));
+    setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
+  };
   const setFlattened = (flattened: boolean): void => {
     if (flattened === isFlattened) return;
-    for (const mark of elevationMarks) mark.glyph.position.y += flattened ? mark.rise : -mark.rise;
+    for (const mark of elevationMarks) {
+      mark.glyph.position.y += flattened ? mark.rise : -mark.rise;
+      setGlyphTreeTerrainLift(mark.glyph, flattened ? 0 : mark.rise);
+    }
     isFlattened = flattened;
+    elevationContext.flattened = flattened;
+    for (const target of entities) updateEntityVisualElevation(target);
   };
-  const entities: GameEntity[] = [];
 
   const keepX = 1190;
   const keepY = 915;
@@ -574,7 +611,7 @@ export function createWorld(root: Container): WorldState {
     }
   }
 
-  return { entities, layers, grid, setFlattened };
+  return { entities, layers, grid, setFlattened, updateEntityVisualElevation };
 }
 
 export function createWatchtower(

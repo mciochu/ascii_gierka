@@ -3724,12 +3724,12 @@ window.addEventListener("keydown", (event) => {
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
   if (key === "z" && !event.repeat) zoomAt(zoom < 0.9 ? 1.15 : 0.62);
-  if ((key === "+" || key === "=" || key === "add") && !event.repeat) {
+  if (!networkRuntime && (key === "+" || key === "=" || key === "add") && !event.repeat) {
     setGameSpeed(simulation, simulation.speed + 5);
     updateSpeedLabel();
     setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
   }
-  if ((key === "-" || key === "subtract") && !event.repeat) {
+  if (!networkRuntime && (key === "-" || key === "subtract") && !event.repeat) {
     setGameSpeed(simulation, simulation.speed - 5);
     updateSpeedLabel();
     setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
@@ -4580,7 +4580,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
  if(changed)renderMinimap();
  const selection=allSelected();
- const key=JSON.stringify([selection.map(e=>{const r=replicatedWorld!.records.get(e.id);return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor(e.health)];}),paused,p.unemployed,Object.values(p.stock).map(Math.floor)]);
+ const key=JSON.stringify([selection.map(e=>{const r=replicatedWorld!.records.get(e.id);return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor(e.health)];}),paused,p.population-p.employed,Object.values(p.stock).map(Math.floor)]);
  if(selection.length&&key!==networkPanelKey){networkPanelKey=key;updateSelection();}
  if(snapshot.paused)setStatus("Oczekiwanie na połączenie przeciwnika.");
  if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}

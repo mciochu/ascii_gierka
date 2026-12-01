@@ -49,3 +49,15 @@ test("lobby starts only with two ready players and authenticated host; guests sh
  assert.throws(()=>store.handle("match",{code:a.room.code,token:"bad"}),{status:401});
  now+=100;store.handle("leave",body(b));assert.equal(store.handle("match",body(a)).match.winner,0);
 });
+
+test("battle commands cause server-side damage and can end a match by killing a lord",()=>{
+ const {m,advance}=fixture(),a=m.snapshot(0),lord=a.entities.find(e=>e.side===1&&e.type==="lord");
+ const attackers=a.entities.filter(e=>e.side===0&&e.type==="archers").map(e=>e.id);
+ assert.throws(()=>m.command(0,{type:"attack",ids:attackers,target:a.entities.find(e=>e.side===0&&e.type==="lord").id}));
+ m.command(0,{type:"attack",ids:attackers,target:lord.id});
+ // Advance both players' simulated clock, without browser timings.
+ advance(50);
+ const b=m.snapshot(1),remaining=b.entities.find(e=>e.id===lord.id);
+ assert.ok(!remaining||remaining.hp<lord.hp,"the opposing lord takes damage");
+ if(!remaining){assert.equal(b.phase,"finished");assert.equal(b.winner,0);}
+});

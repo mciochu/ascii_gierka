@@ -1,11 +1,11 @@
 import { worldToViewport, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 
-export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow">;
+export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId">;
 
-export function unitScreenCenter(entity: WorldPoint, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
+export function unitScreenCenter(entity: WorldPoint & {garrisonId?:string}, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
   const p = worldToViewport(entity,camera);
-  const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;
+  const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep+(entity.garrisonId?22:0);
   return camera.flat?p:{x:p.x,y:p.y-(rise+5)*camera.zoom};
 }
 

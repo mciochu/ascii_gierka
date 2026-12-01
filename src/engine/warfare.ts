@@ -1,8 +1,8 @@
 /** Recruitment recipes and end-of-game rules shared by the DOMINIUM interface and simulation. */
 import type { ResourceId } from "./logistics.ts";
 
-export type BarracksUnitClass = "archers" | "crossbowmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
-export type MercenaryUnitClass = "arab-archers" | "slaves" | "assassins" | "horse-archers";
+export type BarracksUnitClass = "archers" | "crossbowmen" | "spearmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
+export type MercenaryUnitClass = "arab-archers" | "slaves" | "assassins" | "horse-archers" | "slingers" | "arab-swordsmen" | "fire-throwers";
 export type RecruitableUnitClass = BarracksUnitClass | MercenaryUnitClass;
 export type RecruitSource = "barracks" | "mercenary";
 export type GameOutcome = "playing" | "victory" | "defeat" | "draw";
@@ -23,14 +23,18 @@ export interface RecruitmentRecipe {
 export const RECRUITMENT_RECIPES: Record<RecruitableUnitClass, RecruitmentRecipe> = {
   archers: { label: "Łucznik", source: "barracks", goldCost: 12, health: 40, damage: 8, range: 425, speed: 82, variant: 1, requirements: ["bow"] },
   crossbowmen: { label: "Kusznik", source: "barracks", goldCost: 20, health: 65, damage: 22, range: 500, speed: 72, variant: 4, requirements: ["crossbow", "leatherArmor"] },
-  pikemen: { label: "Włócznik", source: "barracks", goldCost: 8, health: 45, damage: 10, range: 26, speed: 94, variant: 0, requirements: ["pike"] },
+  spearmen: { label: "Włócznik", source: "barracks", goldCost: 8, health: 45, damage: 10, range: 26, speed: 94, variant: 0, requirements: ["spear"] },
+  pikemen: { label: "Pikinier", source: "barracks", goldCost: 20, health: 200, damage: 14, range: 26, speed: 56, variant: 0, requirements: ["pike", "plateArmor"] },
   macemen: { label: "Pałkarz", source: "barracks", goldCost: 20, health: 90, damage: 24, range: 26, speed: 112, variant: 5, requirements: ["mace", "leatherArmor"] },
   swordsmen: { label: "Zbrojny", source: "barracks", goldCost: 40, health: 180, damage: 32, range: 26, speed: 40, variant: 5, requirements: ["sword", "plateArmor"] },
   knights: { label: "Rycerz", source: "barracks", goldCost: 40, health: 170, damage: 30, range: 26, speed: 150, variant: 2, requirements: ["sword", "plateArmor"] },
   "arab-archers": { label: "Łucznik arabski", source: "mercenary", goldCost: 75, health: 45, damage: 9, range: 425, speed: 82, variant: 1, requirements: [] },
   slaves: { label: "Niewolnik", source: "mercenary", goldCost: 5, health: 15, damage: 6, range: 26, speed: 120, variant: 0, requirements: [] },
   assassins: { label: "Asasyn", source: "mercenary", goldCost: 60, health: 80, damage: 22, range: 26, speed: 104, variant: 5, requirements: [] },
-  "horse-archers": { label: "Konny łucznik", source: "mercenary", goldCost: 80, health: 95, damage: 9, range: 375, speed: 138, variant: 2, requirements: [] }
+  "horse-archers": { label: "Konny łucznik", source: "mercenary", goldCost: 80, health: 95, damage: 9, range: 375, speed: 138, variant: 2, requirements: [] },
+  slingers: { label: "Procarz", source: "mercenary", goldCost: 12, health: 30, damage: 5, range: 225, speed: 96, variant: 1, requirements: [] },
+  "arab-swordsmen": { label: "Arabski zbrojny", source: "mercenary", goldCost: 80, health: 145, damage: 27, range: 26, speed: 64, variant: 5, requirements: [] },
+  "fire-throwers": { label: "Miotacz ognia", source: "mercenary", goldCost: 100, health: 45, damage: 12, range: 125, speed: 65, variant: 1, requirements: [] }
 };
 
 /** Single source of combat stats, used for both factions, all spawns and saves. */
@@ -90,4 +94,32 @@ export function resolveLordOutcome(playerLordAlive: boolean, enemyLordAlive: boo
   if (playerLordAlive && enemyLordAlive) return "playing";
   if (!playerLordAlive && !enemyLordAlive) return "draw";
   return playerLordAlive ? "victory" : "defeat";
+}
+
+/** Class-specific rules, kept independent of rendering and shared by AI/tests. */
+const MOAT_WORKERS = new Set(["spearmen", "archers", "macemen", "pikemen", "engineers", "slaves"]);
+export function canWorkMoat(unitClass: string | undefined): boolean {
+  return MOAT_WORKERS.has(unitClass ?? "");
+}
+export function canShootWhileMoving(unitClass: string | undefined): boolean {
+  return unitClass === "horse-archers";
+}
+export function unitAttackInterval(unitClass: string | undefined): number {
+  switch (unitClass) {
+    case "crossbowmen": return 1.15;
+    case "fire-throwers": return 1.8;
+    case "slingers": return 0.8;
+    case "archers": case "arab-archers": case "horse-archers": return 0.92;
+    case "swordsmen": case "arab-swordsmen": case "knights": return 1.05;
+    default: return 0.85;
+  }
+}
+export function armorDamageMultiplier(attackerClass: string | undefined, targetClass: string | undefined, ranged: boolean): number {
+  if (attackerClass === "fire-throwers") return 1;
+  const heavy = ["pikemen","swordsmen","knights","arab-swordsmen"].includes(targetClass ?? "");
+  const leather = ["macemen","crossbowmen"].includes(targetClass ?? "");
+  if (!ranged) return targetClass === "pikemen" ? 0.75 : 1;
+  if (heavy) return attackerClass === "crossbowmen" ? 0.7 : attackerClass === "slingers" ? 0.15 : 0.25;
+  if (leather) return attackerClass === "crossbowmen" ? 0.95 : 0.7;
+  return 1;
 }

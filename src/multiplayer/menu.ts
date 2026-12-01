@@ -1,4 +1,5 @@
-import { LobbyClient, LobbyRequestError, normalizeCode, type LobbySession } from "./client";
+import { LobbyClient, LobbyRequestError, normalizeCode, type LobbySession, type RoomSummary } from "./client";
+import { generateNickname, loadNickname, saveNickname, validNickname } from "./profile";
 
 export function installMultiplayerMenu():void {
   const get=<T extends HTMLElement>(id:string)=>document.querySelector<T>("#"+id)!;
@@ -9,19 +10,62 @@ export function installMultiplayerMenu():void {
   const notice=get("mp-status"), members=get("mp-members"), title=get("mp-room-name"), roomCode=get("mp-room-code"), count=get("mp-count");
   const ready=get<HTMLButtonElement>("mp-ready"), copy=get<HTMLButtonElement>("mp-copy"), leave=get<HTMLButtonElement>("mp-leave");
   const client=new LobbyClient();let session:LobbySession|undefined, busy=false, timer:number|undefined, epoch=0;
-  let polling=false;
+  let polling=false,listPolling=false,listEpoch=0,roomPage=0;
+  let publicRooms:RoomSummary[]=[];
+  const roomList=get("mp-rooms"), listStatus=get("mp-list-status"), total=get("mp-room-total"), pages=get("mp-pages");
+  const prev=get<HTMLButtonElement>("mp-prev"), next=get<HTMLButtonElement>("mp-next"), refreshButton=get<HTMLButtonElement>("mp-refresh");
+  const privateRoom=get<HTMLInputElement>("mp-private");
+  let storage:Storage|undefined;
+  try{storage=window.localStorage;}catch{/* Browser storage unavailable. */}
+  nickname.value=loadNickname(storage);
+  nickname.addEventListener("input",()=>{saveNickname(storage,nickname.value);});
+  nickname.addEventListener("change",()=>{if(validNickname(nickname.value))nickname.value=nickname.value.trim().replace(/\s+/gu," ");});
+  get("mp-random-nick").addEventListener("click",()=>{nickname.value=generateNickname();saveNickname(storage,nickname.value);nickname.focus();});
+  function renderRooms(){
+    const pageSize=3,maxPage=Math.max(0,Math.ceil(publicRooms.length/pageSize)-1);
+    roomPage=Math.min(maxPage,roomPage);
+    total.textContent="("+publicRooms.length+")";
+    pages.hidden=maxPage===0;prev.disabled=roomPage===0;next.disabled=roomPage>=maxPage;
+    get("mp-page-number").textContent=(roomPage+1)+" / "+(maxPage+1);
+    const activeCode=(document.activeElement as HTMLElement|null)?.dataset.roomCode;
+    roomList.replaceChildren();
+    if(!publicRooms.length){const empty=document.createElement("li");empty.className="mp-empty";empty.textContent="Brak publicznych pokoi. Utwórz pierwszy!";roomList.append(empty);return;}
+    for(const r of publicRooms.slice(roomPage*pageSize,(roomPage+1)*pageSize)){
+      const row=document.createElement("li");row.className="mp-room-row";
+      const names=document.createElement("span"), name=document.createElement("strong"), host=document.createElement("small");
+      name.textContent=r.name;host.textContent="♜ "+r.host;names.append(name,host);
+      const occupancy=document.createElement("span");occupancy.className="mp-occupancy";occupancy.textContent=r.players+"/"+r.capacity;
+      const button=document.createElement("button");button.type="button";button.className="mp-secondary";button.dataset.roomCode=r.code;
+      button.textContent=r.players>=r.capacity?"Pełny":"Dołącz";button.disabled=busy||r.players>=r.capacity;
+      button.setAttribute("aria-label",button.textContent+" — "+r.name);
+      button.addEventListener("click",()=>void connect("join",r.code));row.append(names,occupancy,button);roomList.append(row);
+      if(activeCode===r.code&&!button.disabled)button.focus({preventScroll:true});
+    }
+  }
+  async function refreshList(){
+    if(panel.hidden||session||busy||listPolling)return;
+    const version=listEpoch;listPolling=true;refreshButton.disabled=true;
+    try{const data=await client.list();if(version!==listEpoch||panel.hidden||session)return;publicRooms=data.rooms;renderRooms();listStatus.textContent="Lista aktualna · automatyczne odświeżanie";}
+    catch(error){if(version!==listEpoch||panel.hidden||session)return;listStatus.textContent="Nie udało się odświeżyć listy.";publicRooms=[];renderRooms();}
+    finally{listPolling=false;refreshButton.disabled=false;}
+  }
+  prev.addEventListener("click",()=>{roomPage=Math.max(0,roomPage-1);renderRooms();});
+  next.addEventListener("click",()=>{roomPage++;renderRooms();});
+  refreshButton.addEventListener("click",()=>void refreshList());
+  function startList(){stop();listEpoch++;roomPage=0;publicRooms=[];renderRooms();listStatus.textContent="Ładowanie listy…";void refreshList();timer=window.setInterval(()=>void refreshList(),2500);}
+
   const tell=(text:string,error=false)=>{notice.textContent=text;notice.dataset.error=String(error);};
-  const setBusy=(value:boolean)=>{busy=value;for(const b of panel.querySelectorAll<HTMLButtonElement>("form button, #mp-ready, #mp-leave"))b.disabled=value;};
+  const setBusy=(value:boolean)=>{busy=value;for(const b of panel.querySelectorAll<HTMLButtonElement>("form button, #mp-ready, #mp-leave"))b.disabled=value;renderRooms();};
   const stop=()=>{if(timer!==undefined)window.clearInterval(timer);timer=undefined;};
   function show(){
     home.hidden=true;panel.hidden=false;entry.hidden=false;lobby.hidden=true;back.hidden=false;
-    tell("");nickname.focus();
+    tell("");startList();nickname.focus();
   }
-  function returnHome(){if(busy||session)return;stop();panel.hidden=true;home.hidden=false;open.focus();}
+  function returnHome(){if(busy||session)return;stop();listEpoch++;panel.hidden=true;home.hidden=false;open.focus();}
   function render(){
     if(!session)return;const r=session.room;
     entry.hidden=true;lobby.hidden=false;back.hidden=true;
-    title.textContent=r.name;roomCode.textContent=r.code;count.textContent=r.players.length+" / "+r.capacity;
+    title.textContent=r.name;get("mp-room-visibility").textContent=r.visibility==="private"?"PRYWATNY POKÓJ":"PUBLICZNY POKÓJ";roomCode.textContent=r.code;count.textContent=r.players.length+" / "+r.capacity;
     members.replaceChildren();
     for(let i=0;i<r.capacity;i++){
       const p=r.players[i],row=document.createElement("li");row.className="mp-member"+(p?"":" vacant");
@@ -46,20 +90,20 @@ export function installMultiplayerMenu():void {
       session={...current,room:data.room};render();tell("Połączono z pokojem.");
     }catch(error){
       if(version!==epoch||session!==current)return;
-      if(error instanceof LobbyRequestError&&(error.status===401||error.status===404)){session=undefined;stop();entry.hidden=false;lobby.hidden=true;back.hidden=false;}
+      if(error instanceof LobbyRequestError&&(error.status===401||error.status===404)){session=undefined;stop();entry.hidden=false;lobby.hidden=true;back.hidden=false;startList();}
       tell(error instanceof Error?error.message:"Utracono połączenie.",true);
     }finally{polling=false;}
   }
-  async function connect(action:"create"|"join"){
+  async function connect(action:"create"|"join",directCode?:string){
     if(busy||session)return;
     const nick=nickname.value.trim();
-    if(nick.length<2){tell("Podaj nick (2–24 znaki).",true);nickname.focus();return;}
+    if(!validNickname(nick)){tell("Podaj nick (2–24 znaki).",true);nickname.focus();return;}
     if(action==="create"&&roomName.value.trim().length<2){tell("Podaj nazwę pokoju.",true);roomName.focus();return;}
-    if(action==="join"&&normalizeCode(code.value).length!==6){tell("Wpisz sześci znakowy kod pokoju.",true);code.focus();return;}
-    setBusy(true);tell("Łączenie…");
-    try{session=await(action==="create"?client.create(nick,roomName.value):client.join(nick,code.value));epoch++;render();tell("Połączono z pokojem.");stop();timer=window.setInterval(()=>void refresh(),2500);roomCode.focus();}
+    if(action==="join"&&normalizeCode(directCode??code.value).length!==6){tell("Wpisz sześcioznakowy kod pokoju.",true);code.focus();return;}
+    saveNickname(storage,nick);setBusy(true);tell("Łączenie…");
+    try{session=await(action==="create"?client.create(nick,roomName.value,privateRoom.checked?"private":"public"):client.join(nick,directCode??code.value));epoch++;listEpoch++;render();tell("Połączono z pokojem.");stop();timer=window.setInterval(()=>void refresh(),2500);roomCode.focus();}
     catch(error){tell(error instanceof Error?error.message:"Nie udało się połączyć.",true);}
-    finally{setBusy(false);}
+    finally{setBusy(false);if(!session)void refreshList();}
   }
   open.addEventListener("click",show);back.addEventListener("click",returnHome);
   code.addEventListener("input",()=>{code.value=normalizeCode(code.value);});
@@ -78,7 +122,7 @@ export function installMultiplayerMenu():void {
   leave.addEventListener("click",async()=>{
     if(!session||busy)return;const current=session;epoch++;setBusy(true);stop();
     try{await client.leave(current);}catch{/* Server expires abandoned sessions. */}
-    finally{session=undefined;setBusy(false);entry.hidden=false;lobby.hidden=true;back.hidden=false;tell("Opuszczono pokój.");open.focus();nickname.focus();}
+    finally{session=undefined;setBusy(false);entry.hidden=false;lobby.hidden=true;back.hidden=false;tell("Opuszczono pokój.");startList();nickname.focus();}
   });
   document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!panel.hidden&&!session&&!busy)returnHome();});
   window.addEventListener("pagehide",()=>{if(session)void client.leave(session).catch(()=>{});});

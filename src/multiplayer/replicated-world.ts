@@ -1,0 +1,65 @@
+import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuilding,createStorageBuilding,createProductionBuilding,createTownBuilding,createWatchtower,addBuildingFootprintOutline,type GameEntity,type WorldState,type TownBuildingType,type LogisticsBuildingType} from "../engine/world";
+import {specialBuildingType} from "../engine/special-buildings";
+import {releaseBuildingFootprint,reserveBuildingFootprint} from "../engine/placement";
+import {removeFortificationFromTile,setFortificationGate,type FortificationKind} from "../engine/fortifications";
+import {worldToCell} from "../engine/grid";
+import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "./rules";
+
+export class ReplicatedWorld {
+ readonly records=new Map<string,MatchEntity>();
+ private views=new Map<string,GameEntity>();
+ private goals=new Map<string,{x:number;y:number}>();
+ constructor(private world:WorldState){}
+ private create(record:MatchEntity,self:number):GameEntity|undefined{
+  const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
+  const index=Number(id.slice(1));let e:GameEntity|null;
+  const rule=MATCH_BUILDINGS[type];
+  if(record.kind==="unit")e=createCombatUnit(this.world.layers.actors,id,type,x,y,team);
+  else if(type==="keep")e=createKeepEntity(parent,id,x,y,team);
+  else if(type==="watchtower")e=createWatchtower(parent,x,y,index,team);
+  else if(/^(wall-|gate-)/.test(type)){
+   const tile=worldToCell(this.world.grid,record);if(!tile)return;
+   e=createFortification(parent,this.world.grid,id,type as FortificationKind,tile.col,tile.row);
+   if(!e)return;
+  }else if(specialBuildingType(type))e=createSpecialBuilding(parent,specialBuildingType(type)!,index,x,y,team);
+  else if(rule?.storage)e=createStorageBuilding(parent,rule.storage,index,x,y,false,team);
+  else if(rule?.production||type==="market"||type==="ox-tether")e=createProductionBuilding(parent,type as LogisticsBuildingType,index,x,y,team);
+  else if(["hovel","cathedral","mercenary-camp"].includes(type))e=createTownBuilding(parent,type as TownBuildingType,index,x,y,team);
+  else return;
+  e.id=id;e.group.label=id;e.team=team;e.health=record.hp;e.maxHealth=record.maxHp;
+  if(record.type==="lord")e.lordSide=team;
+  if(e.kind==="building"&&!e.fortificationKind){
+   const width=record.width??record.size,height=record.height??record.size,g=this.world.grid;
+   const col=Math.round(x/g.tileWidth-width/2),row=Math.round(y/g.tileHeight-height/2);
+   const cells=Array.from({length:width*height},(_,i)=>({col:col+i%width,row:row+Math.floor(i/width)}));
+   const placement={width,height,col,row,cells,center:{x,y}};
+   e.passable=rule?.passable;
+   if(!reserveBuildingFootprint(g,e,placement)){e.group.destroy({children:true});return;}
+   addBuildingFootprintOutline(e,g,placement);
+  }
+  this.world.updateEntityVisualElevation(e);return e;
+ }
+ apply(snapshot:MatchSnapshot):boolean{
+  const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
+  for(const [id,e] of this.views)if(!next.has(id)){
+   if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
+   e.group.destroy({children:true});this.views.delete(id);this.records.delete(id);this.goals.delete(id);changed=true;
+  }
+  for(const record of snapshot.entities){
+   let view=this.views.get(record.id);
+   if(!view){view=this.create(record,snapshot.self);if(!view)continue;this.views.set(record.id,view);changed=true;}
+   view.health=record.hp;view.maxHealth=record.maxHp;
+   if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);changed=true;}
+   this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
+  }
+  if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());
+  return changed;
+ }
+ interpolate(dt:number):void{
+  const alpha=Math.min(1,dt*12);
+  for(const [id,e] of this.views){const goal=this.goals.get(id);if(!goal||e.kind!=="unit")continue;
+   e.x+=(goal.x-e.x)*alpha;e.y+=(goal.y-e.y)*alpha;e.group.zIndex=e.x+e.y;
+   this.world.updateEntityVisualElevation(e);
+  }
+ }
+}

@@ -1,6 +1,7 @@
 import "./style.css";
 import "./menu.css";
 import { selectDemoMap, activeMap, type DemoMapId } from "./maps/active-map";
+import { TERRAIN_RGB } from "./engine/minimap";
 import { initializeMapOne, createMapOneGrid } from "./maps/map-01";
 
 const menu=document.querySelector<HTMLElement>("#start-menu")!;
@@ -18,7 +19,7 @@ async function preview():Promise<void>{
     await initializeMapOne();
     const grid=createMapOneGrid(),canvas=document.querySelector<HTMLCanvasElement>("#demo-map-preview")!;
     const ctx=canvas.getContext("2d");if(!ctx)return;
-    const palette:Record<string,string>={sand:"#403b2e",oasis:"#7ea56a",forest:"#326d4a",water:"#467d93",hill:"#a08b5f",cliff:"#787c80",stone:"#a6afb1",iron:"#b16e48",tar:"#846389"};
+    const palette=Object.fromEntries(Object.entries(TERRAIN_RGB).map(([name,rgb])=>[name,"rgb("+rgb.join(",")+")"]));
     ctx.clearRect(0,0,canvas.width,canvas.height);
     for(const t of grid.tiles){
       const x=canvas.width/2+(t.col-t.row)*canvas.width/(2*grid.columns);

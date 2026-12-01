@@ -4,12 +4,26 @@ export type TerrainKind =
   | "forest"
   | "water"
   | "hill"
+  | "rock"
+  | "gravel"
+  | "pebbles"
+  | "scrub"
+  | "thick-scrub"
+  | "beach"
+  | "dunes"
+  | "ford"
+  | "marsh"
   | "cliff"
   | "stone"
   | "iron"
   | "tar"
   | "moat"
   | "moat-plan";
+
+/** Dry, non-resource ground may be excavated for defensive ditches. */
+export function isDiggableTerrain(terrain:TerrainKind):boolean {
+  return ["sand","gravel","scrub","thick-scrub","beach","dunes","pebbles"].includes(terrain);
+}
 
 export interface GridTile {
   col: number;
@@ -279,6 +293,10 @@ class PathMinHeap {
 function terrainMovementCost(tile: GridTile): number {
   switch (tile.terrain) {
     case "forest": return 1.35;
+    case "marsh": return 1.65;
+    case "ford": return 1.25;
+    case "thick-scrub": return 1.12;
+    case "pebbles": return 1.10;
     case "hill": return 1.18;
     case "stone":
     case "iron":

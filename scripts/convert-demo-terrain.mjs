@@ -1,0 +1,14 @@
+import { readFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
+import { createHash } from "node:crypto";
+import { parseCrusaderMap } from "../src/maps/crusader-map.mjs";
+import { convertDemoTerrain } from "../src/maps/crusader-terrain.mjs";
+const source=process.argv[2];
+if(!source)throw Error("Usage: node scripts/convert-demo-terrain.mjs original.map > src/maps/map-01-data.ts");
+const input=readFileSync(source),map=parseCrusaderMap(input);
+map.validateAll();
+const converted=convertDemoTerrain(map);
+console.error("Source SHA256:",createHash("sha256").update(input).digest("hex"));
+console.error("Terrain SHA256:",createHash("sha256").update(converted).digest("hex"));
+const base64=deflateSync(converted,{level:9}).toString("base64").match(/.{1,120}/g).join("\n");
+console.log("// Rebuilt from the supplied A piece of Heaven.map: 5-bit terrain, 3-bit elevation.\nexport const MAP_ONE_PACKED = `\n"+base64+"\n`;");

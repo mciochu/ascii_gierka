@@ -93,10 +93,13 @@ export function minimapCameraRect(transform: MinimapTransform, camera: MapCamera
   return { x: topLeft.x, y: topLeft.y, width: width * ratio, height: height * ratio };
 }
 
-const TERRAIN_RGB: Readonly<Record<TerrainKind, readonly [number, number, number]>> = {
+export const TERRAIN_RGB: Readonly<Record<TerrainKind, readonly [number, number, number]>> = {
   sand: [30, 39, 49], oasis: [105, 177, 110], forest: [30, 150, 117],
   water: [0, 150, 199], hill: [172, 140, 90], cliff: [142, 158, 171],
-  stone: [190, 202, 211], iron: [217, 93, 43], tar: [156, 80, 190],
+  stone: [215, 222, 209], iron: [217, 93, 43], tar: [156, 80, 190],
+  rock: [90, 101, 112], gravel: [107, 92, 75], pebbles: [158, 149, 135],
+  scrub: [92, 84, 55], "thick-scrub": [76, 91, 56], beach: [174, 145, 98],
+  dunes: [156, 129, 83], ford: [107, 174, 180], marsh: [67, 109, 87],
   moat: [0, 150, 199], "moat-plan": [0, 85, 110]
 };
 

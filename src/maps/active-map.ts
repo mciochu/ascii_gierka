@@ -15,4 +15,4 @@ export type DemoMapId = 0 | 1;
 export const DEMO_MAPS = [MAP_ONE, LEGACY_MAP] as const;
 export let activeMap: typeof MAP_ONE | typeof LEGACY_MAP = LEGACY_MAP;
 export function selectDemoMap(id:DemoMapId):void { activeMap=id===1?MAP_ONE:LEGACY_MAP; }
-export function mapSaveKey(id:DemoMapId):string {return id===1?"dominium.save.map1.v1":"dominium.save.v1";}
+export function mapSaveKey(id:DemoMapId):string {return id===1?"dominium.save.map1.terrain2.v1":"dominium.save.v1";}

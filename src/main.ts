@@ -84,6 +84,7 @@ import {
   GRID_PIVOT,
   ISO_PROJECTION,
   isBuildableAtWorld,
+  isDiggableTerrain,
   viewportToWorld,
   viewportToWorldOnTerrain,
   worldPositionForCell,
@@ -388,7 +389,7 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
     const kind = FORTIFICATION_KIND_BY_ITEM[itemId]!;
     const tile = worldToCell(world.grid, point);
     if (!tile || !canPlaceFortification(world.grid, tile.col, tile.row, kind) ||
-        (kind === "moat-plan" && tile.terrain !== "sand") ||
+        (kind === "moat-plan" && !isDiggableTerrain(tile.terrain)) ||
         (kind === "bridge" && !isMoatBridgeSite(tile.col, tile.row)) ||
         isFortificationSiteOccupied(kind, tile, point)) return false;
     const cost = FORTIFICATION_COSTS[kind];
@@ -1759,10 +1760,10 @@ function placeFortification(itemId: string, x: number, y: number): void {
   const tile = worldToCell(world.grid, { x, y });
   const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
   if (!tile || !point || !canPlaceFortification(world.grid, tile.col, tile.row, kind) ||
-      (kind === "moat-plan" && tile.terrain !== "sand") ||
+      (kind === "moat-plan" && !isDiggableTerrain(tile.terrain)) ||
       (kind === "bridge" && !isMoatBridgeSite(tile.col, tile.row))) {
     setStatus(kind === "moat-plan"
-      ? "Plan fosy wymaga wolnego pola piasku."
+      ? "Plan fosy wymaga wolnego pola suchego gruntu."
       : kind === "bridge"
         ? "Most można położyć tylko na wykopanej fosie."
         : "Fortyfikacja wymaga wolnego, przechodniego pola możliwego do zabudowy.");
@@ -2836,7 +2837,13 @@ function loadGame(): void {
   let parsed: unknown;
   try {
     const raw = localStorage.getItem(mapSaveKey(activeMap.id));
-    if (!raw) { closeDialog(); setStatus("Nie znaleziono zapisu tej rozgrywki w tej przeglądarce."); return; }
+    if (!raw) {
+      closeDialog();
+      setStatus(activeMap.id===1&&localStorage.getItem("dominium.save.map1.v1")
+        ? "Stary zapis mapy 01 jest zachowany. Poprawiona mapa ma własny zapis ze względu na zmiany terenu."
+        : "Nie znaleziono zapisu tej rozgrywki w tej przeglądarce.");
+      return;
+    }
     parsed = JSON.parse(raw);
   } catch (error) {
     closeDialog(); setStatus("Zapis jest uszkodzony lub niedostępny.");
@@ -3563,7 +3570,7 @@ function updateMoatWork(deltaSeconds: number): void {
       removeFortificationFromTile(world.grid, target);
       const filledTile = tileAt(world.grid, target.gridCol ?? -1, target.gridRow ?? -1);
       if (filledTile) {
-        filledTile.terrain = "sand";
+        filledTile.terrain = target.underlyingTerrain ?? "sand";
         filledTile.walkable = true;
         filledTile.buildable = true;
       }

@@ -1,3 +1,8 @@
+import {advanceGarrisons,advanceMoatWork,assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,leaveGarrisonCore,finishMoatWorkCore} from "../src/engine/fortress-work.ts";
+import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeFortificationFromTile,setFortificationGate} from "../src/engine/fortifications.ts";
+import {activateSpecial} from "../src/engine/special-actions.ts";
+import {garrisonCapacity} from "../src/engine/battle.ts";
+import {isDiggableTerrain} from "../src/engine/grid.ts";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,spendConstruction} from "../src/engine/construction.ts";
 import {activeMap} from "../src/maps/active-map.ts";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "../src/engine/orders.ts";
@@ -45,7 +50,7 @@ function coreEntity(e){
   if(e.type==="lord")e.lordSide=e.team;
  }else{
   e.structureType=e.type;
-  if(/^(wall-|gate-)/.test(e.type)){e.fortificationKind=e.type;e.gridCol=Math.floor(e.x/25);e.gridRow=Math.floor(e.y/25);}
+  if(/^(wall-|gate-)/.test(e.type)||["moat-plan","moat","bridge","drawbridge"].includes(e.type)){e.fortificationKind=e.type;e.gridCol=Math.floor(e.x/25);e.gridRow=Math.floor(e.y/25);}
   const spec=specialSpec(e.type);
   if(e.type==="stables"||e.type==="dog-kennel"){e.specialStock=spec.capacity??4;e.specialProgress=0;}
  }
@@ -59,6 +64,15 @@ export function createMatch(players,now=Date.now()){
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
  function buildingAt(type,side,x,y,initial=false){
   const r=MATCH_BUILDINGS[type],t=worldToCell(grid,{x,y});if(!t)return null;
+  if(/^(wall-|gate-)/.test(type)||["moat-plan","bridge","drawbridge"].includes(type)){
+   if(!canPlaceFortification(grid,t.col,t.row,type)||(type==="moat-plan"&&!isDiggableTerrain(t.terrain)))return null;
+   const bridge=type==="bridge"||type==="drawbridge",p=worldPositionForCell(grid,t.col,t.row);
+   if(!p||[...entities.values()].some(e=>e.kind==="unit"&&e.health>0&&distance(e,p)<38||e.fortificationKind&&e.gridCol===t.col&&e.gridRow===t.row&&!(bridge&&e.fortificationKind==="moat")))return null;
+   if(bridge&&![...entities.values()].some(e=>e.fortificationKind==="moat"&&e.gridCol===t.col&&e.gridRow===t.row))return null;
+   const e=coreEntity({id:"e"+(++serial),side,kind:"building",type,...p,hp:r.hp,maxHp:r.hp,size:1,width:1,height:1,gateOpen:type==="drawbridge",gateAutoClose:true,workProgress:0});
+   if(!applyFortificationToTile(grid,e))return null;entities.set(e.id,e);if(bridge){const moat=[...entities.values()].find(m=>m.fortificationKind==="moat"&&m.gridCol===t.col&&m.gridRow===t.row);if(moat)finishMoatWorkCore([...entities.values()],moat.id);}return e;
+  }
+  if(type==="stairs"&&!owned(side,"building").some(e=>(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low")&&distance(e,{x,y})<=grid.tileWidth*1.1))return null;
   const allowed=buildingAllowedTerrainForId(type)??(r.production&&PRODUCTION_RECIPES[r.production].source==="oasis"?"oasis":undefined);
   if(!initial&&allowed&&t.terrain!==allowed)return null;
   if(!initial&&type==="woodcutter"&&!grid.tiles.some(q=>q.terrain==="forest"&&Math.hypot((q.col+.5)*25-x,(q.row+.5)*25-y)<=PRODUCTION_RECIPES.woodcutter.sourceRange))return null;
@@ -162,12 +176,14 @@ export function createMatch(players,now=Date.now()){
   const crowd=new MovementCrowd(moving.filter(u=>!u.garrisonId));let plans=4;
   for(let i=0;i<moving.length;i++){const u=moving[(routeCursor+i)%moving.length];advanceCombatMovement(grid,u,STEP,crowd,()=>{if(plans<=0)return false;plans--;return true;});}
   if(moving.length)routeCursor=(routeCursor+4)%moving.length;
+  advanceGarrisons(grid,live);
+  advanceMoatWork(grid,live,STEP,e=>{if(!completeMoatState(grid,e))return false;e.type="moat";e.structureType="moat";return true;},e=>{entities.delete(e.id);detachBuilding(e);});
   for(const s of sides)refreshEconomy(s);
   const deadLords=new Set();
   for(const e of entities.values())if(e.hp<=0){
    if(e.type==="lord")deadLords.add(e.side);
    if(e.kind==="building"){
-    releaseBuildingFootprint(grid,e);detachBuilding(e);
+    releaseGarrisonCore(grid,[...entities.values()],e);if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);detachBuilding(e);
    }
    entities.delete(e.id);
   }
@@ -187,14 +203,16 @@ export function createMatch(players,now=Date.now()){
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
   const s=sides[side];if(!s)fail("Brak gracza.",403);
-  if(["move","attack","stop","attack-move","stance"].includes(c.type)){
+  if(["move","attack","stop","attack-move","stance","garrison","moat"].includes(c.type)){
    if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>MAX_ORDERS||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
    if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0))fail("Nieprawidłowy cel ataku.");
-   const leaveGarrison=unit=>{unit.garrisonId=undefined;unit.garrisonTargetId=undefined;};
+   const leaveGarrison=unit=>leaveGarrisonCore(grid,[...entities.values()],unit);
+   if(c.type==="garrison"){const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.");issueGarrisonCore(grid,[...entities.values()],units,b);return;}
+   if(c.type==="moat"){const b=find(c.building);if(!b||!["dig","fill"].includes(c.mode)||!units.map(u=>assignMoatWorkCore(grid,[...entities.values()],u,b,c.mode)).some(Boolean))fail("Brak dostępnej pracy przy fosie.");return;}
    if(c.type==="stance"&&!["stand-ground","defensive","aggressive"].includes(c.stance))fail("Nieprawidłowa postawa.");
    if(c.type==="attack")for(const u of units)orderAttack(grid,u,target,leaveGarrison);
    if(c.type==="stop")for(const u of units)orderStop(u);
@@ -203,7 +221,11 @@ export function createMatch(players,now=Date.now()){
    return;
   }
   if(c.type==="build"){
-   if(!has(MATCH_BUILDINGS,c.building)||c.building==="keep"||!point(c.x,c.y))fail("Nieprawidłowa budowla.");
+   if(c.building==="crenellations"){
+    const tile=worldToCell(grid,c),wall=owned(side,"building").find(e=>["wall-high","wall-low"].includes(e.fortificationKind)&&e.gridCol===tile?.col&&e.gridRow===tile?.row&&!e.crenellated);
+    if(!wall||!spendConstruction(s.economy,{wood:0,stone:5,gold:0}))fail("Blanki wymagają własnego muru i 5 kamienia.");wall.crenellated=true;wall.maxHealth+=100;wall.health+=100;refreshEconomy(s);return;
+   }
+   if(!has(MATCH_BUILDINGS,c.building)||c.building==="keep"||c.building==="moat"||!point(c.x,c.y))fail("Nieprawidłowa budowla.");
    const rule=MATCH_BUILDINGS[c.building],buildings=owned(side,"building");
    if(buildings.length>=MAX_BUILDINGS)fail("Limit budynków.");
    const keep=buildings.find(b=>b.type==="keep");
@@ -213,7 +235,7 @@ export function createMatch(players,now=Date.now()){
    const placement=production?resolveProductionPlacement(grid,[...entities.values()],s.economy,activeMap.hunting,c.building,c.x,c.y):null;
    if(production&&!placement)fail("Nieprawidłowy teren lub brak źródła surowców.");
    const e=buildingAt(c.building,side,c.x,c.y);if(!e)fail("Pole zajęte lub niedostępne.");
-   if(!spendConstruction(s.economy,{wood:rule.wood,stone:rule.stone,gold:rule.gold,pitch:c.building==="tar-pit"?1:0})){releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
+   if(!spendConstruction(s.economy,{wood:rule.wood,stone:rule.stone,gold:rule.gold,pitch:c.building==="tar-pit"?1:0})){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
    attachWorksite(s,e,placement?.source);refreshEconomy(s);return;
   }
   if(c.type==="recruit"){
@@ -231,11 +253,15 @@ export function createMatch(players,now=Date.now()){
    if(!b||b.side!==side||!OUTPUT_VARIANTS[b.type]?.includes(c.resource))fail("Nieprawidłowy warsztat lub produkt.",403);
    b.output=c.resource;const site=s.economy.worksites.find(w=>w.id===b.id);if(site)site.outputVariant=c.resource;return;
   }
+  if(c.type==="special"){
+   const b=find(c.building);if(!b||b.side!==side||b.kind!=="building")fail("Wymagany własny budynek.",403);
+   activateSpecial(grid,[...entities.values()],fireSystem,b,{launch:(unit,target,damage)=>projectiles.push(createBattleProjectile(unit,target,damage,[...entities.values()])),spendPitch:()=>spendStoredResource(s.economy,"pitch",1),spawnDog:(building)=>spawn("dogs",side,building)});refreshEconomy(s);return;
+  }
   if(c.type==="gate"){
-   const b=find(c.building);if(!b||b.side!==side||!b.type.startsWith("gate-"))fail("Wymagana własna brama.",403);
+   const b=find(c.building);if(!b||b.side!==side||!(b.type.startsWith("gate-")||b.type==="drawbridge"))fail("Wymagana własna brama.",403);
    const tile=worldToCell(grid,b);
    if(b.gateOpen&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&worldToCell(grid,e)===tile))fail("Brama jest zajęta.");
-   b.gateOpen=!b.gateOpen;tile.walkable=b.gateOpen;return;
+   setFortificationGate(grid,b,!b.gateOpen);return;
   }
   if(c.type==="trade"){
    const b=find(c.building),r=RESOURCE_DEFINITIONS[c.resource];
@@ -253,7 +279,9 @@ export function createMatch(players,now=Date.now()){
   }
   if(c.type==="demolish"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
-   b.hp=0;releaseBuildingFootprint(grid,b);entities.delete(b.id);detachBuilding(b);return;
+   if(b.type==="moat"&&[...entities.values()].some(e=>["bridge","drawbridge"].includes(e.type)&&e.gridCol===b.gridCol&&e.gridRow===b.gridRow))fail("Najpierw usuń most.");
+   const storage=s.economy.logistics.storages.find(o=>o.id===b.id);if(storage&&Object.values(storage.inventory).some(n=>n>0))fail("Najpierw opróżnij magazyn.");
+   releaseGarrisonCore(grid,[...entities.values()],b);b.hp=0;if(b.fortificationKind)removeFortificationFromTile(grid,b);else releaseBuildingFootprint(grid,b);entities.delete(b.id);detachBuilding(b);return;
   }
   fail("Nieznany rozkaz.");
  }
@@ -261,7 +289,7 @@ export function createMatch(players,now=Date.now()){
   return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected,economy})=>({side,nick,stock:{...stock},population,housing,employed,connected,popularity:economy.popularity,month:economy.month})),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:attackTargetId,gateOpen,progress,workers,waiting}))};
+   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock}))};
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
 }

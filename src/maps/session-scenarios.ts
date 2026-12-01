@@ -9,11 +9,11 @@ export const STARTS=[{x:1050,y:900,dir:1},{x:2400,y:900,dir:-1}] as const;
 export function scenarioStarts(config:ScenarioConfig){
  const count=config.participants??2;
  if(config.id==="imported-map-one")return [{...MAP_ONE.start.keep,dir:1},{...MAP_ONE.start.enemyKeep,dir:-1}];
- return [...STARTS,...(count>2?[{x:1050,y:3200,dir:1},{x:2400,y:3200,dir:-1}].slice(0,count-2):[])];
+ return [...STARTS.slice(0,count),...(count>2?[{x:1050,y:3200,dir:1},{x:2400,y:3200,dir:-1}].slice(0,count-2):[])];
 }
 export function validateScenario(config:ScenarioConfig):void{
  const count=config.participants??2;
- if(!Number.isInteger(count)||count<2||count>4||(count>2&&config.id!=="frontier-balanced")||!SCENARIO_CATALOG.some(s=>s.id===config.id)||!MAP_SIDE_OPTIONS.some(n=>n===config.size)||(config.id==="imported-map-one"&&config.size!==200))throw new RangeError("Nieobsługiwana mapa sesji.");
+ if(!Number.isInteger(count)||count<1||count>4||(count!==2&&config.id!=="frontier-balanced")||!SCENARIO_CATALOG.some(s=>s.id===config.id)||!MAP_SIDE_OPTIONS.some(n=>n===config.size)||(config.id==="imported-map-one"&&config.size!==200))throw new RangeError("Nieobsługiwana mapa sesji.");
 }
 const patches:readonly {dx:number;dy:number;rx:number;ry:number;terrain:TerrainKind}[]=[
  {dx:150,dy:150,rx:110,ry:110,terrain:"oasis"},

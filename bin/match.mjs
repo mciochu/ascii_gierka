@@ -1,4 +1,4 @@
-import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle} from "../src/engine/economy-rules.ts";
+import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "../src/engine/economy-rules.ts";
 import {horseStockAfter} from "../src/engine/special-buildings.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "../src/engine/grid.ts";
 import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,buildingAllowedTerrainForId} from "../src/engine/placement.ts";
@@ -128,8 +128,7 @@ export function createMatch(players,now=Date.now()){
      e.progress+=STEP;
      if(e.progress+1e-8>=recipe.cycleSeconds){e.progress=0;e.cycles++;
       if(input)s.stock[input.resource]-=input.amount;
-      s.stock[recipe.output.resource]=Math.min(99999,s.stock[recipe.output.resource]+recipe.output.amount);
-      if(recipe.byproduct&&e.cycles%recipe.byproduct.everyCycles===0)s.stock[recipe.byproduct.resource]+=recipe.byproduct.amount;
+      for(const batch of productionBatch(rule.production,e.cycles,e.output))s.stock[batch.resource]=Math.min(99999,s.stock[batch.resource]+batch.amount);
      }
     }
    }
@@ -250,7 +249,7 @@ export function createMatch(players,now=Date.now()){
   if(c.type==="trade"){
    const b=find(c.building),r=RESOURCE_DEFINITIONS[c.resource];
    if(!b||b.side!==side||b.type!=="market"||!has(RESOURCE_DEFINITIONS,c.resource)||!r||!["buy","sell"].includes(c.direction)||![1,5].includes(c.quantity)||!r.buyPrice||!r.sellPrice)fail("Nieprawidłowa transakcja.");
-   const n=c.quantity,price=n*(c.direction==="buy"?r.buyPrice:r.sellPrice);
+   const n=c.quantity,price=marketQuote(c.resource,n,c.direction);if(price===undefined)fail("Nieprawidłowa transakcja.");
    if(c.direction==="buy"){
     if(s.stock.gold<price||!owned(side,"building").some(o=>MATCH_BUILDINGS[o.type].storage===r.storage))fail("Brak złota lub magazynu.");
     s.stock.gold-=price;s.stock[c.resource]+=n;

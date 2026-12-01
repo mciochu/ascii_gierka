@@ -53,11 +53,13 @@ export function createMatchStock():Stock{
 export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string}
 export interface MatchPlayer {side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
-export interface MatchSnapshot {tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[]}
+export interface MatchSnapshot {tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];fires?:import("../engine/fire-system.ts").FireCellSave[]}
 export type MatchCommand =
- | {type:"move";ids:string[];x:number;y:number}
+ | {type:"move";ids:string[];x:number;y:number;queued?:boolean}
  | {type:"attack";ids:string[];target:string}
  | {type:"stop";ids:string[]}
+ | {type:"attack-move";ids:string[];x:number;y:number}
+ | {type:"stance";ids:string[];stance:"stand-ground"|"defensive"|"aggressive"}
  | {type:"build";building:string;x:number;y:number}
  | {type:"recruit";unit:string;building:string}
  | {type:"output";building:string;resource:Resource}

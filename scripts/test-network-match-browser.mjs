@@ -7,7 +7,7 @@ import {resolveFootprintPlacement} from "../src/engine/placement.ts";
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
 const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4399/dominium/",out=resolve(process.env.DOMINIUM_TEST_OUTPUT||"/tmp/dominium-chat-tests");
 await mkdir(out,{recursive:true});
-const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
+const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const errors=[],checks=[];
 async function open(width,height,nick){
  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1}),page=await context.newPage();

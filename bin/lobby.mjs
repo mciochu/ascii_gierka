@@ -41,6 +41,13 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     if(!p)fail(401,"Sesja pokoju wygasła. Dołącz ponownie.");
     p.seen=now();return p;
   }
+  function advanceAll(){
+    prune();
+    const timestamp=now();
+    for(const room of rooms.values())if(room.match?.phase==="playing"){
+      room.match.advance(timestamp,room.players.filter(q=>q.seen>=timestamp-15000).map(q=>q.id));
+    }
+  }
   function handle(action,body){
     prune();
     if(action==="list")return {rooms:[...rooms.values()].filter(r=>r.visibility==="public"&&!r.match).map(r=>({code:r.code,name:r.name,host:r.players.find(p=>p.id===r.hostId)?.nick??"",players:r.players.length,capacity:MAX_PLAYERS})).sort((a,b)=>Number(a.players>=a.capacity)-Number(b.players>=b.capacity))};
@@ -91,7 +98,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     else if(action!=="state")fail(404,"Nieznana operacja.");
     return {room:view(room,p)};
   }
-  return {handle};
+  return {handle,advanceAll};
 }
 const actions=new Set(["list","create","join","state","ready","leave","start","match","command"]);
 export function createLobbyHandler(store=createLobbyStore()){

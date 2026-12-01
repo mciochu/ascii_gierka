@@ -1,0 +1,29 @@
+# DOMINIUM unified engine migration
+
+Baseline: bbfed7c217c2f5207470ebd5d7db7fe63557caf7. Development branch only; do not deploy before full verification.
+
+## Baseline findings
+- main.ts (204165 bytes) still owns a separate local simulation, save format and UI mutations.
+- game-session.mjs (21675 bytes) uses a two-side match model and a fixed 200x200 map. Shared battle/economy helpers do not make these the same session.
+- The existing unified-game-core test checks source text and individual shared helpers, not local/server replay parity.
+- network-inspector.ts and replicated-world.ts remain separate projections.
+- Match rules depended on the multiplayer directory; the registry was partly derived from UI catalog.
+- HTTP requests drove the server clock. Unfiltered snapshots exposed assassins.
+
+## First increment
+- Move the existing combined definitions into engine/game-definitions.ts with compatibility re-export. This is not yet a single canonical catalog: the local build controller and UI dependency remain.
+- Add an independent server tick scheduler; retain request-time advancement for compatibility, using the same clock. Disconnect pause policy remains unchanged.
+- Filter assassin visibility using the battle spatial index and reject attacks on concealed targets. Remove hidden target IDs from snapshots. This is not a full information-security audit.
+- Reject invalid participant IDs before surrender or snapshot.
+- Add regression tests for these cases; execution is required before merge.
+
+## Remaining migration gates
+1. Full behavior inventory and baseline verification; no deletion of functioning systems.
+2. Extract authoritative session, commands, faction ownership and complete canonical definitions; remove UI dependency.
+3. Move local economy, building, recruitment, movement, warfare, AI and saves into that session without losing behavior.
+4. Switch both local and remote runtime to the same API. Compare deterministic command replays and state hashes.
+5. WebSocket transport, sequencing, reconnection, deltas and secure filtered views.
+6. Shared HUD and renderer; map balance, AI and siege mechanics; performance and save migration.
+7. Full regression, multiplayer, browser, seven-resolution visual and performance verification before merge and one deployment.
+
+Do not treat this increment as full singleplayer/multiplayer unification. No production deployment.

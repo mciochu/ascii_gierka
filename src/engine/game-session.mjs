@@ -20,7 +20,8 @@ import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "./grid.ts";
 import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,buildingAllowedTerrainForId} from "./placement.ts";
 import {unitCombatStats} from "./warfare.ts";
-import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,foodTotal} from "../multiplayer/rules.ts";
+import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,foodTotal} from "./game-definitions.ts";
+import {CombatSpatialIndex} from "./unit-ai.ts";
 
 const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=70, MAX_ORDERS=64;
 const WIDTH=MATCH_MAP.size*25;
@@ -196,16 +197,16 @@ export function createMatch(players,now=Date.now()){
  function command(side,c){
   if(phase!=="playing")fail("Mecz już się zakończył.",409);
   if(!c||typeof c!=="object"||Array.isArray(c))fail("Nieprawidłowy rozkaz.");
+  const s=Number.isInteger(side)?sides[side]:undefined;if(!s)fail("Brak gracza.",403);
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
-  const s=sides[side];if(!s)fail("Brak gracza.",403);
   if(["move","attack","stop","attack-move","stance","garrison","moat"].includes(c.type)){
    if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>MAX_ORDERS||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
    if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
-   if(c.type==="attack"&&(!target||target.side===side||target.hp<=0))fail("Nieprawidłowy cel ataku.");
+   if(c.type==="attack"&&(!target||target.side===side||target.hp<=0||!new CombatSpatialIndex([...entities.values()]).visibleTo(grid,target,units[0].team)))fail("Nieprawidłowy cel ataku.");
    const leaveGarrison=unit=>leaveGarrisonCore(grid,[...entities.values()],unit);
    if(c.type==="garrison"){const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.");issueGarrisonCore(grid,[...entities.values()],units,b);return;}
    if(c.type==="moat"){const b=find(c.building);if(!b||!["dig","fill"].includes(c.mode)||!units.map(u=>assignMoatWorkCore(grid,[...entities.values()],u,b,c.mode)).some(Boolean))fail("Brak dostępnej pracy przy fosie.");return;}
@@ -282,10 +283,15 @@ export function createMatch(players,now=Date.now()){
   fail("Nieznany rozkaz.");
  }
  function snapshot(side){
+  if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);
+  const index=new CombatSpatialIndex([...entities.values()]);
+  const team=side===0?"player":"enemy";
+  const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
+  const visibleIds=new Set(visible.map(e=>e.id));
   return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected,economy})=>({side,nick,stock:{...stock},population,housing,employed,connected,popularity:economy.popularity,month:economy.month})),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock}))};
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
 }

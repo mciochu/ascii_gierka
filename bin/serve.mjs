@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { createLobbyHandler } from "./lobby.mjs";
+import { createLobbyHandler, createLobbyStore } from "./lobby.mjs";
 import { createReadStream, statSync, readFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 
@@ -30,7 +30,8 @@ function exists(file) {
 // Run the same WASM economy as the original browser simulation.
 const {initRustEngine}=await import("../src/engine/rust-engine.ts");
 await initRustEngine(readFileSync(resolve(root,"wasm/dominium_engine.wasm")));
-const lobby = createLobbyHandler();
+const store = createLobbyStore();
+const lobby = createLobbyHandler(store);
 const server = createServer(async (req, res) => {
   let pathname;
   try {
@@ -96,6 +97,11 @@ const server = createServer(async (req, res) => {
   });
   stream.pipe(res);
 });
+
+// Simulation advances independently of incoming HTTP requests.
+const simulationTimer=setInterval(()=>store.advanceAll(),100);
+simulationTimer.unref();
+server.on("close",()=>clearInterval(simulationTimer));
 
 server.listen(port, host, () => {
   console.log(`DOMINIUM static server on http://${host}:${port}; root=${root}`);

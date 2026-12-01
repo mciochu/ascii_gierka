@@ -61,3 +61,36 @@ test("battle commands cause server-side damage and can end a match by killing a 
  assert.equal(remaining,undefined,"the opposing lord is killed by actual combat");
  assert.equal(b.phase,"finished");assert.equal(b.winner,0);
 });
+
+test("lobby scheduler advances match without client polling and does not double-step",()=>{
+ let now=100;const store=createLobbyStore({now:()=>now});
+ const a=store.handle("create",{nick:"Host",name:"Duel"}),b=store.handle("join",{nick:"Guest",code:a.room.code});
+ const body=(p,extra={})=>({code:a.room.code,token:p.token,...extra});
+ store.handle("ready",body(a,{ready:true}));store.handle("ready",body(b,{ready:true}));store.handle("start",body(a));
+ const initial=store.handle("match",body(a)).match.tick;
+ for(let i=0;i<20;i++){now+=100;store.advanceAll();}
+ const after=store.handle("match",body(a)).match.tick;
+ assert.equal(after,initial+20);
+ assert.equal(store.handle("match",body(b)).match.tick,after);
+});
+test("invalid participant cannot surrender or request a snapshot",()=>{
+ const {m}=fixture();
+ assert.throws(()=>m.command(9,{type:"surrender"}),{status:403});
+ assert.throws(()=>m.snapshot(9),{status:403});
+ assert.equal(m.snapshot(0).phase,"playing");
+});
+test("undetected assassins are not transmitted to opposing clients or targetable by guessed id",()=>{
+ const {m}=fixture(),a=m.snapshot(0),keep=a.entities.find(e=>e.side===0&&e.type==="keep");
+ let camp;
+ for(let y=-300;y<=300&&!camp;y+=50)for(let x=-300;x<=300&&!camp;x+=50){
+  try{m.command(0,{type:"build",building:"mercenary-camp",x:keep.x+x,y:keep.y+y});camp=m.snapshot(0).entities.find(e=>e.side===0&&e.type==="mercenary-camp");}catch(e){if(!e.status)throw e;}
+ }
+ assert.ok(camp);
+ m.command(0,{type:"recruit",building:camp.id,unit:"assassins"});
+ const assassin=m.snapshot(0).entities.find(e=>e.type==="assassins");
+ assert.ok(assassin);
+ const opponent=m.snapshot(1);
+ assert.ok(!opponent.entities.some(e=>e.id===assassin.id));
+ const enemy=opponent.entities.find(e=>e.side===1&&e.type==="spearmen");
+ assert.throws(()=>m.command(1,{type:"attack",ids:[enemy.id],target:assassin.id}));
+});

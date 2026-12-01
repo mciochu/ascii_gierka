@@ -3,7 +3,7 @@ import type { GameEntity } from "./world.ts";
 import { routeToExact } from "./movement.ts";
 export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
-export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers"]);
+export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers"]);
 export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");

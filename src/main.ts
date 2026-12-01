@@ -3623,66 +3623,7 @@ app.ticker.add((ticker) => {
     minimapRefresh = 0;
     renderMinimap();
   }
-  if(networkRuntime){replicatedWorld?.interpolate(deltaSeconds);effulgence.update(performance.now()/1000);effulgence.render();renderSelectionOverlay();return;}
-  if (paused) {
-    updateVillagerVisuals(0, false);
-    effulgence.update(performance.now() / 1000);
-    effulgence.render();
-    renderSelectionOverlay();
-    return;
-  }
-  const populationBeforeTick = simulation.population;
-  const reports = advanceSimulation(simulation, deltaSeconds);
-  if (simulation.elapsedSeconds >= nextMarketTrade) {
-    nextMarketTrade = simulation.elapsedSeconds + 5;
-    if (gameOutcome === "playing" && Object.keys(marketThresholds).length && entities.some((entity) =>
-      entity.team === "player" && entity.kind === "building" && entity.health > 0 && entity.id.startsWith("market-")
-    )) {
-      simulation.gold = runMarketOrders(simulation.logistics, simulation.gold, marketThresholds);
-      syncResourceCounters(simulation);
-      setResources();
-      contextContent.querySelectorAll<HTMLElement>("[data-market-stock]").forEach((label) => {
-        const resource = label.dataset.marketStock as ResourceId;
-        label.textContent = wholeStock(totalResource(simulation, resource));
-      });
-    }
-  }
-  const botBuilds = advanceBotLordEconomy(botEconomy, simulation.elapsedSeconds);
-  for (const build of botBuilds) {
-    if (build.kind === "watchtower" && !buildBotWatchtower(build)) {
-      refundBotResources(botEconomy, BOT_WATCHTOWER_COST);
-      botEconomy.towerCount = Math.max(0, botEconomy.towerCount - 1);
-    }
-  }
-  const botRaid = advanceBotLord(botLordState, simulation.elapsedSeconds);
-  if (botRaid) launchBotRaid(botRaid);
-  updateVillagerVisuals(deltaSeconds);
-  if (simulation.population !== populationBeforeTick && reports.length === 0) {
-    const change = simulation.population > populationBeforeTick ? "Nowy mieszkaniec dotarł do ogniska." : "Mieszkaniec opuścił zamek.";
-    setStatus(change + " Ludność: " + simulation.population + "/" + simulation.housing + ", bezrobotni: " + simulation.unemployed + ".");
-  }
-  if (reports.length) {
-    const latest = reports[reports.length - 1]!;
-    setResources();
-    const monthLabel = document.querySelector<HTMLElement>("#month-value");
-    const populationLabel = document.querySelector<HTMLElement>("#population-value");
-    const popularityLabel = document.querySelector<HTMLElement>("#popularity-value");
-    if (monthLabel) monthLabel.textContent = `M${simulation.month}`;
-    if (populationLabel) populationLabel.textContent = `${simulation.population}/${simulation.housing}`;
-    if (popularityLabel) { popularityLabel.textContent = wholeNumber(simulation.popularity); popularityLabel.style.color = simulation.popularity >= 50 ? "#87966b" : "#a63832"; }
-    updateScribe();
-    updateVillagerVisuals(0);
-    setStatus(`Rozliczenie miesiąca ${latest.month - 1}: żywność −${wholeNumber(latest.foodConsumed)}, złoto ${signedWhole(latest.taxes)}${latest.bribeCost ? `, łapówka −${wholeNumber(latest.bribeCost)}` : ""}, popularność ${signedWhole(latest.popularityChange)}. ${latest.messages.join(" ")}`);
-  }
-  updateCombat(deltaSeconds);
-  moatUiRefresh += deltaSeconds;
-  if (moatUiRefresh >= 0.4) {
-    moatUiRefresh = 0;
-    if (allSelected().some((entity) =>
-      entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat" ||
-      entity.id === "enemy-stockpile" || !!specialBuildingType(entity.id)
-    )) renderSelectionPanel();
-  }
+  replicatedWorld?.interpolate(deltaSeconds);
   effulgence.update(performance.now() / 1000);
   effulgence.render();
   renderSelectionOverlay();
@@ -3700,7 +3641,6 @@ if (initialMonth) initialMonth.textContent = `M${simulation.month}`;
 if (initialPopulation) initialPopulation.textContent = `${simulation.population}/${simulation.housing}`;
 if (initialPopularity) initialPopularity.textContent = wholeNumber(simulation.popularity);
 renderBuildCategory();
-if(!networkRuntime)updateVillagerVisuals(0);
 renderMinimap();
 updateScribe();
 const viewportObserver=new ResizeObserver(resizeGameViewport);

@@ -73,7 +73,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
       if(room.match)fail(409,"Mecz już rozpoczęty.");
       if(p.id!==room.hostId)fail(403,"Tylko gospodarz może rozpocząć mecz.");
       if(room.players.length!==2||!room.players.every(q=>q.ready&&q.seen>=now()-15000))fail(409,"Obaj gracze muszą być połączeni i gotowi.");
-      if([...rooms.values()].filter(r=>r.match?.phase==="playing").length>=20)fail(503,"Limit aktywnych meczów.");
+      if([...rooms.values()].filter(r=>!!r.match).length>=20)fail(503,"Limit aktywnych meczów.");
       room.match=createMatch(room.players,now());
       return {room:view(room,p)};
     }

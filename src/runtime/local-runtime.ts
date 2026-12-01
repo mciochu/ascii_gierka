@@ -1,6 +1,6 @@
 import {createLocalSession,type SessionParticipant} from "../engine/local-session.mjs";
 import {initRustEngine} from "../engine/rust-engine.ts";
-import {setGameRuntime,type NetworkRuntime} from "../multiplayer/shared-runtime.ts";
+import {setGameRuntime,type GameRuntime} from "./game-runtime.ts";
 import type {MatchSnapshot} from "../engine/game-definitions.ts";
 import type {ScenarioConfig} from "../maps/session-scenarios.ts";
 
@@ -11,7 +11,7 @@ export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<void>
  const key="dominium.session.v1."+scenario.id+"."+scenario.size+((scenario.participants??2)!==2?"."+scenario.participants:"");
  const view=():MatchSnapshot=>({...session.snapshot(),paused});
  const advance=()=>{const now=performance.now();if(!paused){clock+=Math.min(500,Math.max(0,now-wall))*rate/40;session.advance(clock);}wall=now;return view();};
- const runtime:NetworkRuntime={
+ const runtime:GameRuntime={
   mode:"local",initial:view(),get closed(){return closed;},
   fetch:async()=>advance(),
   command:async command=>{advance();if(paused)throw Error("Gra jest wstrzymana.");return session.command(command);},

@@ -242,7 +242,7 @@ function makeUnit(
     assassins: "assassin", raiders: "raider", archers: "archer", "arab-archers": "arab-archer",
     crossbowmen: "crossbowman", cavalry: "cavalry", knights: "knight", "horse-archers": "horse-archer",
     lord: "lord", sergeants: "sergeant", scouts: "scout", engineers: "engineer",
-    miners: "miner", laddermen: "ladderman", messengers: "messenger", priests: "priest", villagers: "villager",
+    miners: "miner", laddermen: "ladderman", dogs:"war-dog", messengers: "messenger", priests: "priest", villagers: "villager",
     "banner-bearers": "banner-bearer"
   };
   const faction = team === "enemy" ? "enemy" : team === "neutral" ? "neutral" : "order";
@@ -315,7 +315,8 @@ export function createFortification(
     addGlyph(group, { char: "░", x: 0, y: 0, size: 18, color: "#08758b", alpha: 0.92, material: "terrain" });
     addGlyph(group, { char: "·", x: 0, y: 6, size: 8, color: "#75cddd", alpha: 0.65, material: "terrain" });
   } else if (kind === "bridge" || kind === "drawbridge") {
-    addGlyph(group, { char: kind==="drawbridge"?"╫":"╪", x: 0, y: -1, size: 18, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
+    const deck=addGlyph(group, { char: kind==="drawbridge"?"╫":"╪", x: 0, y: -1, size: 18, color: "#d2ae72", alpha: 0.98, weight: "bold", material: "building" });
+    if(kind==="drawbridge")deck.label="drawbridge-deck";
     addGlyph(group, { char: "═", x: 0, y: 5, size: 14, color: "#936b45", alpha: 0.92, material: "building" });
   } else {
     const isGate = kind === "gate-small" || kind === "gate-large";
@@ -417,6 +418,7 @@ export function createCombatUnit(
     scouts: { name: "Zwiadowca", role: "ZWIAD", description: "Lekki zwiadowca poruszający się przed głównymi siłami." },
     engineers: { name: "Inżynier", role: "WSPARCIE · INŻYNIER", description: "Specjalista od machin i prac oblężniczych." },
     miners: { name: "Kopacz", role: "WSPARCIE · PODKOPY", description: "Podkopuje fortyfikacje; bardzo duże obrażenia murów." },
+    dogs:{name:"Pies bojowy",role:"OBRONA · PIES",description:"Uwolniony pies automatycznie atakuje przeciwnika w pobliżu."},
     laddermen: {name:"Drabiniarz",role:"WSPARCIE · DRABINA",description:"Umożliwia piechocie wejście na mur w pobliżu."},
     messengers: { name: "Posłaniec", role: "WSPARCIE · ŁĄCZNIK", description: "Szybki posłaniec przenoszący rozkazy." },
     priests: { name: "Kapłan", role: "DUCHOWNY", description: "Duchowny wspierający mieszkańców i wojsko." },
@@ -542,7 +544,7 @@ export function createWorld(root: Container): WorldState {
   const entities: GameEntity[] = [];
   const updateEntityVisualElevation = (target: GameEntity): void => {
     const tile = worldToCell(grid, target);
-    const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep;
+    const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep + (target.garrisonId?22:0);
     target.group.position.set(target.x, target.y);
     setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
   };

@@ -186,7 +186,7 @@ test("building glyphs form a regular grid and stay inside their reserved footpri
     "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
     "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
     "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer",
-    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk"
+    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk", "ladderman", "war-dog"
   ]);
   for (const kind of TEUTONIC_ASSET_KINDS.filter(kind => !unitKinds.has(kind))) {
     for (const footprint of footprintOptions) {
@@ -234,7 +234,7 @@ test("GPU quads are hard-clipped to each exact footprint, including legacy verti
     "knight", "sergeant", "spearman", "crossbowman", "archer", "cavalry", "villager",
     "priest", "lord", "banner-bearer", "scout", "engineer", "miner", "messenger",
     "swordsman", "maceman", "slave", "assassin", "raider", "arab-archer", "horse-archer",
-    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk"
+    "pikeman", "slinger", "arab-swordsman", "fire-thrower", "black-monk", "ladderman", "war-dog"
   ]);
 
   for (const kind of TEUTONIC_ASSET_KINDS.filter(kind => !unitKinds.has(kind))) {

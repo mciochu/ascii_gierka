@@ -1,4 +1,5 @@
 import { randomBytes, randomInt } from "node:crypto";
+import {createMatch,MatchError} from "./match.mjs";
 
 const ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_ROOMS=300, MAX_PLAYERS=2, TTL=120_000;
@@ -16,6 +17,8 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
   function prune(){
     const cutoff=now()-TTL;
     for(const [code,room] of rooms){
+      const expired=room.players.filter(p=>p.seen<cutoff);
+      if(room.match?.phase==="playing")for(const p of expired)room.match.surrender(room.match.sideOf(p.id),"Przeciwnik utracił połączenie.");
       room.players=room.players.filter(p=>p.seen>=cutoff);
       if(!room.players.length){rooms.delete(code);continue;}
       if(!room.players.some(p=>p.id===room.hostId))room.hostId=room.players[0].id;
@@ -26,7 +29,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
   }
   function view(room,p){
     return {code:room.code,name:room.name,hostId:room.hostId,selfId:p.id,capacity:MAX_PLAYERS,visibility:room.visibility,
-      players:room.players.map(({id,nick,ready})=>({id,nick,ready})),phase:"lobby"};
+      players:room.players.map(({id,nick,ready})=>({id,nick,ready})),phase:room.match?.phase??"lobby"};
   }
   function getRoom(raw){
     const code=codeOf(raw);
@@ -40,7 +43,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
   }
   function handle(action,body){
     prune();
-    if(action==="list")return {rooms:[...rooms.values()].filter(r=>r.visibility==="public").map(r=>({code:r.code,name:r.name,host:r.players.find(p=>p.id===r.hostId)?.nick??"",players:r.players.length,capacity:MAX_PLAYERS})).sort((a,b)=>Number(a.players>=a.capacity)-Number(b.players>=b.capacity))};
+    if(action==="list")return {rooms:[...rooms.values()].filter(r=>r.visibility==="public"&&!r.match).map(r=>({code:r.code,name:r.name,host:r.players.find(p=>p.id===r.hostId)?.nick??"",players:r.players.length,capacity:MAX_PLAYERS})).sort((a,b)=>Number(a.players>=a.capacity)-Number(b.players>=b.capacity))};
     if(action==="create"){
       if(rooms.size>=MAX_ROOMS)fail(503,"Limit pokoi osiągnięty. Spróbuj później.");
       const p=player(body.nick),name=clean(body.name,2,36,"Nazwa pokoju");
@@ -53,6 +56,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     }
     const room=getRoom(body.code);
     if(action==="join"){
+      if(room.match)fail(409,"Mecz już się rozpoczął.");
       if(room.players.length>=MAX_PLAYERS)fail(409,"Pokój jest pełny.");
       const p=player(body.nick);
       if(room.players.some(o=>o.nick.toLocaleLowerCase("pl")===p.nick.toLocaleLowerCase("pl")))fail(409,"Ten nick jest już zajęty w pokoju.");
@@ -60,17 +64,36 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     }
     const p=auth(room,body.token);
     if(action==="leave"){
+      if(room.match?.phase==="playing")room.match.surrender(room.match.sideOf(p.id),"Przeciwnik opuścił mecz.");
       room.players=room.players.filter(o=>o!==p);
       if(!room.players.length)rooms.delete(room.code);else if(room.hostId===p.id)room.hostId=room.players[0].id;
       return {ok:true};
     }
-    if(action==="ready"){if(typeof body.ready!=="boolean")fail(400,"Nieprawidłowy stan gotowości.");p.ready=body.ready;}
+    if(action==="start"){
+      if(room.match)fail(409,"Mecz już rozpoczęty.");
+      if(p.id!==room.hostId)fail(403,"Tylko gospodarz może rozpocząć mecz.");
+      if(room.players.length!==2||!room.players.every(q=>q.ready&&q.seen>=now()-15000))fail(409,"Obaj gracze muszą być połączeni i gotowi.");
+      if([...rooms.values()].filter(r=>r.match?.phase==="playing").length>=20)fail(503,"Limit aktywnych meczów.");
+      room.match=createMatch(room.players,now());
+      return {room:view(room,p)};
+    }
+    if(action==="match"||action==="command"){
+      if(!room.match)fail(409,"Mecz nie został rozpoczęty.");
+      const side=room.match.sideOf(p.id);if(side===undefined)fail(403,"Nie jesteś graczem tego meczu.");
+      room.match.advance(now(),room.players.filter(q=>q.seen>=now()-15000).map(q=>q.id));
+      if(action==="command"){
+        if(p.lastCommand!==undefined&&now()-p.lastCommand<80)fail(429,"Zbyt wiele rozkazów. Spróbuj ponownie.");
+        p.lastCommand=now();room.match.command(side,body.command);
+      }
+      return {match:room.match.snapshot(side)};
+    }
+    if(action==="ready"){if(room.match)fail(409,"Mecz już rozpoczęty.");if(typeof body.ready!=="boolean")fail(400,"Nieprawidłowy stan gotowości.");p.ready=body.ready;}
     else if(action!=="state")fail(404,"Nieznana operacja.");
     return {room:view(room,p)};
   }
   return {handle};
 }
-const actions=new Set(["list","create","join","state","ready","leave"]);
+const actions=new Set(["list","create","join","state","ready","leave","start","match","command"]);
 export function createLobbyHandler(store=createLobbyStore()){
   return async function lobby(req,res,pathname){
     const prefix="/api/lobby/";
@@ -91,7 +114,7 @@ export function createLobbyHandler(store=createLobbyStore()){
       let body;try{body=JSON.parse(Buffer.concat(chunks).toString("utf8"));}catch{fail(400,"Nieprawidłowy JSON.");}
       if(!body||typeof body!=="object"||Array.isArray(body))fail(400,"Nieprawidłowe dane.");
       send(200,store.handle(action,body));
-    }catch(error){send(error instanceof LobbyError?error.status:500,{error:error instanceof LobbyError?error.message:"Błąd serwera lobby."});}
+    }catch(error){send(error instanceof LobbyError||error instanceof MatchError?error.status:500,{error:error instanceof LobbyError||error instanceof MatchError?error.message:"Błąd serwera lobby."});}
     return true;
   };
 }

@@ -4,7 +4,7 @@ import { Container, Graphics } from "pixi.js";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { type ProductionType, type StorageType } from "./logistics";
-import { applyFortificationToTile, canPlaceFortification, type FortificationKind } from "./fortifications";
+import { applyFortificationToTile, canPlaceFortification, completeMoatState, FORTIFICATION_HEALTH, type FortificationKind } from "./fortifications";
 import { createWorldGrid, DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
 import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint, type FootprintPlacement } from "./placement";
 import { unitSpawnPosition } from "./unit-spawn.ts";
@@ -309,7 +309,7 @@ export function createFortification(
     bridge: { name: "Most drewniany", glyph: "╪", color: "#d2ae72", size: 34, health: 240 },
     drawbridge: { name: "Most zwodzony", glyph: "╫", color: "#d2ae72", size: 34, health: 300 }
   };
-  const visual = visuals[kind];
+  const visual = {...visuals[kind],health:FORTIFICATION_HEALTH[kind]};
   if (kind === "moat") {
     addGlyph(group, { char: "≈", x: -4, y: -2, size: 14, color: "#416f7b", alpha: 0.9, material: "terrain" });
     addGlyph(group, { char: "≈", x: 4, y: 2, size: 14, color: "#628b93", alpha: 0.86, material: "terrain" });
@@ -375,14 +375,10 @@ export function createFortification(
 }
 
 export function completeMoatPlan(grid: WorldGrid, entity: GameEntity): boolean {
-  if (entity.fortificationKind !== "moat-plan") return false;
-  entity.fortificationKind = "moat";
+  if (!completeMoatState(grid,entity)) return false;
   entity.name = "Fosa";
   entity.role = "OBRONA · FOSA";
   entity.description = "Wykopana fosa. Blokuje przejście piesze i wymaga mostu lub obejścia.";
-  entity.maxHealth = 200;
-  entity.health = 200;
-  entity.workProgress = 0;
   entity.group.removeChildren().forEach((child) => child.destroy({ children: true }));
   addGlyph(entity.group, { char: "≈", x: -4, y: -2, size: 14, color: "#416f7b", alpha: 0.9, material: "terrain" });
   addGlyph(entity.group, { char: "≈", x: 4, y: 2, size: 14, color: "#628b93", alpha: 0.86, material: "terrain" });

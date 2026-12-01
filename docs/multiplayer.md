@@ -41,3 +41,15 @@ DIST_DIR="$PWD/dist" bash scripts/chat-browser-test.sh match
 ```
 
 Test Playwright uruchamia dwie niezależne sesje, startuje mecz z lobby, wykonuje rzeczywiste kliknięcia rekrutacji, budowy i ruchu na mapie, weryfikuje synchronizację oraz poddanie. Testy serwera osobno sprawdzają własność, koszty, pauzę, walkę i zwycięstwo przez zabicie lorda.
+
+## Etap 3 — wspólne reguły zamiast podwójnego balansu
+
+`src/engine/economy-rules.ts` jest bezstanowym źródłem definicji zasobów, cen handlu, 17 receptur, wariantów produkcji i kosztów budowy. Dotychczasowy `logistics.ts` eksportuje te same obiekty (zgodność importów), a single-player i serwer korzystają z tych samych funkcji `productionBatch` i `marketQuote`. `town-rules.ts` zawiera koszty budowli miejskich, wieży strażniczej i wspólną funkcję naprawy. Statystyki i wymagania jednostek nadal pochodzą z `warfare.ts`. Wymiary z `placement.ts`, ceny murów z `fortifications.ts`, parametry specjalnych budowli z `special-buildings.ts`. `rules.ts` jest adapterem katalogu do protokołu sieciowego, a nie osobną tabelą receptur. Dodanie receptury wraz z kosztem w STAGE4_BUILD_COSTS i wpisem katalogu automatycznie udostępnia ją w regułach sieciowych.
+
+Serwer wykonuje wspólne funkcje `formationDestinations`, `smoothRoute`, `advanceUnitRoute`, `canStrike`, `attackRange` i `attackDistance`. Adapter `combatView` dopasowuje rekordy sieciowe do interfejsu reguł walki. Jest to etap przejściowy: nie należy tworzyć drugich wersji tych algorytmów.
+
+Nowe funkcje sieciowe: wszystkie 17 łańcuchów produkcji z recepturami, surowcami wejściowymi, produktami ubocznymi i czasami cykli; przydzielanie dostępnych chłopów; skład, spichlerz i zbrojownia jako warunek produkcji; wół dla kamieniołomu; ręczny handel po wspólnych cenach; naprawy poza zasięgiem wroga, bramy, wszystkie wieże, apteka, wilcze doły, katedra i czarni mnisi, gildia kopaczy i podwyższone obrażenia fortyfikacji.
+
+**Granica unifikacji:** nadal istnieją dwa orkiestratory symulacji (single-player z Rust/WASM oraz autorytatywny `bin/match.mjs`) i dwa renderery. Produkcja sieciowa jest abstrakcyjna, bez fizycznych transportów, ścisłych pojemności magazynów i animowanych pracowników. Nie przeniesiono wszystkich specjalnych budowli, pożarów, obsady murów, machin, pełnego AI ani rejoin. Następny etap: wyodrębnić stan świata i komendy do niezależnego rdzenia, którego używa zarówno adapter lokalny, jak i serwer; potem jeden renderer i HUD zasilane stanem rdzenia. Nowe mechaniki powinny być implementowane w tym rdzeniu, nie w obsłudze UI. Nie usuwaj działającego single-player ani kompatybilności zapisów przed testami równoważności.
+
+`tests/shared-game-rules.test.mjs` sprawdza tożsamość definicji i faktyczne działanie cykli, bram, handlu, oddzielnych zasobów. Przy zmianach wykonuj `npm run verify`, następnie testy Playwright `smoke` i `match` również przez publiczny port 4173 (nie tylko 4175).

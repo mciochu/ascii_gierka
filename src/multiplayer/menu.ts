@@ -140,7 +140,7 @@ export function installMultiplayerMenu():void {
     finally{session=undefined;setBusy(false);entry.hidden=false;lobby.hidden=true;back.hidden=false;tell("Opuszczono pokój.");startList();nickname.focus();}
   });
   document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!panel.hidden&&!session&&!busy)returnHome();});
-  window.addEventListener("pagehide",()=>{if(session)void client.leave(session).catch(()=>{});});
+  window.addEventListener("pagehide",()=>{if(session&&!launching)void client.leave(session).catch(()=>{});});
   const invited=normalizeCode(new URLSearchParams(location.search).get("room")??"");
   if(invited.length===6){code.value=invited;show();}
 }

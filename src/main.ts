@@ -1,4 +1,4 @@
-import { TOWN_BUILD_COSTS } from "./engine/town-rules";
+import { TOWN_BUILD_COSTS, WATCHTOWER_COST, calculateRepairCost } from "./engine/town-rules";
 import { PRODUCTION_VARIANTS } from "./engine/economy-rules";
 import { wholeStock, wholeNumber, signedWhole, healthPercent, wholeProgress, displaySaveDate } from "./ui/numbers";
 import { Application, Container, Graphics } from "pixi.js";
@@ -431,7 +431,7 @@ function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): 
   }
   if (!isBuildableAtWorld(world.grid, point)) return false;
   if (itemId === "watchtower") {
-    if (simulation.wood < 70 || simulation.stone < 30) return false;
+    if (simulation.wood < WATCHTOWER_COST.wood || simulation.stone < WATCHTOWER_COST.stone) return false;
     const footprint = resolveStructureFootprint(itemId, point);
     return !!footprint && !hasUnitInsideFootprint(footprint);
   }
@@ -1103,14 +1103,7 @@ function buildingRepairCost(entity: GameEntity): Pick<PlacedStructureCost, "wood
       entity.health >= entity.maxHealth || entity.fortificationKind === "moat-plan" ||
       entity.fortificationKind === "moat") return;
   const construction = placedStructures.get(entity.id) ?? { wood: 0, stone: 30, gold: 0 };
-  const damage = 1 - entity.health / entity.maxHealth;
-  const cost = {
-    wood: Math.ceil(construction.wood * damage / 2),
-    stone: Math.ceil(construction.stone * damage / 2),
-    gold: Math.ceil(construction.gold * damage / 2)
-  };
-  if (!cost.wood && !cost.stone && !cost.gold) cost.stone = 1;
-  return cost;
+  return calculateRepairCost(construction,entity.health,entity.maxHealth);
 }
 
 function repairBuilding(entity: GameEntity): void {
@@ -2076,7 +2069,7 @@ function placeCrenellations(point:{x:number;y:number}):void {
 }
 function placeWatchtower(x: number, y: number): void {
   if (paused) { setStatus("Gra jest wstrzymana — budowanie jest niedostępne."); return; }
-  if (wood < 70 || stone < 30) {
+  if (wood < WATCHTOWER_COST.wood || stone < WATCHTOWER_COST.stone) {
     setStatus("Brakuje surowców: wieża wymaga 70 drewna i 30 kamienia.");
     return;
   }
@@ -2092,24 +2085,24 @@ function placeWatchtower(x: number, y: number): void {
     return;
   }
 
-  if (totalResource(simulation, "wood") < 70 || totalResource(simulation, "stone") < 30) {
+  if (totalResource(simulation, "wood") < WATCHTOWER_COST.wood || totalResource(simulation, "stone") < WATCHTOWER_COST.stone) {
     setStatus("Surowce muszą znajdować się fizycznie w Składzie.");
     return;
   }
-  spendStoredResource(simulation, "wood", 70);
-  spendStoredResource(simulation, "stone", 30);
+  spendStoredResource(simulation, "wood", WATCHTOWER_COST.wood);
+  spendStoredResource(simulation, "stone", WATCHTOWER_COST.stone);
   towerCounter += 1;
   const tower = createWatchtower(world.layers.structures, footprint.center.x, footprint.center.y, towerCounter);
   if (!registerBuildingFootprint(tower, footprint)) {
     tower.group.destroy({ children: true });
-    depositStoredResource(simulation, "stockpile", "wood", 70);
-    depositStoredResource(simulation, "stockpile", "stone", 30);
+    depositStoredResource(simulation, "stockpile", "wood", WATCHTOWER_COST.wood);
+    depositStoredResource(simulation, "stockpile", "stone", WATCHTOWER_COST.stone);
     setResources();
     setStatus("Nie udało się zarezerwować pól pod wieżę; zwrócono surowce.");
     return;
   }
   entities.push(tower);
-  placedStructures.set(tower.id, { wood: 70, stone: 30, gold: 0 });
+  placedStructures.set(tower.id, { ...WATCHTOWER_COST });
   undoStack.push(tower.id);
   setResources();
   replaceSelection([tower]);

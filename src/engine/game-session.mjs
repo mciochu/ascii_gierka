@@ -68,7 +68,7 @@ export function createGameSession(players,now=0,options={}){
  if(Array.isArray(players))scenario.participants=players.length;
  validateScenario(scenario);
  const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:650};
- if(!Array.isArray(players)||(players.length<2||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od dwóch do czterech różnych uczestników.");
+ if(!Array.isArray(players)||(players.length<1||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od jednego do czterech różnych uczestników.");
  const grid=gridForMatch(scenario),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
  const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<grid.columns*grid.tileWidth&&y<grid.rows*grid.tileHeight;
  const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",eliminated:false,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50,buildHistory:[]}));
@@ -223,7 +223,7 @@ export function createGameSession(players,now=0,options={}){
   releaseGarrisonCore(grid,[...entities.values()],b);b.hp=0;if(b.fortificationKind)removeFortificationFromTile(grid,b);else releaseBuildingFootprint(grid,b);entities.delete(b.id);detachBuilding(b);
  }
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
- function resolveOutcome(why){const survivors=sides.filter(s=>!s.eliminated);if(survivors.length<=1)finish(survivors[0]?.side??"draw",why);}
+ function resolveOutcome(why){const survivors=sides.filter(s=>!s.eliminated);if(survivors.length===0||(sides.length>1&&survivors.length===1))finish(survivors[0]?.side??"draw",why);}
  function eliminate(side){const s=sides[side];if(!s||s.eliminated)return;s.eliminated=true;for(const e of entities.values())if(e.side===side)e.hp=0;}
  function surrender(side,why="Poddanie przeciwnika"){if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);if(phase!=="playing")return;eliminate(side);removeDead();resolveOutcome(why);}
  function setConnected(ids){

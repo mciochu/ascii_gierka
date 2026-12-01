@@ -28,3 +28,16 @@ test("economy controls are scoped to authenticated player and validate input",()
  assert.throws(()=>server.command(0,{type:"set-ration",ration:3}));
  assert.throws(()=>server.command(0,{type:"set-tax",tax:"invalid"}));
 });
+
+test("browser startup rejects a missing shared runtime before world initialization", async () => {
+ const {readFileSync}=await import("node:fs");
+ const {runInNewContext}=await import("node:vm");
+ const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+ const startup=main.slice(main.indexOf("function ensureSessionPrepared"),main.indexOf("let networkState="));
+ assert.match(startup,/ensureSessionPrepared\(networkRuntime\);/);
+ const script=startup.replace(": ReturnType<typeof takeNetworkRuntime>", "").replace("): void", ")");
+ assert.throws(()=>runInNewContext(script,{takeNetworkRuntime:()=>undefined}),/Nie przygotowano wspólnej sesji/);
+ for (const mode of ["local","remote"]) {
+   assert.doesNotThrow(()=>runInNewContext(script,{takeNetworkRuntime:()=>({mode})}));
+ }
+});

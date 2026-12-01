@@ -231,7 +231,7 @@ function makeUnit(
   const group = new Container();
   parent.addChild(group);
   const unitArt: Record<string, TeutonicAssetKind> = {
-    pikemen: "spearman", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
+    spearmen: "spearman", pikemen: "sergeant", slingers: "archer", "arab-swordsmen": "swordsman", "fire-throwers": "engineer", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
     assassins: "assassin", raiders: "raider", archers: "archer", "arab-archers": "arab-archer",
     crossbowmen: "crossbowman", cavalry: "cavalry", knights: "knight", "horse-archers": "horse-archer",
     lord: "lord", sergeants: "sergeant", scouts: "scout", engineers: "engineer",
@@ -386,7 +386,11 @@ export function createCombatUnit(
   team: Faction = "player"
 ): GameEntity {
   const labels: Record<string, { name: string; role: string; description: string }> = {
-    pikemen: { name: "Włócznik", role: "PIECHOTA · WŁÓCZNIA", description: "Pojedynczy piechur uzbrojony we włócznię; może kopać fosy." },
+    spearmen: { name: "Włócznik", role: "PIECHOTA · WŁÓCZNIA", description: "Lekki piechur; kopie i zasypuje fosy." },
+    pikemen: { name: "Pikinier", role: "CIĘŻKA PIECHOTA · PIKA", description: "Powolny, bardzo odporny obrońca; kopie i zasypuje fosy." },
+    slingers: { name: "Procarz", role: "NAJEMNIK · PROCA", description: "Tani strzelec krótkiego zasięgu, skuteczniejszy przeciw nieopancerzonym celom." },
+    "arab-swordsmen": { name: "Arabski zbrojny", role: "NAJEMNIK · MIECZ", description: "Ciężka piechota najemna, szybsza od europejskiego zbrojnego." },
+    "fire-throwers": { name: "Miotacz ognia", role: "NAJEMNIK · OGIEŃ", description: "Rzuca pociski zapalające, które wzniecają ogień w miejscu trafienia." },
     archers: { name: "Łucznik", role: "PIECHOTA · ŁUK", description: "Pojedynczy strzelec uzbrojony w łuk." },
     "arab-archers": { name: "Łucznik arabski", role: "NAJEMNIK · ŁUK", description: "Najemny strzelec z łukiem, wynajęty za złoto." },
     crossbowmen: { name: "Kusznik", role: "PIECHOTA · KUSZA", description: "Pojedynczy strzelec uzbrojony w kuszę." },

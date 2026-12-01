@@ -1,6 +1,5 @@
 /** One military-world update, independent of graphical or network runtime. */
 import type {GameEntity} from "./world.ts";
-import type {WorldGrid} from "./grid.ts";
 import {advanceBattle,advanceCombatMovement,type BattleContext} from "./battle.ts";
 import {MovementCrowd} from "./movement.ts";
 import {advanceGarrisons,advanceMoatWork} from "./fortress-work.ts";

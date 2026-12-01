@@ -4,8 +4,8 @@ import { routeToExact } from "./movement.ts";
 export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers"]);
-const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind">;
+const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "garrisonId">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
@@ -22,7 +22,7 @@ export function nearestAttackPoint(grid: WorldGrid, unit: WorldPoint, target: Co
 }
 
 export function attackRange(grid: WorldGrid, unit: CombatUnit, target: CombatUnit): number {
-  const base=unit.attackRange??52;
+  const base=(unit.attackRange??52)+(unit.garrisonId&&isRangedUnit(unit)?grid.tileWidth*4:0);
   if (!isRangedUnit(unit)) return base;
   const a=worldToCell(grid,unit), b=worldToCell(grid,target);
   return base+Math.max(0,(a?.elevation??0)-(b?.elevation??0))*grid.tileWidth*2;
@@ -37,6 +37,7 @@ export function attackDistance(grid: WorldGrid, unit: CombatUnit, target: Combat
 export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):boolean {
   const edge=nearestAttackPoint(grid,unit,target), d=distance(unit,edge);
   if(d>attackRange(grid,unit,target))return false;
+  if(target.garrisonId&&!isRangedUnit(unit)&&!unit.garrisonId)return false;
   if(isRangedUnit(unit)||d<1e-6)return true;
   const steps=Math.max(1,Math.ceil(d/(Math.min(grid.tileWidth,grid.tileHeight)*0.2)));
   let previous=worldToCell(grid,unit);
@@ -57,7 +58,7 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
 /** Melee awareness is local even in aggressive stance. Ranged units use actual
  * shot range, never an unlimited search or automatic pursuit. */
 export function acquisitionRadius(grid: WorldGrid, unit: CombatUnit): number {
-  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*8;
+  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*(unit.garrisonId?12:8);
   if (unit.holdPosition || unit.stance==="stand-ground") return unit.attackRange??52;
   return Math.max(unit.attackRange??52,grid.tileWidth*(unit.stance==="aggressive"?8:6));
 }
@@ -67,7 +68,7 @@ export function pursuitRadius(grid: WorldGrid, unit: CombatUnit): number {
 }
 
 export function mayPursueAutomatically(grid: WorldGrid, unit: CombatUnit, target: CombatUnit, origin: WorldPoint): boolean {
-  if (isRangedUnit(unit)||unit.holdPosition||unit.stance==="stand-ground") return false;
+  if (isRangedUnit(unit)||unit.garrisonId||unit.holdPosition||unit.stance==="stand-ground") return false;
   const radius=pursuitRadius(grid,unit);
   return distance(unit,origin)<=radius && distance(origin,nearestAttackPoint(grid,origin,target))<=radius &&
     attackDistance(grid,unit,target)<=radius;

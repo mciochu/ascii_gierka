@@ -1,3 +1,5 @@
+import {advanceUnitRoute,smoothRoute,formationDestinations} from "../src/engine/movement.ts";
+import {canStrike,attackDistance,attackRange,isRangedUnit} from "../src/engine/unit-ai.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "../src/engine/economy-rules.ts";
 import {horseStockAfter} from "../src/engine/special-buildings.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "../src/engine/grid.ts";
@@ -19,9 +21,10 @@ function gridForMatch(){
  return {...baseGrid,tiles:baseGrid.tiles.map(t=>({...t}))};
 }
 
-function targetDistance(unit,target){
- if(target.kind==="unit")return distance(unit,target);
- return Math.hypot(Math.max(0,Math.abs(unit.x-target.x)-(target.width??target.size)*12.5),Math.max(0,Math.abs(unit.y-target.y)-(target.height??target.size)*12.5));
+// Adapt network records to the same pure combat rules as the original game.
+function combatView(e){
+ const stat=e.kind==="unit"?unitCombatStats(e.type):MATCH_BUILDINGS[e.type];
+ return {...e,team:e.side===0?"player":"enemy",health:e.hp,unitClass:e.type,attackRange:stat.range,attackDamage:stat.damage};
 }
 export function createMatch(players,now=Date.now()){
  const grid=gridForMatch(),entities=new Map();
@@ -85,21 +88,19 @@ export function createMatch(players,now=Date.now()){
  function assignPath(e,goal){
   if(routeBudget<=0)return false;routeBudget--;
   const path=findGridPath(grid,e,goal,4500);
-  e.path=path??[];e.repath=elapsed+1.25;return !!path;
+  e.path=path?smoothRoute(grid,e,path):[];e.repath=elapsed+1.25;return !!path;
  }
  function clearOrder(e){e.goal=null;e.target=null;e.path=[];e.repath=0;}
  function walk(e,dt){
-  let remaining=unitCombatStats(e.type).speed*dt;
-  while(remaining>0&&e.path.length){
-   const next=e.path[0],d=distance(e,next);
-   if(!worldToCell(grid,next)?.walkable){e.path=[];e.repath=0;break;}
-   if(d<=remaining+0.001){e.x=next.x;e.y=next.y;e.path.shift();remaining-=d;}
-   else{const x=e.x+(next.x-e.x)*remaining/d,y=e.y+(next.y-e.y)*remaining/d;
-    if(!worldToCell(grid,{x,y})?.walkable){e.path=[];e.repath=0;break;}e.x=x;e.y=y;break;}
-  }
+  if(!e.path.length)return;
+  const adapter={x:e.x,y:e.y,moveTarget:e.path[0],movementQueue:e.path.slice(1)};
+  const result=advanceUnitRoute(grid,adapter,unitCombatStats(e.type).speed*dt);
+  e.x=adapter.x;e.y=adapter.y;
+  e.path=adapter.moveTarget?[adapter.moveTarget,...adapter.movementQueue]:[];
+  if(result==="blocked"){e.path=[];e.repath=0;}
  }
  function hit(attacker,target,damage){
-  const ranged=attacker.kind==="building"||unitCombatStats(attacker.type).range>80;
+  const ranged=attacker.kind==="building"||isRangedUnit(combatView(attacker));
   const multiplier=target.kind==="unit"?armorDamageMultiplier(attacker.type,target.type,ranged):1;
   target.hp=Math.max(0,target.hp-damage*multiplier*(attacker.type==="miners"&&target.kind==="building"&&/^(wall-|gate-|tower|watchtower)/.test(target.type)?8:1));
  }
@@ -155,7 +156,7 @@ export function createMatch(players,now=Date.now()){
    let target=u.target?find(u.target):null;
    if(!target||target.hp<=0||target.side===u.side){u.target=null;target=null;}
    if(target){
-    if(targetDistance(u,target)<=stat.range){
+    if(canStrike(grid,combatView(u),combatView(target))){
      u.path=[];if(u.cooldown===0&&stat.damage){hit(u,target,stat.damage);u.cooldown=unitAttackInterval(u.type);}
      continue;
     }
@@ -170,8 +171,9 @@ export function createMatch(players,now=Date.now()){
     walk(u,STEP);
    }
    if((!u.goal||u.type==="horse-archers")&&stat.damage&&u.cooldown===0){
-    let nearest,range=stat.range;
-    for(const enemy of live)if(enemy.side!==u.side&&enemy.hp>0){const d=targetDistance(u,enemy);if(d<=range){range=d;nearest=enemy;}}
+    let nearest,range=Infinity;
+    const view=combatView(u);
+    for(const enemy of live)if(enemy.side!==u.side&&enemy.hp>0){const other=combatView(enemy),d=attackDistance(grid,view,other);if(d<=range&&d<=attackRange(grid,view,other)&&canStrike(grid,view,other)){range=d;nearest=enemy;}}
     if(nearest){hit(u,nearest,stat.damage);u.cooldown=unitAttackInterval(u.type);}
    }
   }
@@ -206,14 +208,9 @@ export function createMatch(players,now=Date.now()){
    if(c.type==="move"&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0))fail("Nieprawidłowy cel ataku.");
-   units.forEach((u,i)=>{
-    clearOrder(u);
-    if(c.type==="attack")u.target=target.id;
-    else if(c.type==="move"){
-     const cols=Math.ceil(Math.sqrt(units.length)),dx=(i%cols-(cols-1)/2)*28,dy=(Math.floor(i/cols)-(Math.ceil(units.length/cols)-1)/2)*28;
-     u.goal={x:clamp(c.x+dx,12.5,WIDTH-12.5),y:clamp(c.y+dy,12.5,WIDTH-12.5)};
-    }
-   });return;
+   for(const u of units){clearOrder(u);if(c.type==="attack")u.target=target.id;}
+   if(c.type==="move")for(const {unit,point} of formationDestinations(grid,units,c))unit.goal=point;
+   return;
   }
   if(c.type==="build"){
    if(!has(MATCH_BUILDINGS,c.building)||c.building==="keep"||!point(c.x,c.y))fail("Nieprawidłowa budowla.");

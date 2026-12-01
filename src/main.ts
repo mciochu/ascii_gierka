@@ -1,3 +1,5 @@
+import { TOWN_BUILD_COSTS } from "./engine/town-rules";
+import { PRODUCTION_VARIANTS } from "./engine/economy-rules";
 import { wholeStock, wholeNumber, signedWhole, healthPercent, wholeProgress, displaySaveDate } from "./ui/numbers";
 import { Application, Container, Graphics } from "pixi.js";
 import { activeMap, mapSaveKey } from "./maps/active-map";
@@ -116,12 +118,6 @@ const RATION_OPTIONS: [number, string][] = [
 const MIN_CAMERA_ZOOM = 0.15;
 const MAX_CAMERA_ZOOM = 2.0;
 type CameraState = { x: number; y: number; zoom: number; rotation: number; center?:{x:number;y:number} };
-const TOWN_BUILD_COSTS: Record<TownBuildingType, { wood: number; gold: number }> = {
-  hovel: { wood: 6, gold: 0 }, chapel: { wood: 0, gold: 250 },
-  church: { wood: 0, gold: 500 }, cathedral: { wood: 0, gold: 1000 },
-  inn: { wood: 20, gold: 100 }, good: { wood: 0, gold: 20 }, bad: { wood: 0, gold: 40 },
-  "mercenary-camp": { wood: 0, gold: 150 }
-};
 type SavedEntity = Omit<GameEntity, "group">;
 type PlacedStructureCost = {
   wood: number;
@@ -1234,9 +1230,7 @@ function renderSelectionPanel(): void {
         '<button type="button" data-storage-expand="' + storage.id + '"' + (paused ? ' disabled' : '') + ' title="Koszt: ' + STORAGE_MODULE_COST.wood + ' drewna / ' + STORAGE_MODULE_COST.stone + ' kamienia">＋ ' + STORAGE_MODULE_CAPACITY + ' pól</button></div>'
       : '';
     const worksiteStatus = worksite?.waitingReason ? ' · ' + worksite.waitingReason : worksite?.productionType ? ' · POSTĘP ' + wholeProgress(((worksite.productionProgress ?? 0) / PRODUCTION_RECIPES[worksite.productionType].cycleSeconds) * 100) + '%' : '';
-    const variants: Partial<Record<ProductionType, ResourceId[]>> = {
-      bowyer: ["bow", "crossbow"], poleturner: ["spear", "pike"], blacksmith: ["mace", "sword"]
-    };
+    const variants = PRODUCTION_VARIANTS;
     const availableVariants = worksite?.productionType ? variants[worksite.productionType] : undefined;
     const variantNames: Partial<Record<ResourceId, string>> = { bow: "Łuk", crossbow: "Kusza", spear: "Włócznia", pike: "Pika", mace: "Buzdygan", sword: "Miecz" };
     const variantMarkup = availableVariants

@@ -253,6 +253,19 @@ function drawUnitToken(
   const sign = UNIT_SIGNS[kind] ?? { glyph: "♟" };
   const heraldicAccent = sign.accent;
   const size = 23 * scale;
+  if (options.shadow !== false) {
+    addGlyph(parent, {
+      char: "░",
+      x: x + size * 0.04,
+      y: y + size * 0.2,
+      size: size * 0.62,
+      color: C.castShadow,
+      alpha: 0.72,
+      material: "unit",
+      visualLift: 0,
+      ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
+    });
+  }
   addGlyph(parent, {
     char: sign.glyph,
     x, y, size,
@@ -262,6 +275,7 @@ function drawUnitToken(
     height: 0.76,
     stroke: "#080907",
     strokeWidth: 0.7,
+    visualLift: 5,
     ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
   });
   let glyphs = 1;
@@ -275,6 +289,7 @@ function drawUnitToken(
       weight: "bold",
       material: "unit",
       height: 0.42,
+      visualLift: 7,
       ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
     });
     glyphs += 1;
@@ -283,6 +298,17 @@ function drawUnitToken(
     addWord(parent, options.label.toLocaleUpperCase("pl-PL"), x, y + size * 0.8, 6.8 * scale, C.gold, 0.7);
   }
   return { width: sign.accent ? 2 : 1, height: 1, glyphs, category: "unit" };
+}
+
+function structureVisualHeight(kind: TeutonicAssetKind, category: TeutonicAssetStats["category"], footprint: { width: number; height: number }): number {
+  if (category === "nature" || category === "siege") return 0;
+  if (kind === "keep") return 34;
+  if (kind === "watchtower" || kind === "cathedral" || kind === "monastery") return 30;
+  if (kind === "mill" || kind === "church" || kind === "barbican") return 24;
+  if (kind === "barracks" || kind === "stables" || kind === "armory" || kind === "stockpile" || kind === "granary") return 19;
+  if (kind === "wall" || kind === "gate" || kind === "palisade" || kind === "drawbridge" || kind === "bridge") return 8;
+  if (footprint.width >= 4 || footprint.height >= 4) return 17;
+  return 13;
 }
 
 function drawTopDownStructure(
@@ -308,13 +334,86 @@ function drawTopDownStructure(
   const worldHeight = boundsHeight * occupancy;
   const stepX = worldWidth / Math.max(1, width);
   const stepY = worldHeight / Math.max(1, height);
-  // A character is one square in a regular graphic grid, with a gutter around it.
   const glyphSize = Math.max(1, Math.min(stepX, stepY) * 0.76);
   const centerCol = (width - 1) / 2;
   const centerRow = (height - 1) / 2;
   const colors = familyPalette(options.faction ?? "order");
+  const roofLift = structureVisualHeight(kind, category, footprint);
   let glyphCount = 0;
 
+  // A soft ground shadow sits on the original footprint plane.
+  if (options.shadow !== false && category !== "nature" && category !== "siege") {
+    const shadowSize = glyphSize * 0.78;
+    for (let col = 0; col < width; col += 1) {
+      addGlyph(parent, {
+        char: "░",
+        x: x + (col - centerCol) * stepX,
+        y: y + (height - 1 - centerRow) * stepY,
+        size: shadowSize,
+        color: C.castShadow,
+        alpha: 0.54,
+        material: "building",
+        visualLift: 0
+      });
+      glyphCount += 1;
+    }
+    for (let row = 0; row < height - 1; row += 1) {
+      addGlyph(parent, {
+        char: "░",
+        x: x + (width - 1 - centerCol) * stepX,
+        y: y + (row - centerRow) * stepY,
+        size: shadowSize,
+        color: C.castShadow,
+        alpha: 0.48,
+        material: "building",
+        visualLift: 0
+      });
+      glyphCount += 1;
+    }
+  }
+
+  // Two camera-facing facade strips are drawn as vertically stacked ASCII marks.
+  // Their anchors stay inside the footprint; only visualLift moves the marks upward.
+  if (roofLift > 0) {
+    const tiers = Math.max(2, Math.min(4, Math.ceil(roofLift / Math.max(5, glyphSize * 0.62))));
+    const frontFace = ["▥", "▓", "▤", "▒"] as const;
+    const sideFace = ["▨", "▒", "▓", "▦"] as const;
+    for (let tier = 0; tier < tiers; tier += 1) {
+      const lift = roofLift * (tier / tiers);
+      const shadeIndex = tier % frontFace.length;
+      for (let col = 0; col < width; col += 1) {
+        addGlyph(parent, {
+          char: frontFace[(col + shadeIndex) % frontFace.length]!,
+          x: x + (col - centerCol) * stepX,
+          y: y + (height - 1 - centerRow) * stepY,
+          size: glyphSize * 0.76,
+          color: tier === 0 ? C.stoneDark : C.stoneMid,
+          alpha: 0.96,
+          weight: "bold",
+          material: "building",
+          visualLift: lift
+        });
+        glyphCount += 1;
+      }
+      for (let row = 0; row < height - 1; row += 1) {
+        addGlyph(parent, {
+          char: sideFace[(row + shadeIndex + 1) % sideFace.length]!,
+          x: x + (width - 1 - centerCol) * stepX,
+          y: y + (row - centerRow) * stepY,
+          size: glyphSize * 0.74,
+          color: tier === 0 ? C.stoneMid : C.limestoneWarm,
+          alpha: 0.95,
+          weight: "bold",
+          material: "building",
+          visualLift: lift
+        });
+        glyphCount += 1;
+      }
+    }
+  }
+
+  // Elevated roof plane. This changes rendering only, never the building anchor,
+  // footprint reservation, pathfinding or collision geometry.
   for (let row = 0; row < height; row += 1) {
     const line = chars[row] ?? [];
     for (let col = 0; col < line.length; col += 1) {
@@ -340,6 +439,7 @@ function drawTopDownStructure(
         material: "building",
         height: stone ? 0.58 : roof ? 0.46 : 0.42,
         brightness: char === "@" ? 0.62 : char === "o" ? 1.12 : 1,
+        visualLift: roofLift,
         ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
       });
       glyphCount += 1;
@@ -350,13 +450,12 @@ function drawTopDownStructure(
     addGlyph(parent, {
       char: "⚑", x, y, size: glyphSize * 0.72, color: colors.trim,
       weight: "bold", material: "building", height: 0.42,
+      visualLift: roofLift + 4,
       ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
     });
     glyphCount += 1;
   }
 
-  // Building labels are intentionally not painted around the structure; the UI
-  // already exposes the full name and labels outside the grid broke the footprint rule.
   return { width, height, glyphs: glyphCount, category, worldBounds: { width: boundsWidth, height: boundsHeight } };
 }
 

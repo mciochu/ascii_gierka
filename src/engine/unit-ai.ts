@@ -96,11 +96,23 @@ export class CombatSpatialIndex<T extends CombatUnit> {
     }
   }
   private key(x:number,y:number):string{return x+":"+y;}
+  /** Assassins are concealed from hostile troops until an observer approaches.
+   * Query nearby buckets only; no global per-soldier detection scan. */
+  visibleTo(grid: WorldGrid, target: CombatUnit, observerTeam: CombatUnit["team"]): boolean {
+    if(target.unitClass!=="assassins" || target.team===observerTeam || observerTeam==="neutral") return true;
+    const radius=grid.tileWidth*4, radius2=radius*radius;
+    const detects=(observer:T):boolean=>observer.team===observerTeam&&observer.health>0&&
+      (observer.x-target.x)**2+(observer.y-target.y)**2<=radius2;
+    for(let y=Math.floor((target.y-radius)/this.cellSize);y<=Math.floor((target.y+radius)/this.cellSize);y++)
+      for(let x=Math.floor((target.x-radius)/this.cellSize);x<=Math.floor((target.x+radius)/this.cellSize);x++)
+        for(const observer of this.buckets.get(this.key(x,y))??[]) if(detects(observer))return true;
+    return false;
+  }
   nearest(grid:WorldGrid,unit:CombatUnit,origin:WorldPoint,excludeId?:string):T|undefined {
     const radius=acquisitionRadius(grid,unit);
     let best:T|undefined, score=Infinity;
     const consider=(target:T):void=>{
-      if(target.id===excludeId||!isHostile(unit,target))return;
+      if(target.id===excludeId||!isHostile(unit,target)||!this.visibleTo(grid,target,unit.team))return;
       const d=attackDistance(grid,unit,target);
       if(d>radius||!automaticTargetValid(grid,unit,target,origin))return;
       // Prefer nearby opposing soldiers over attacking a building.

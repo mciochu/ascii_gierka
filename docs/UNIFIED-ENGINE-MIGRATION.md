@@ -49,3 +49,10 @@ Do not treat this increment as full singleplayer/multiplayer unification. No pro
 - Actual remote game transport uses authenticated WebSocket with independent server clock, ordered/idempotent commands, acknowledgements, state deltas, periodic full snapshots and reconnect replay. Lobby remains HTTP, as do compatibility endpoints for existing automation; neither has separate simulation rules.
 - Browser receives state push rather than polling HTTP. Ping/pong records latency. Gateway patch candidate supports a scoped upgrade proxy; WSS follows HTTPS origin, but TLS/public gateway deployment is not performed yet.
 - Tests exercise actual WebSocket server with two independent connections, reconnect/dedup and snapshot delta round trip. Full browser and network loss stress still require verification.
+
+## Sixth increment and verification checkpoint
+- Shared inspector exposes worksite controls, warehouse-specific inventory, market thresholds and action paging. Both runtimes expose tax/ration and rendering settings. Recruitment checks idle workers and rolls back a failed spawn.
+- Full npm run verify passed at d70811d: 266 JavaScript/TypeScript tests passed, 3 optional original-map tests skipped, 0 failed; 5 Rust tests passed; typecheck, production build and WASM URL check passed.
+- Browser tests at 6741cef passed all six checks through actual WebSocket using two clients: enter match, recruitment, construction/resource isolation, movement, surrender, return to lobby; zero browser errors. Earlier HTTP-adapter browser test at 83a0674 also passed.
+- Tests ran in an isolated temporary VPS checkout. Production main, running service and public gateway were not changed.
+- Do not merge yet: old singleplayer branches still exist in main.ts; physical storage modules/undo, old-save migration, complete inspector/report parity, expanded siege and AI, more than two factions, full scenario lobby selection, complete visual-resolution matrix and measured performance/security/TLS deployment gates are outstanding. A shared session is now used by both normal game launch paths, but this is not complete feature parity.

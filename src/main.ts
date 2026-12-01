@@ -3377,6 +3377,11 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
 }
 
 function finishMoatWork(targetId:string):void{finishMoatWorkCore(entities,targetId);}
+function clearCombatProjectiles(): void {
+  for (const projectile of combatProjectiles) projectile.glyph.destroy({ children: true });
+  combatProjectiles.length = 0;
+}
+
 function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: number): void {
   const projectile=createBattleProjectile(unit,target,damage,entities);
   const crossbow=unit.unitClass==="crossbowmen",sling=unit.unitClass==="slingers",incendiary=projectile.incendiary;

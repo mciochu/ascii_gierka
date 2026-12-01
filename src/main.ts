@@ -1,3 +1,4 @@
+import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,advanceGarrisons,assignMoatWorkCore,finishMoatWorkCore,advanceMoatWork} from "./engine/fortress-work";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
 import {advanceBattle,advanceCombatMovement,resetCombatTarget,garrisonCapacity,createBattleProjectile} from "./engine/battle";
@@ -37,7 +38,7 @@ import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { planMovementRoute, installRoute, formationDestinations, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
+import { installRoute, formationDestinations, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
 import { canStrike, distance } from "./engine/unit-ai";
 import {
   createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
@@ -65,10 +66,10 @@ import {
   TAX_RULES
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
-import { specialBuildingType, specialSpec, canGarrisonClass, withinRadius, type SpecialBuildingType } from "./engine/special-buildings";
+import { specialBuildingType, specialSpec, withinRadius, type SpecialBuildingType } from "./engine/special-buildings";
 import {
   canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
-  canWorkMoat, unitAttackInterval, type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
+  unitAttackInterval, type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
 } from "./engine/warfare";
 import {
   canPlaceFortification, FORTIFICATION_COSTS, removeFortificationFromTile, setFortificationGate,
@@ -1980,7 +1981,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
       issueMoatWork(units, entity, "fill");
       return;
     }
-    if(!networkRuntime&&entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity))return;
+    if(entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity))return;
     if (entity?.team === "enemy") {
       issueAttackOrder(entity);
       return;
@@ -3406,47 +3407,9 @@ function moveUnit(unit:GameEntity,deltaSeconds:number,crowd:MovementCrowd<GameEn
  const before={x:unit.x,y:unit.y};advanceCombatMovement(world.grid,unit,deltaSeconds,crowd,allowPlan);
  if(unit.x!==before.x||unit.y!==before.y){unit.group.rotation=Math.atan2(unit.y-before.y,unit.x-before.x)*0.08;world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;}
 }
-function moatApproach(unit: GameEntity, target: GameEntity): { route: { x: number; y: number }[]; point: { x: number; y: number } } | null {
-  if (target.gridCol === undefined || target.gridRow === undefined) return null;
-  const candidates: { route: { x: number; y: number }[]; point: { x: number; y: number } }[] = [];
-  for (const [dc, dr] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-    const tile = tileAt(world.grid, target.gridCol + dc!, target.gridRow + dr!);
-    if (!tile?.walkable) continue;
-    const point = worldPositionForCell(world.grid, tile.col, tile.row);
-    if (!point) continue;
-    const route = planMovementRoute(world.grid, unit, point);
-    if (route) candidates.push({ route, point });
-  }
-  candidates.sort((a, b) => a.route.length - b.route.length);
-  return candidates[0] ?? null;
-}
-
-function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fill"): boolean {
-  if (unit.kind !== "unit" || !target.fortificationKind) return false;
-  if(unit.garrisonId||unit.unitClass==="dogs")return false;
-  if (mode === "dig") {
-    if (target.fortificationKind !== "moat-plan" ||
-        !canWorkMoat(unit.unitClass) || unit.team !== "player") return false;
-  } else if (target.fortificationKind !== "moat" || unit.team === "neutral" ||
-      !(canWorkMoat(unit.unitClass) || (unit.team === "enemy" && unit.unitClass === "raiders")) ||
-      entities.some((entity) => (entity.fortificationKind === "bridge" || entity.fortificationKind === "drawbridge") &&
-        entity.gridCol === target.gridCol && entity.gridRow === target.gridRow)) {
-    return false;
-  }
-  const approach = moatApproach(unit, target);
-  if (!approach) return false;
-  clearMovementOrder(unit);
-  unit.moatWorkTargetId = target.id;
-  unit.moatWorkMode = mode;
-  resetCombatTarget(unit);
-  unit.attackMoveTarget = undefined;
-  unit.stanceReturnTarget = undefined;
-  unit.holdPosition = false;
-  installRoute(unit, approach.route);
-  return true;
-}
-
+function assignMoatWork(unit:GameEntity,target:GameEntity,mode:"dig"|"fill"):boolean{return assignMoatWorkCore(world.grid,entities,unit,target,mode);}
 function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
+ if(networkRuntime){void sendNetwork({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;}
   if (paused || gameOutcome !== "playing") {
     setStatus("Pracą przy fosie można sterować tylko podczas aktywnej rozgrywki.");
     return;
@@ -3465,71 +3428,15 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
   }
 }
 
-function finishMoatWork(targetId: string): void {
-  for (const unit of entities) {
-    if (unit.moatWorkTargetId !== targetId) continue;
-    unit.moatWorkTargetId = undefined;
-    unit.moatWorkMode = undefined;
-    unit.moveTarget = undefined;
-    unit.movementQueue = [];
-  }
+function finishMoatWork(targetId:string):void{finishMoatWorkCore(entities,targetId);}
+function updateMoatWork(deltaSeconds:number):void{
+ advanceMoatWork(world.grid,entities,deltaSeconds,target=>completeMoatPlan(world.grid,target),target=>{
+ const index=entities.indexOf(target);if(index>=0)entities.splice(index,1);
+ selectedIds.delete(target.id);target.group.destroy({children:true});placedStructures.delete(target.id);
+ const i=undoStack.lastIndexOf(target.id);if(i>=0)undoStack.splice(i,1);
+ setStatus("Zasypano fosę. Przejście przez teren jest ponownie otwarte.");updateSelection();renderMinimap(true);
+ },()=>{setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");updateSelection();renderMinimap(true);});
 }
-
-function updateMoatWork(deltaSeconds: number): void {
-  const working = new Map<string, { target: GameEntity; diggers: number; fillers: number }>();
-  for (const unit of entities) {
-    if (unit.kind !== "unit" || !unit.moatWorkTargetId || !unit.moatWorkMode) continue;
-    const target = entities.find((entity) => entity.id === unit.moatWorkTargetId);
-    const expectedKind = unit.moatWorkMode === "dig" ? "moat-plan" : "moat";
-    if (!target || target.fortificationKind !== expectedKind || target.gridCol === undefined || target.gridRow === undefined) {
-      unit.moatWorkTargetId = undefined;
-      unit.moatWorkMode = undefined;
-      continue;
-    }
-    const center = worldPositionForCell(world.grid, target.gridCol, target.gridRow);
-    if (!center || Math.hypot(unit.x - center.x, unit.y - center.y) > 40) continue;
-    unit.moveTarget = undefined;
-    unit.movementQueue = [];
-    const entry = working.get(target.id) ?? { target, diggers: 0, fillers: 0 };
-    if (unit.moatWorkMode === "dig") entry.diggers += 1;
-    else entry.fillers += 1;
-    working.set(target.id, entry);
-  }
-
-  for (const { target, diggers, fillers } of working.values()) {
-    const amount = (diggers - fillers) * 22 * deltaSeconds;
-    target.workProgress = Math.max(0, Math.min(100, (target.workProgress ?? 0) + amount));
-    if (target.fortificationKind === "moat-plan" && target.workProgress >= 100) {
-      if (completeMoatPlan(world.grid, target)) {
-        finishMoatWork(target.id);
-        setStatus("Wykopano fosę. Pole blokuje ruch pieszy.");
-        updateSelection();
-        renderMinimap(true);
-      }
-    } else if (target.fortificationKind === "moat" && target.workProgress >= 100) {
-      removeFortificationFromTile(world.grid, target);
-      const filledTile = tileAt(world.grid, target.gridCol ?? -1, target.gridRow ?? -1);
-      if (filledTile) {
-        filledTile.terrain = target.underlyingTerrain ?? "sand";
-        filledTile.walkable = true;
-        filledTile.buildable = true;
-      }
-      const index = entities.indexOf(target);
-      if (index >= 0) entities.splice(index, 1);
-      selectedIds.delete(target.id);
-      target.group.destroy({ children: true });
-      placedStructures.delete(target.id);
-      const undoIndex = undoStack.lastIndexOf(target.id);
-      if (undoIndex >= 0) undoStack.splice(undoIndex, 1);
-      finishMoatWork(target.id);
-      setStatus("Zasypano fosę. Przejście przez teren jest ponownie otwarte.");
-      updateSelection();
-      renderMinimap(true);
-    }
-  }
-}
-
-
 function clearCombatProjectiles(): void {
   for (const projectile of combatProjectiles) projectile.glyph.destroy({ children: true });
   combatProjectiles.length = 0;
@@ -3589,50 +3496,14 @@ function syncFireVisuals(): void {
   }
 }
 
-function leaveGarrison(unit:GameEntity):void {
-  unit.garrisonTargetId=undefined;
-  if(!unit.garrisonId)return;
-  unit.garrisonId=undefined;unit.holdPosition=false;resetCombatTarget(unit);
-  const reserved=new Set(entities.filter(e=>e!==unit&&e.kind==="unit"&&e.health>0&&!e.garrisonId).map(e=>{const t=worldToCell(world.grid,e);return t?t.col+":"+t.row:"";}));
-  repairInvalidPosition(world.grid,unit,reserved);world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;
+function refreshGarrisonVisual(unit:GameEntity,building?:GameEntity):void{world.updateEntityVisualElevation(unit);unit.group.zIndex=building?building.x+building.y+40:unit.x+unit.y;}
+function leaveGarrison(unit:GameEntity):void{leaveGarrisonCore(world.grid,entities,unit,refreshGarrisonVisual);}
+function releaseGarrisonOf(building:GameEntity):void{releaseGarrisonCore(world.grid,entities,building,refreshGarrisonVisual);}
+function issueGarrison(units:GameEntity[],building:GameEntity):boolean{
+ if(networkRuntime){void sendNetwork({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;}
+ setStatus(issueGarrisonCore(world.grid,entities,units,building,refreshGarrisonVisual));return true;
 }
-function releaseGarrisonOf(building:GameEntity):void {
-  for(const unit of entities)if(unit.garrisonId===building.id||unit.garrisonTargetId===building.id)leaveGarrison(unit);
-}
-function issueGarrison(units:GameEntity[],building:GameEntity):boolean {
-  const capacity=garrisonCapacity(building);
-  let free=capacity-entities.filter(e=>e.garrisonId===building.id||e.garrisonTargetId===building.id).length;
-  if(free<=0){setStatus("Załoga jest pełna.");return true;}
-  const wall=!!building.fortificationKind;
-  const stair=wall?entities.find(e=>specialBuildingType(e.id)==="stairs"&&e.team===building.team&&e.health>0&&distance(e,building)<=world.grid.tileWidth*1.1):undefined;
-  const ladder=wall?entities.find(e=>e.unitClass==="laddermen"&&e.team===building.team&&e.health>0&&distance(e,building)<=world.grid.tileWidth*2):undefined;
-  if(wall&&!stair&&!ladder){setStatus("Potrzebujesz schodów przy murze lub drabiniarza.");return true;}
-  let assigned=0;
-  for(const unit of units){
-    if(free<=0)break;
-    if(!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.garrisonId===building.id||unit.garrisonTargetId===building.id)continue;
-    leaveGarrison(unit);const dest=stair??building;
-    const route=planMovementRoute(world.grid,unit,dest);if(!route)continue;
-    clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.stanceReturnTarget=undefined;unit.moatWorkTargetId=undefined;unit.moatWorkMode=undefined;
-    unit.garrisonTargetId=building.id;installRoute(unit,route);free--;assigned++;
-  }
-  setStatus(assigned?"Jednostki wchodzą na fortyfikację: "+assigned:"Brak dostępnej drogi lub odpowiednich jednostek.");
-  return true;
-}
-function updateGarrisons():void {
-  for(const unit of entities){
-    if(!unit.garrisonTargetId||unit.moveTarget||unit.movementOrders?.length)continue;
-    const building=entities.find(e=>e.id===unit.garrisonTargetId&&e.health>0);
-    unit.garrisonTargetId=undefined;
-    if(!building||distance(unit,building)>world.grid.tileWidth*(Math.max(building.footprintWidth??1,building.footprintHeight??1)/2+2))continue;
-    const occupied=entities.filter(e=>e.garrisonId===building.id);
-    if(occupied.length>=garrisonCapacity(building))continue;
-    const slot=Array.from({length:garrisonCapacity(building)},(_,i)=>({x:building.x+(i%3-1)*8,y:building.y+(Math.floor(i/3)-1)*8})).find(p=>!occupied.some(o=>distance(o,p)<4));
-    if(!slot)continue;
-    unit.garrisonId=building.id;unit.x=slot.x;unit.y=slot.y;unit.stance="stand-ground";unit.holdPosition=true;
-    world.updateEntityVisualElevation(unit);unit.group.zIndex=building.x+building.y+40;
-  }
-}
+function updateGarrisons():void{advanceGarrisons(world.grid,entities,refreshGarrisonVisual);}
 function specialPanel(entity:GameEntity):string {
   const type=specialBuildingType(entity.id), spec=specialSpec(entity.id);
   if(entity.team!=="player")return "";

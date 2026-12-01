@@ -44,3 +44,8 @@ Do not treat this increment as full singleplayer/multiplayer unification. No pro
 - Both new browser demo games now launch createLocalSession with the same createGameSession constructor as the server, using the existing snapshot-driven renderer and command UI. AI participates via ordinary commands. The old browser simulation code is retained for migration review and is no longer the normal menu path. This is the first actual local browser integration, not yet feature-complete.
 - Added imported map scenario, local clock, speed and pause, versioned private checkpoints including grid changes, units, faction economy, AI progression, projectiles and fire. New saves use a separate key to preserve all old v1-v4 saves; old save migration remains incomplete.
 - Added checkpoint replay and imported map tests. Shared HUD parity, storage modules/undo, detailed reports, siege, WebSocket, browser tests and legacy code removal remain gates to deployment.
+
+## Fifth increment (pending verification)
+- Actual remote game transport uses authenticated WebSocket with independent server clock, ordered/idempotent commands, acknowledgements, state deltas, periodic full snapshots and reconnect replay. Lobby remains HTTP, as do compatibility endpoints for existing automation; neither has separate simulation rules.
+- Browser receives state push rather than polling HTTP. Ping/pong records latency. Gateway patch candidate supports a scoped upgrade proxy; WSS follows HTTPS origin, but TLS/public gateway deployment is not performed yet.
+- Tests exercise actual WebSocket server with two independent connections, reconnect/dedup and snapshot delta round trip. Full browser and network loss stress still require verification.

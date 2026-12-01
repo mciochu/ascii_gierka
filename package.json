@@ -14,7 +14,8 @@
     "perf": "node --experimental-strip-types scripts/perf-benchmark.mjs"
   },
   "dependencies": {
-    "pixi.js": "^8.0.0"
+    "pixi.js": "^8.0.0",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "typescript": "^5.9.0",

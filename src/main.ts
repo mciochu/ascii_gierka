@@ -3741,8 +3741,7 @@ async function sendNetwork(command:MatchCommand):Promise<void>{
   if(runtime.closed)return;
   try{acceptNetwork(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
   catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
-  // Respect the current HTTP rate limit without dropping valid commands.
-  if(runtime.mode==="remote")await new Promise<void>(resolve=>window.setTimeout(resolve,85));
+  // The shared command queue waits for the authoritative acknowledgement.
  }).finally(()=>{pendingCommands--;networkBusy=pendingCommands>0;});
  commandTail=task;await task;
 }
@@ -3753,6 +3752,7 @@ function initializeNetwork():void{
  for(const id of networkRuntime.mode==="remote"?["pause-button","speed-down","speed-up","undo-button"]:["undo-button"]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
  acceptNetwork(networkState);centerCamera();renderBuildCategory();
  setStatus(networkRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
+ if(networkRuntime.subscribe){networkRuntime.subscribe(snapshot=>acceptNetwork(snapshot),message=>setStatus(message));return;}
  window.setInterval(async()=>{
   if(networkRuntime.closed||networkPolling||networkBusy||networkFinished)return;
   networkPolling=true;const epoch=networkEpoch;

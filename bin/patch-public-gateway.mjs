@@ -40,4 +40,25 @@ function proxyDominiumLobby(req,res){
 ${anchor}
   if(proxyDominiumLobby(req,res))return;`);
 }
+const socketMarker="// DOMINIUM_GAME_SOCKET_PROXY_V1";
+if(!text.includes(socketMarker)){
+ const listen=/server\.listen\(/;
+ if(!listen.test(text))throw Error("Unsupported public gateway listener; inspect manually.");
+ text="import {connect as dominiumConnect} from 'node:net';\n"+text;
+ const upgrade=`
+${socketMarker}
+server.on("upgrade",(req,socket,head)=>{
+ let path;try{path=new URL(req.url,"http://localhost").pathname;}catch{return;}
+ if(path!=="/dominium/api/game")return;
+ const upstream=dominiumConnect(4175,"127.0.0.1");
+ upstream.on("error",()=>socket.destroy());socket.on("error",()=>upstream.destroy());socket.on("close",()=>upstream.destroy());upstream.on("close",()=>socket.destroy());
+ upstream.on("connect",()=>{
+  const headers=[];for(let i=0;i<req.rawHeaders.length;i+=2)headers.push(req.rawHeaders[i]+": "+req.rawHeaders[i+1]);
+  upstream.write(req.method+" "+req.url+" HTTP/"+req.httpVersion+"\\r\\n"+headers.join("\\r\\n")+"\\r\\n\\r\\n");
+  if(head.length)upstream.write(head);socket.pipe(upstream);upstream.pipe(socket);
+ });
+});
+`;
+ text=text.replace(listen,upgrade+"server.listen(");
+}
 writeFileSync(destination,text,{mode:0o700});

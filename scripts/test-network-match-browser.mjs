@@ -4,6 +4,7 @@ import {resolve} from "node:path";
 import assert from "node:assert/strict";
 import {worldToCell} from "../src/engine/grid.ts";
 import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
+import {applySnapshotDelta} from "../src/networking/snapshot-delta.ts";
 import {resolveFootprintPlacement} from "../src/engine/placement.ts";
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
 const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4399/dominium/",out=resolve(process.env.DOMINIUM_TEST_OUTPUT||"/tmp/dominium-chat-tests");
@@ -14,7 +15,7 @@ async function open(width,height,nick){
  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1}),page=await context.newPage();
  const c={page,state:null};
  page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
- page.on("response",async r=>{if(/\/api\/lobby\/(match|command)$/.test(r.url())&&r.ok())try{const data=await r.json();if(data.match&&(!c.state||data.match.tick>=c.state.tick))c.state=data.match;}catch{}});
+ page.on("websocket",socket=>socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);}catch{}}));
  await page.goto(base,{waitUntil:"domcontentloaded"});await page.locator("#multiplayer-button").click();await page.locator("#mp-nick").fill(nick);
  return c;
 }

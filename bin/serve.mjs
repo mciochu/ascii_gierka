@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { createLobbyHandler, createLobbyStore } from "./lobby.mjs";
+import {attachGameSocket} from "./game-socket.mjs";
 import { createReadStream, statSync, readFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 
@@ -99,6 +100,7 @@ const server = createServer(async (req, res) => {
 });
 
 // Simulation advances independently of incoming HTTP requests.
+attachGameSocket(server,store);
 const simulationTimer=setInterval(()=>store.advanceAll(),100);
 simulationTimer.unref();
 server.on("close",()=>clearInterval(simulationTimer));

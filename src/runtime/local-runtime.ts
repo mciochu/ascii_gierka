@@ -8,7 +8,7 @@ export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<void>
  await initRustEngine();
  const participants:SessionParticipant[]=[{id:"local",nick:"Ty"},...Array.from({length:(scenario.participants??2)-1},(_,i):SessionParticipant=>({id:i===0?"ai":"ai-"+i,nick:"Lord AI "+(i+1),controller:"ai"}))];
  let session=createLocalSession(participants,{scenario}),clock=0,wall=performance.now(),paused=false,closed=false,rate=40;
- const key="dominium.session.v1."+scenario.id+"."+scenario.size+((scenario.participants??2)>2?"."+scenario.participants:"");
+ const key="dominium.session.v1."+scenario.id+"."+scenario.size+((scenario.participants??2)!==2?"."+scenario.participants:"");
  const view=():MatchSnapshot=>({...session.snapshot(),paused});
  const advance=()=>{const now=performance.now();if(!paused){clock+=Math.min(500,Math.max(0,now-wall))*rate/40;session.advance(clock);}wall=now;return view();};
  const runtime:NetworkRuntime={

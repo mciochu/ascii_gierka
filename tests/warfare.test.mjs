@@ -22,7 +22,8 @@ test("receptury rozdzielają wyposażenie koszar i najemników", () => {
     {
       archers: ["bow"],
       crossbowmen: ["crossbow", "leatherArmor"],
-      pikemen: ["pike"],
+      spearmen: ["spear"],
+      pikemen: ["pike", "plateArmor"],
       macemen: ["mace", "leatherArmor"],
       swordsmen: ["sword", "plateArmor"],
       knights: ["sword", "plateArmor"]
@@ -30,7 +31,7 @@ test("receptury rozdzielają wyposażenie koszar i najemników", () => {
   );
   assert.deepEqual(
     Object.entries(RECRUITMENT_RECIPES).filter(([, value]) => value.source === "mercenary").map(([, value]) => value.requirements),
-    [[], [], [], []]
+    [[], [], [], [], [], [], []]
   );
 });
 
@@ -67,4 +68,22 @@ test("old saved units use canonical stats without healing or reviving", async ()
   assert.equal(unitCombatState("archers",{health:0,maxHealth:100}).health,0);
   assert.equal(unitCombatState("crossbowmen",{health:32.5,maxHealth:65}).attackRange,500);
   assert.equal(unitCombatState("scouts").moveSpeed,142);
+});
+
+test("wszystkie typy wojska przechodzą zapis i odczyt identyfikatora", async () => {
+  const { parseRecruitId } = await import("../src/engine/warfare.ts");
+  for (const [unitClass, recipe] of Object.entries(RECRUITMENT_RECIPES)) {
+    const prefix = recipe.source === "barracks" ? "recruit" : "mercenary";
+    for (const suffix of ["", "-u3"]) assert.deepEqual(parseRecruitId(prefix + "-" + unitClass + "-12" + suffix), { unitClass, index: 12 });
+  }
+  assert.equal(parseRecruitId("mercenary-knights-1"), undefined);
+  assert.equal(parseRecruitId("recruit-unknown-1"), undefined);
+});
+test("konie, piki, pancerz i kusze mają odrębne role", async () => {
+  const { freeWarhorses, attackMultiplier } = await import("../src/engine/warfare.ts");
+  assert.equal(freeWarhorses(0, 3), 0);
+  assert.equal(freeWarhorses(2, 5), 3);
+  assert.ok(attackMultiplier("pikemen", "knights") > attackMultiplier("spearmen", "knights"));
+  assert.ok(attackMultiplier("crossbowmen", "pikemen") > attackMultiplier("archers", "pikemen"));
+  assert.equal(attackMultiplier("slingers", "villagers"), 1);
 });

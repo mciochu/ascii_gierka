@@ -3976,6 +3976,7 @@ let networkBusy=false,networkPolling=false,networkEpoch=0,networkPanelKey="",net
 function acceptNetwork(snapshot:MatchSnapshot):void{
  if(networkState&&snapshot.tick<networkState.tick&&snapshot.phase!=="finished")return;
  networkState=snapshot;const p=snapshot.players[snapshot.self]!;
+ restoreFireSystem(fireSystem,world.grid,snapshot.fires??[]);syncFireVisuals();
  const changed=replicatedWorld!.apply(snapshot);
  simulation.gold=p.stock.gold;simulation.wood=p.stock.wood;simulation.stone=p.stock.stone;simulation.food=foodTotal(p.stock);
  simulation.population=p.population;simulation.housing=p.housing;simulation.unemployed=p.population-p.employed;simulation.elapsedSeconds=snapshot.elapsed;

@@ -16,7 +16,7 @@ export interface NetBuildingRule {
 }
 const catalog=BUILD_CATEGORIES.flatMap(c=>c.items.map(i=>({...i,category:c.id})));
 const build=(id:string,cost:{wood:number;stone?:number;gold:number},hp=100,extra:Partial<NetBuildingRule>={}):NetBuildingRule=>{
- const item=catalog.find(i=>i.id===(id==="mercenary-camp"?"mercenary-post":id));
+ const item=catalog.find(i=>i.id===(id==="mercenary-camp"?"mercenary-post":id==="good"?"good-things":id==="bad"?"bad-things":id));
  const fp=buildingFootprintForId(id);
  return {name:item?.name??id,glyph:item?.glyph??"▣",wood:cost.wood,stone:cost.stone??0,gold:cost.gold,hp,size:Math.max(fp.width,fp.height),...fp,category:item?.category??"castle",...extra};
 };
@@ -27,6 +27,7 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  "mercenary-camp":build("mercenary-camp",TOWN_BUILD_COSTS["mercenary-camp"],100,{source:"mercenary"}),
  hovel:build("hovel",TOWN_BUILD_COSTS.hovel,100,{housing:8}),
  cathedral:build("cathedral",TOWN_BUILD_COSTS.cathedral,100,{source:"cathedral"}),
+ ...Object.fromEntries((["chapel","church","inn","good","bad"] as const).map(id=>[id,build(id,TOWN_BUILD_COSTS[id],100)])),
  "wall-high":build("wall-high",FORTIFICATION_COSTS["wall-high"],360,{width:1,height:1,size:1}),
  "wall-low":build("wall-low",FORTIFICATION_COSTS["wall-low"],240,{width:1,height:1,size:1}),
  "gate-small":build("gate-small",FORTIFICATION_COSTS["gate-small"],320,{width:1,height:1,size:1}),
@@ -36,12 +37,12 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{storage:id})])),
  market:build("market",STAGE4_BUILD_COSTS.market!,100),
  "ox-tether":build("ox-tether",STAGE4_BUILD_COSTS["ox-tether"]!,100),
- ...Object.fromEntries((["towers","tower-defense","tower-square","tower-round","stables","diggers-guild","apothecary","wolf-pit"] as const).map(id=>{
+ ...Object.fromEntries((Object.keys(SPECIAL_BUILDINGS).filter(id=>id!=="barracks"&&id!=="stairs"&&id!=="dog-kennel"&&id!=="oil-cauldron"&&id!=="tar-pit") as (keyof typeof SPECIAL_BUILDINGS)[]).map(id=>{
  const spec:SpecialBuildingSpec=SPECIAL_BUILDINGS[id];
- return [id,build(id,spec,spec.health,{passable:spec.passable,source:id==="diggers-guild"?"diggers-guild":undefined,damage:id.startsWith("tower")?spec.damage:undefined,range:spec.range,interval:spec.interval})];
+ return [id,build(id,spec,spec.health,{passable:spec.passable,source:id==="diggers-guild"?"diggers-guild":id==="engineer-guild"?"engineer-guild":undefined,damage:id.startsWith("tower")?spec.damage:undefined,range:spec.range,interval:spec.interval})];
  }))
 };
-const glyphs:Record<string,string>={archers:">",crossbowmen:"×",spearmen:"†",pikemen:"╫",macemen:"M",swordsmen:"‡",knights:"♞","arab-archers":"»",slaves:"s",assassins:"!", "horse-archers":"♞",slingers:"o","arab-swordsmen":"‡","fire-throwers":"*","black-monks":"¶",miners:"⛏"};
+const glyphs:Record<string,string>={archers:">",crossbowmen:"×",spearmen:"†",pikemen:"╫",macemen:"M",swordsmen:"‡",knights:"♞","arab-archers":"»",slaves:"s",assassins:"!", "horse-archers":"♞",slingers:"o","arab-swordsmen":"‡","fire-throwers":"*","black-monks":"¶",miners:"⛏",engineers:"⚒",laddermen:"H"};
 export const MATCH_UNITS=Object.fromEntries(Object.entries(RECRUITMENT_RECIPES).filter(([id])=>Object.hasOwn(glyphs,id)).map(([id,r])=>[id,{...r,glyph:glyphs[id]!}]));
 export const OUTPUT_VARIANTS:Partial<Record<string,readonly Resource[]>>=PRODUCTION_VARIANTS;
 export const STOCK_LABELS=Object.fromEntries([...Object.entries(RESOURCE_DEFINITIONS).map(([id,r])=>[id,r.name]),["gold","Złoto"],["horse","Koń"]]) as Record<Resource,string>;

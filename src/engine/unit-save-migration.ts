@@ -9,7 +9,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * The root ID remains assigned to the first soldier so old selections/control groups still resolve.
  */
 export function expandLegacyUnitRecords(records: Record<string, unknown>[]): Record<string, unknown>[] {
-  const legacyGroupId = /^(guard|archers|riders|raiders|bot-(?:raiders|slaves)-\d+|recruit-(?:archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights)-\d+|mercenary-(?:arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-\d+)$/;
+  const legacyGroupId = /^(guard|archers|riders|raiders|bot-(?:raiders|slaves)-\d+|recruit-(?:archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks)-\d+|mercenary-(?:arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-\d+)$/;
   const expandedRecords: Record<string, unknown>[] = [];
   for (const record of records) {
     const id = String(record.id);

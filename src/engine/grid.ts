@@ -444,6 +444,26 @@ export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): 
   };
 }
 
+/**
+ * Inverse camera projection with render-only terrain-height compensation.
+ * Normal mode removes the pure screen-up lift; flattened mode removes the
+ * temporary map-y render offset. The returned point is always in the original
+ * simulation coordinate system used by placement, selection and pathfinding.
+ */
+export function viewportToWorldOnTerrain(
+  point: WorldPoint,
+  camera: MapCameraTransform,
+  grid: WorldGrid,
+  flattened = false
+): WorldPoint {
+  const projected = viewportToWorld(point, camera);
+  const tile = worldToCell(grid, projected);
+  const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep;
+  if (flattened) return { x: projected.x, y: projected.y - rise };
+  const correction = Math.SQRT2 * rise;
+  return { x: projected.x + correction, y: projected.y + correction };
+}
+
 export function isWorldPointInViewport(
   point: WorldPoint,
   camera: MapCameraTransform,

@@ -22,3 +22,18 @@ test("imported map uses the shared session with real starting castles",async()=>
  for(let i=1;i<=20;i++)s.advance(i*100,["a"]);
  assert.equal(s.snapshot(0).tick,20);
 });
+
+test("solo sandbox builds through shared commands and restores without creating an opponent", () => {
+ const scenario = {id:"frontier-balanced",size:200,participants:1};
+ const session = createGameSession([{id:"local",nick:"Ty"}],0,{scenario});
+ const start = session.snapshot(0);
+ assert.equal(start.players.length,1);
+ assert.equal(start.entities.filter(e=>e.type==="lord").length,1);
+ session.command(0,{type:"set-tax",tax:"low"});
+ for(let i=1;i<=100;i++)session.advance(i*100,["local"]);
+ const checkpoint = session.checkpoint();
+ const resumed = createGameSession(checkpoint.sides,0,{scenario,checkpoint});
+ assert.equal(resumed.snapshot(0).phase,"playing");
+ assert.equal(resumed.snapshot(0).players[0].economy.tax,"low");
+ assert.deepEqual(resumed.checkpoint(),checkpoint);
+});

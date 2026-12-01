@@ -2414,7 +2414,7 @@ function openRanking(): void {
 }
 
 function openDiplomacy(): void {
-  if(networkState){openDialog("DYPLOMACJA","FR AKCJE".replace(" ",""),sessionDiplomacy(networkState));return;}
+  if(networkState){openDialog("DYPLOMACJA","FRAKCJE",sessionDiplomacy(networkState));return;}
   openDialog("DYPLOMACJA I SOJUSZNICY", "ROZKAZY DLA SPRZYMIERZONYCH LORDÓW",
     '<div class="empty-context"><span>♬</span><b>Brak sojuszników</b><p>W tej rozgrywce nie ma jeszcze sprzymierzonych Lordów AI. Rozkazy ataku, obrony i transfery zasobów zostaną aktywowane po wdrożeniu dyplomacji oraz ekonomii botów.</p></div>');
 }

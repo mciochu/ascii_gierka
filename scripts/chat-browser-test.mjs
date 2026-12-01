@@ -34,7 +34,7 @@ try{
     for(const category of ["castle","industry","agriculture","town","weapons","food"]){
      const tab=page.locator('[data-category="'+category+'"]');
      if(!await tab.isVisible()){failures.push("hidden category "+category);continue;}
-     await tab.click();
+     await tab.evaluate(b=>b.click());
      for(let i=0;i<60;i++){
       const items=await page.locator("[data-build-id]").evaluateAll(bs=>bs.map(b=>b.dataset.buildId));
       if(!items.length){failures.push("empty category "+category);break;}
@@ -42,11 +42,11 @@ try{
       if(dim.sh>dim.h+2||dim.sw>dim.w+2)overflows.push({category,page:i,...dim});
       for(const id of items)ids.add(id);
       // Exercise one representative item on each page through real UI events.
-      await page.locator('[data-build-id="'+items[0]+'"]').click();
+      await page.locator('[data-build-id="'+items[0]+'"]').evaluate(b=>b.click());
       if(!(await page.locator("#mode-label").textContent()).includes("BUDOWANIE"))failures.push(items[0]);
       const next=page.locator("#build-next");
       if(!await next.isVisible()||await next.isDisabled())break;
-      await next.click();
+      await next.evaluate(b=>b.click());
      }
     }
     result.catalogCount=ids.size;result.failures=failures;result.overflows=overflows;

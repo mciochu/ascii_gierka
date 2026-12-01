@@ -1,3 +1,6 @@
+import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "../src/engine/simulation.ts";
+import {advanceCivilianWorld} from "../src/engine/civilian-world.ts";
+import {DEFAULT_STORAGE_CAPACITY,addStorage,removeStorage,getResourceTotal,tradeAtMarket} from "../src/engine/logistics.ts";
 import {calculateRepairCost} from "../src/engine/town-rules.ts";
 import {advanceUnitRoute,smoothRoute,formationDestinations} from "../src/engine/movement.ts";
 import {canStrike,attackDistance,attackRange,isRangedUnit} from "../src/engine/unit-ai.ts";
@@ -29,7 +32,7 @@ function combatView(e){
 }
 export function createMatch(players,now=Date.now()){
  const grid=gridForMatch(),entities=new Map();
- const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,popProgress:0,connected:true}));
+ const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null}));
  let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeBudget=0,routeCursor=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
@@ -80,6 +83,51 @@ export function createMatch(players,now=Date.now()){
   for(let i=0;i<5;i++)spawn("spearmen",side,barracks);
   for(let i=0;i<4;i++)spawn("archers",side,barracks);
  }
+ // The original economy is the only inventory/population authority for each faction.
+ function storageRecord(e,inventory={}){
+  return {id:e.id,type:MATCH_BUILDINGS[e.type].storage,x:e.x,y:e.y,capacitySlots:DEFAULT_STORAGE_CAPACITY,moduleCount:0,inventory};
+ }
+ function attachWorksite(s,e){
+  const rule=MATCH_BUILDINGS[e.type];
+  if(rule.production){
+   addWorksite(s.economy,{id:e.id,kind:"production",productionType:rule.production,requiredWorkers:PRODUCTION_RECIPES[rule.production].workers,workerIds:[],enabled:true,x:e.x,y:e.y,productionProgress:0});
+  }else if(e.type==="ox-tether"){
+   const quarry=owned(e.side,"building").filter(b=>b.type==="quarry").sort((a,b)=>distance(a,e)-distance(b,e))[0];
+   addWorksite(s.economy,{id:e.id,kind:"production",requiredWorkers:1,workerIds:[],enabled:true,x:e.x,y:e.y,oxTetherFor:quarry?.id});
+  }
+ }
+ function refreshEconomy(s){
+  const state=s.economy;
+  s.stock.gold=state.gold;
+  for(const id of Object.keys(RESOURCE_DEFINITIONS))s.stock[id]=getResourceTotal(state.logistics,id);
+  s.population=state.population;s.housing=state.housing;s.employed=state.population-state.unemployed;
+  for(const e of owned(s.side,"building")){
+   const site=state.worksites.find(w=>w.id===e.id);
+   if(site){e.workers=site.workerIds.length;e.progress=site.productionProgress??0;e.waiting=site.waitingReason??"";e.output=site.outputVariant??e.output;}
+  }
+ }
+ function debit(s,cost){
+  for(const [id,n] of Object.entries(cost)){if(!n)continue;if(id==="gold")s.economy.gold-=n;else if(id==="horse")s.stock.horse-=n;else if(!spendStoredResource(s.economy,id,n))throw Error("Validated inventory spend failed");}
+  refreshEconomy(s);
+ }
+ for(const s of sides){
+  const buildings=owned(s.side,"building"),keep=buildings.find(b=>b.type==="keep");
+  const storages=buildings.filter(b=>MATCH_BUILDINGS[b.type].storage).map(e=>{
+   const type=MATCH_BUILDINGS[e.type].storage;
+   return storageRecord(e,Object.fromEntries(Object.entries(RESOURCE_DEFINITIONS).filter(([id,r])=>r.storage===type&&s.stock[id]>0).map(([id])=>[id,s.stock[id]])));
+  });
+  const dir=s.side===0?1:-1;
+  s.economy=createFactionSimulation({x:keep.x+dir*100,y:keep.y+75},12,20,s.stock.gold,storages);
+  for(const e of buildings)attachWorksite(s,e);
+  refreshEconomy(s);
+ }
+ function detachBuilding(e){
+  const s=sides[e.side],r=MATCH_BUILDINGS[e.type];
+  if(r.storage)removeStorage(s.economy.logistics,e.id);
+  if(s.economy.worksites.some(w=>w.id===e.id))removeWorksite(s.economy,e.id);
+  if(r.housing)setHovelCapacity(s.economy,-r.housing/8);
+  refreshEconomy(s);
+ }
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function surrender(side,why="Poddanie przeciwnika"){finish(1-side,why);}
  function setConnected(ids){
@@ -109,10 +157,9 @@ export function createMatch(players,now=Date.now()){
   tick++;elapsed+=STEP;routeBudget=8;
   const live=[...entities.values()].filter(e=>e.hp>0);
   for(const s of sides){
-   if(foodTotal(s.stock)>0){s.stock.gold=Math.min(99999,s.stock.gold+1.4*STEP);let need=s.population*0.018*STEP;for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.food)continue;const n=Math.min(need,s.stock[id]);s.stock[id]-=n;need-=n;}s.popProgress+=STEP;}
-   s.employed=0;
-   if(s.popProgress>=8&&s.population<s.housing){s.population++;s.popProgress=0;}
-   if(s.population>=s.housing)s.popProgress=0;
+   advanceSimulation(s.economy,STEP);
+   advanceCivilianWorld(s.economy,grid,STEP);
+   syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
   const units=live.filter(e=>e.kind==="unit");
   const ordered=units.length?units.slice(routeCursor%units.length).concat(units.slice(0,routeCursor%units.length)):units;
@@ -120,20 +167,6 @@ export function createMatch(players,now=Date.now()){
   for(const e of live.filter(e=>e.kind==="building")){
    if(e.hp<=0)continue;
    const rule=MATCH_BUILDINGS[e.type],s=sides[e.side];
-   if(rule.production){
-    const recipe=productionCycle(rule.production,e.output);
-    e.workers=Math.min(recipe.workers,Math.max(0,s.population-s.employed));s.employed+=e.workers;
-    const ox=recipe.requiresOx&&!live.some(o=>o.side===e.side&&o.hp>0&&o.type==="ox-tether"&&distance(o,e)<300);
-    const input=recipe.input;
-    e.waiting=e.workers<recipe.workers?"Brak pracowników":ox?"Brak wołu":input&&s.stock[input.resource]<input.amount?"Brak surowca":!live.some(o=>o.side===e.side&&o.hp>0&&MATCH_BUILDINGS[o.type]?.storage===recipe.output.storage)?"Brak magazynu":"";
-    if(!e.waiting){
-     e.progress+=STEP;
-     if(e.progress+1e-8>=recipe.cycleSeconds){e.progress=0;e.cycles++;
-      if(input)s.stock[input.resource]-=input.amount;
-      for(const batch of productionBatch(rule.production,e.cycles,e.output))s.stock[batch.resource]=Math.min(99999,s.stock[batch.resource]+batch.amount);
-     }
-    }
-   }
    if(e.type==="stables"){
     const cap=4*live.filter(o=>o.side===e.side&&o.type==="stables"&&o.hp>0).length;
     const next=horseStockAfter(s.stock.horse,e.progress,STEP,cap);
@@ -182,7 +215,7 @@ export function createMatch(players,now=Date.now()){
   for(const e of entities.values())if(e.hp<=0){
    if(e.type==="lord")deadLords.add(e.side);
    if(e.kind==="building"){
-    releaseBuildingFootprint(grid,e);const r=MATCH_BUILDINGS[e.type];if(r.housing)sides[e.side].housing=Math.max(8,sides[e.side].housing-r.housing);
+    releaseBuildingFootprint(grid,e);detachBuilding(e);
    }
    entities.delete(e.id);
   }
@@ -220,8 +253,8 @@ export function createMatch(players,now=Date.now()){
    const keep=buildings.find(b=>b.type==="keep");
    if(!keep||distance(keep,c)>650)fail("Buduj w obrębie 26 pól od własnego donżonu.");
    if(s.stock.wood<rule.wood||s.stock.stone<rule.stone||s.stock.gold<rule.gold)fail("Brak surowców.");
-   if(!buildingAt(c.building,side,c.x,c.y))fail("Pole zajęte lub niedostępne.");
-   s.stock.wood-=rule.wood;s.stock.stone-=rule.stone;s.stock.gold-=rule.gold;s.housing+=rule.housing??0;return;
+   const e=buildingAt(c.building,side,c.x,c.y);if(!e)fail("Pole zajęte lub niedostępne.");
+   debit(s,{wood:rule.wood,stone:rule.stone,gold:rule.gold});if(rule.housing)setHovelCapacity(s.economy,rule.housing/8);if(rule.storage)addStorage(s.economy.logistics,storageRecord(e));attachWorksite(s,e);refreshEconomy(s);return;
   }
   if(c.type==="recruit"){
    if(!has(MATCH_UNITS,c.unit))fail("Nieznany typ jednostki.");
@@ -231,12 +264,12 @@ export function createMatch(players,now=Date.now()){
    const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
    if(s.population-s.employed<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
    if(!spawn(c.unit,side,b))fail("Brak miejsca przy budynku.");
-   s.population--;s.stock.gold-=recipe.goldCost;for(const r of req)s.stock[r]--;return;
+   if(!recruitFromCampfire(s.economy))throw Error("Validated recruitment failed");debit(s,{gold:recipe.goldCost,...Object.fromEntries(req.map(r=>[r,1]))});return;
   }
   if(c.type==="output"){
    const b=find(c.building);
    if(!b||b.side!==side||!OUTPUT_VARIANTS[b.type]?.includes(c.resource))fail("Nieprawidłowy warsztat lub produkt.",403);
-   b.output=c.resource;return;
+   b.output=c.resource;const site=s.economy.worksites.find(w=>w.id===b.id);if(site)site.outputVariant=c.resource;return;
   }
   if(c.type==="gate"){
    const b=find(c.building);if(!b||b.side!==side||!b.type.startsWith("gate-"))fail("Wymagana własna brama.",403);
@@ -247,11 +280,8 @@ export function createMatch(players,now=Date.now()){
   if(c.type==="trade"){
    const b=find(c.building),r=RESOURCE_DEFINITIONS[c.resource];
    if(!b||b.side!==side||b.type!=="market"||!has(RESOURCE_DEFINITIONS,c.resource)||!r||!["buy","sell"].includes(c.direction)||![1,5].includes(c.quantity)||!r.buyPrice||!r.sellPrice)fail("Nieprawidłowa transakcja.");
-   const n=c.quantity,price=marketQuote(c.resource,n,c.direction);if(price===undefined)fail("Nieprawidłowa transakcja.");
-   if(c.direction==="buy"){
-    if(s.stock.gold<price||!owned(side,"building").some(o=>MATCH_BUILDINGS[o.type].storage===r.storage))fail("Brak złota lub magazynu.");
-    s.stock.gold-=price;s.stock[c.resource]+=n;
-   }else{if(s.stock[c.resource]<n)fail("Brak towaru.");s.stock.gold+=price;s.stock[c.resource]-=n;}return;
+   const result=tradeAtMarket(s.economy.logistics,s.economy.gold,c.resource,c.quantity,c.direction);
+   if(!result.ok)fail(result.message);s.economy.gold=result.gold;syncResourceCounters(s.economy);refreshEconomy(s);return;
   }
   if(c.type==="repair"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.hp>=b.maxHp)fail("Nieprawidłowa naprawa.");
@@ -259,16 +289,17 @@ export function createMatch(players,now=Date.now()){
    const rule=MATCH_BUILDINGS[b.type],cost=calculateRepairCost(b.type==="keep"?{wood:0,stone:30,gold:0}:rule,b.hp,b.maxHp);
    if(!cost)fail("Nieprawidłowa naprawa.");const {wood,stone,gold}=cost;
    if(s.stock.wood<wood||s.stock.stone<stone||s.stock.gold<gold)fail("Brak surowców na naprawę.");
-   s.stock.wood-=wood;s.stock.stone-=stone;s.stock.gold-=gold;b.hp=b.maxHp;return;
+   debit(s,{wood,stone,gold});b.hp=b.maxHp;return;
   }
   if(c.type==="demolish"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
-   b.hp=0;releaseBuildingFootprint(grid,b);entities.delete(b.id);s.housing=Math.max(8,s.housing-(MATCH_BUILDINGS[b.type].housing??0));return;
+   b.hp=0;releaseBuildingFootprint(grid,b);entities.delete(b.id);detachBuilding(b);return;
   }
   fail("Nieznany rozkaz.");
  }
  function snapshot(side){
-  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected})=>({side,nick,stock:{...stock},population,housing,employed,connected})),
+  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected,economy})=>({side,nick,stock:{...stock},population,housing,employed,connected,popularity:economy.popularity,month:economy.month})),
+   civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
    entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target,gateOpen,progress,workers,waiting})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target,gateOpen,progress,workers,waiting}))};
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
+import {RESOURCE_DEFINITIONS} from "../src/engine/economy-rules.ts";
 const players=[{id:"a",nick:"A"},{id:"b",nick:"B"}];
 test("physical storage module, own inventory, checkpoint and full undo refund",()=>{
  const s=createGameSession(players,0),a=s.snapshot(0),storage=a.entities.find(e=>e.side===0&&e.type==="stockpile");
@@ -10,4 +11,30 @@ test("physical storage module, own inventory, checkpoint and full undo refund",(
  assert.equal(b.players[0].economy.storages.find(e=>e.id===storage.id).capacitySlots,125);
  const r=restoreGameSession(JSON.parse(JSON.stringify(s.checkpoint())),0);assert.deepEqual(r.snapshot(0),b);
  r.command(0,{type:"undo-build"});const after=r.snapshot(0);assert.equal(after.entities.some(e=>e.id===module.id),false);assert.deepEqual(after.players[0].stock,a.players[0].stock);assert.equal(after.players[0].economy.storages.find(e=>e.id===storage.id).capacitySlots,100);
+});
+
+test("destroying a warehouse extension shrinks capacity without teleporting overflow",()=>{
+ const session=createGameSession(players,0);
+ const warehouse=session.snapshot(0).entities.find(e=>e.side===0&&e.type==="stockpile");
+ session.command(0,{type:"expand-storage",building:warehouse.id});
+ const cp=session.checkpoint();
+ const stock=cp.sides[0].economy.logistics.storages.find(s=>s.id===warehouse.id);
+ const module=cp.entities.find(e=>e.storageParentId===warehouse.id);
+ const remoteWarehouse=structuredClone(stock);
+ const remoteId="e"+(++cp.serial);
+ const sourceSite=cp.entities.find(e=>e.id===warehouse.id);
+ cp.entities.push({...sourceSite,id:remoteId,x:3200,y:3200,construction:{storageId:remoteId}});
+ cp.sides[0].economy.logistics.storages.push({...remoteWarehouse,id:remoteId,x:3200,y:3200,inventory:{}});
+ const stack=RESOURCE_DEFINITIONS.wood.stackSize;
+ stock.inventory={wood:125*stack};
+ module.health=0;
+ const restored=restoreGameSession(cp,0);
+ restored.advance(100,["a","b"]);
+ const after=restored.checkpoint();
+ const remaining=after.sides[0].economy.logistics.storages;
+ assert.equal(remaining.find(s=>s.id===warehouse.id).capacitySlots,100);
+ assert.equal(remaining.find(s=>s.id===warehouse.id).inventory.wood,100*stack);
+ assert.equal(remaining.find(s=>s.id===remoteId).inventory.wood,undefined);
+ assert.ok(!after.entities.some(e=>e.id===module.id));
+ assert.ok(!after.changes.some(([,t])=>t.structureId===module.id));
 });

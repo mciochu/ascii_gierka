@@ -83,7 +83,7 @@ export function fireCells(state: FireSystemState): readonly FireCellState[] {
 function isFireproofBuilding(entity: GameEntity): boolean {
   return entity.id.startsWith("special-tower") || entity.id.startsWith("special-stairs") || entity.id === "keep" || entity.id.endsWith("-keep") || entity.id.startsWith("watchtower-") ||
     entity.fortificationKind === "wall-high" || entity.fortificationKind === "wall-low" ||
-    entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large" ||
+    entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large" || entity.fortificationKind === "drawbridge" ||
     entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan";
 }
 

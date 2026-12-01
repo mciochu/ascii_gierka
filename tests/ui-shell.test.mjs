@@ -128,9 +128,10 @@ test("etap 3 ma działającą budowę chat, religii i obiektów strachu", () => 
     assert.match(main, new RegExp('"' + id + '"'));
   }
   assert.match(main, /function placeTownBuilding/);
-  assert.match(main, /addWorksite\(simulation/);
-  assert.match(main, /simulation\.fearObjects\.push/);
-  assert.match(main, /setHovelCapacity\(simulation, 1\)/);
+  const construction=readFileSync(new URL("../src/engine/construction.ts",import.meta.url),"utf8");
+  assert.match(construction, /addWorksite\(simulation/);
+  assert.match(construction, /simulation\.fearObjects\.push/);
+  assert.match(construction, /setHovelCapacity\(simulation,\s*1\)/);
 });
 
 test("zapis obejmuje mieszkańców, miejsca pracy, obiekty strachu i nowe budowle", () => {

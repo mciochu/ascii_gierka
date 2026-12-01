@@ -15,7 +15,8 @@
         <h1>DOMINIUM</h1>
         <p class="start-subtitle">Strategia czasu rzeczywistego</p>
         <div id="start-home" class="start-actions">
-          <button id="demo-maps-button" type="button">Mapy demonstracyjne</button>
+          <button id="demo-maps-button" type="button"><span aria-hidden="true">♜</span><strong>Mapy demonstracyjne</strong><small>Rozgrywka jednoosobowa</small></button>
+          <button id="multiplayer-button" type="button"><span aria-hidden="true">⚔</span><strong>Multiplayer</strong><small>Utwórz pokój lub dołącz</small></button>
         </div>
         <div id="start-maps" hidden>
           <h2>Wybierz mapę</h2>
@@ -29,6 +30,34 @@
           </button>
           <button id="start-back" class="start-back" type="button">Powrót</button>
         </div>
+        <section id="start-multiplayer" class="mp-panel" aria-label="Multiplayer" hidden>
+          <div class="mp-heading"><span aria-hidden="true">⚔</span><div><h2>Multiplayer</h2><p>Rozegraj pojedynek z drugim graczem</p></div></div>
+          <div id="mp-entry">
+            <label class="mp-field" for="mp-nick">Twój nick<input id="mp-nick" maxlength="24" autocomplete="nickname" placeholder="Nazwa gracza" required /></label>
+            <div class="mp-options">
+              <form id="mp-create" class="mp-card">
+                <div class="mp-card-title"><span aria-hidden="true">♜</span><div><h3>Utwórz pokój</h3><p>Zaproś drugiego gracza</p></div></div>
+                <label class="mp-field" for="mp-name">Nazwa pokoju<input id="mp-name" minlength="2" maxlength="36" placeholder="np. Oblężenie zamku" required /></label>
+                <button class="mp-primary" type="submit">Utwórz pokój</button>
+              </form>
+              <form id="mp-join" class="mp-card">
+                <div class="mp-card-title"><span aria-hidden="true">⚑</span><div><h3>Dołącz do gry</h3><p>Wpisz kod od znajomego</p></div></div>
+                <label class="mp-field" for="mp-code">Kod pokoju<input id="mp-code" maxlength="6" minlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXXXX" required /></label>
+                <button class="mp-secondary" type="submit">Dołącz</button>
+              </form>
+            </div>
+            <p class="mp-note">Prywatne pokoje dla dwóch graczy. Na razie dostępne jest lobby; rozgrywka sieciowa zostanie dodana później.</p>
+          </div>
+          <div id="mp-lobby" hidden>
+            <div class="mp-room-top"><div><small>PRYWATNY POKÓJ</small><h3 id="mp-room-name"></h3></div><span id="mp-count" class="mp-count"></span></div>
+            <div class="mp-invite"><div><small>KOD ZAPROSZENIA</small><strong id="mp-room-code" tabindex="0"></strong></div><button id="mp-copy" type="button" class="mp-secondary">Kopiuj kod</button></div>
+            <ul id="mp-members" class="mp-members" aria-label="Gracze w pokoju"></ul>
+            <div class="mp-lobby-actions"><button id="mp-ready" type="button" class="mp-primary" aria-pressed="false">Jestem gotowy</button><button id="mp-leave" type="button" class="mp-secondary">Opuść pokój</button></div>
+            <div class="mp-locked"><span aria-hidden="true">⚔</span><div><b>Rozgrywka sieciowa</b><small>W przygotowaniu — lobby działa niezależnie od silnika gry.</small></div></div>
+          </div>
+          <p id="mp-status" role="status" aria-live="polite"></p>
+          <button id="mp-back" class="start-back" type="button">← Menu główne</button>
+        </section>
         <p id="start-status" role="status" aria-live="polite"></p>
         <small class="start-footer">WERSJA DEMONSTRACYJNA</small>
       </section>

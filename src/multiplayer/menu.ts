@@ -90,10 +90,7 @@ export function installMultiplayerMenu():void {
   async function launchMatch(){
     if(!session||launching)return;launching=true;stop();const current=session;
     tell("Ładowanie meczu…");
-    try{const {runNetworkMatch}=await import("./match-view");await runNetworkMatch(client,current,async()=>{
-      try{await client.leave(current);}catch{/* expiry handles unreachable players */}
-      session=undefined;launching=false;get("network-match").hidden=true;get("start-menu").hidden=false;show();
-    });}catch(e){launching=false;session=undefined;try{await client.leave(current);}catch{}show();tell(e instanceof Error?e.message:"Nie udało się uruchomić meczu.",true);}
+    try{const {launchSharedGame}=await import("./shared-runtime");await launchSharedGame(client,current);}catch(e){launching=false;session=undefined;try{await client.leave(current);}catch{}show();tell(e instanceof Error?e.message:"Nie udało się uruchomić meczu.",true);}
   }
   startMatch.addEventListener("click",async()=>{
     if(!session||busy)return;const current=session;epoch++;setBusy(true);startMatch.disabled=true;

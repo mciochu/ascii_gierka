@@ -1165,7 +1165,7 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
-  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderNetworkInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;}
+  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderNetworkInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>{setMode("select");setStatus("Wskaż cel marszu. Atak w ruchu nie jest jeszcze dostępny.");});return;}
   if (selection.length > 1 || selection[0]!.kind === "unit") {
     const single = selection.length === 1 ? selection[0] : undefined;
     const ownUnits = units.filter((unit) => unit.team === "player" && unit.unitClass!=="dogs");
@@ -4578,7 +4578,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  const month=document.querySelector<HTMLElement>("#month-value"),population=document.querySelector<HTMLElement>("#population-value");
  if(month)month.textContent="M"+simulation.month;if(population)population.textContent=p.population+"/"+p.housing;
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
- if(changed)renderMinimap();
+ if(changed){selectionOverlay.setSelection(allSelected());renderMinimap();}
  const selection=allSelected();
  // Keep buttons stable while stock/health changes every server tick. Only rebuild on
  // changes to actual available actions; update the health meter in-place.
@@ -4603,6 +4603,7 @@ async function sendNetwork(command:MatchCommand):Promise<void>{
 function initializeNetwork():void{
  if(!networkRuntime||!networkState)return;
  document.querySelector<HTMLElement>(".map-location b")!.textContent="Zamek graniczny · PvP";
+ const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
  for(const id of ["pause-button","speed-down","speed-up","undo-button"]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
  acceptNetwork(networkState);centerCamera();renderBuildCategory();
  setStatus("MULTIPLAYER · sterujesz własną armią, rozkazy wykonuje serwer.");

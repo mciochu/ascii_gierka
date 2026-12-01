@@ -1,3 +1,4 @@
+import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
 import {advanceBattle,advanceCombatMovement,resetCombatTarget,garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
@@ -43,8 +44,6 @@ import {
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
 } from "./engine/world";
 import {
-  addStorageBuilding,
-  addWorksite,
   advanceSimulation,
   assignAvailableWorkers,
   calculateFearFactor,
@@ -58,9 +57,7 @@ import {
   getFearDamageMultiplier,
   getFearWorkMultiplier,
   getPopularityModifiers,
-  removeWorksite,
   setGameSpeed,
-  setHovelCapacity,
   syncPopulationCounters,
   updateBlessedShare,
   createSimulation,
@@ -395,15 +392,7 @@ function resolveStructureFootprint(itemId: string, point: { x: number; y: number
   );
 }
 
-function hasUnitInsideFootprint(placement: FootprintPlacement): boolean {
-  const occupied = new Set(placement.cells.map((cell) => cell.row * world.grid.columns + cell.col));
-  return entities.some((entity) => {
-    if (entity.kind !== "unit" || entity.health <= 0) return false;
-    const tile = worldToCell(world.grid, entity);
-    return !!tile && occupied.has(tile.row * world.grid.columns + tile.col);
-  });
-}
-
+function hasUnitInsideFootprint(placement:FootprintPlacement):boolean{return unitInsideFootprint(world.grid,entities,placement);}
 function registerBuildingFootprint(entity: GameEntity, placement: FootprintPlacement): boolean {
   if (!reserveBuildingFootprint(world.grid, entity, placement)) return false;
   addBuildingFootprintOutline(entity, world.grid, placement);
@@ -1582,61 +1571,7 @@ const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
   bridge: "bridge", drawbridge:"drawbridge"
 };
 
-function findProductionSource(type: ProductionType, point: { x: number; y: number }): { x: number; y: number } | null {
-  const recipe = PRODUCTION_RECIPES[type];
-  if (recipe.source === "none") return point;
-  if (recipe.source === "deer") {
-    const nearest = [...activeMap.hunting].sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
-    return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
-  }
-  if (recipe.source === "forest") {
-    const nearest = world.grid.tiles.filter((tile) => tile.terrain === "forest" && tile.walkable)
-      .map((tile) => worldPositionForCell(world.grid, tile.col, tile.row))
-      .filter((candidate): candidate is { x: number; y: number } => !!candidate)
-      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
-    return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
-  }
-  const tile = worldToCell(world.grid, point);
-  if (!tile || tile.terrain !== recipe.source) return null;
-  return worldPositionForCell(world.grid, tile.col, tile.row);
-}
-
-function stage4PlacementPoint(itemId: string, x: number, y: number): { point: { x: number; y: number }; source?: { x: number; y: number }; footprint: FootprintPlacement } | null {
-  if (x < 40 || y < 40 || x > WORLD_SIZE.width - 40 || y > WORLD_SIZE.height - 40) return null;
-  const tile = worldToCell(world.grid, { x, y });
-  const probe = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  if (!tile || !probe || !tile.walkable) return null;
-
-  const storageType = STAGE4_STORAGE_TYPES[itemId];
-  let source: { x: number; y: number } | undefined;
-  let allowedTerrain = buildingAllowedTerrainForId(itemId);
-  if (storageType || itemId === "market" || itemId === "ox-tether") {
-    if (!tile.buildable) return null;
-  } else {
-    const productionType = itemId as ProductionType;
-    if (!(productionType in PRODUCTION_RECIPES)) return null;
-    const foundSource = findProductionSource(productionType, probe);
-    if (!foundSource) return null;
-    source = foundSource;
-    const sourceKind = PRODUCTION_RECIPES[productionType].source;
-    if (["stone", "iron", "tar", "oasis"].includes(sourceKind) && tile.terrain !== sourceKind) return null;
-    if (!["stone", "iron", "tar", "oasis"].includes(sourceKind) && !tile.buildable) return null;
-    if (sourceKind === "stone" || sourceKind === "iron" || sourceKind === "tar" || sourceKind === "oasis") {
-      allowedTerrain = sourceKind;
-    }
-  }
-
-  if (itemId === "ox-tether" && !simulation.worksites.some((site) =>
-    site.productionType === "quarry" && Math.hypot(site.x - probe.x, site.y - probe.y) <= 150
-  )) return null;
-
-  const footprint = resolveFootprintPlacement(
-    world.grid, tile.col, tile.row, buildingFootprintForId(itemId), allowedTerrain
-  );
-  if (!footprint || hasUnitInsideFootprint(footprint)) return null;
-  return { point: footprint.center, source, footprint };
-}
-
+function stage4PlacementPoint(itemId:string,x:number,y:number){return resolveProductionPlacement(world.grid,entities,simulation,activeMap.hunting,itemId,x,y);}
 function placeStage4Building(itemId: string, x: number, y: number): void {
   if (paused) { setStatus("Gra jest wstrzymana — budowanie jest niedostępne."); return; }
   const cost = STAGE4_BUILD_COSTS[itemId];
@@ -1649,50 +1584,13 @@ function placeStage4Building(itemId: string, x: number, y: number): void {
     setStatus("Brakuje surowców w Składzie lub złota w skarbcu.");
     return;
   }
-  if (cost.wood && !spendStoredResource(simulation, "wood", cost.wood)) return;
-  if (cost.stone && !spendStoredResource(simulation, "stone", cost.stone)) {
-    if (cost.wood) depositStoredResource(simulation, "stockpile", "wood", cost.wood);
-    setResources();
-    return;
-  }
-  simulation.gold -= cost.gold;
+  if(!spendConstruction(simulation,cost))return;
   stage4BuildingCounter += 1;
   let building: GameEntity;
   const storageType = STAGE4_STORAGE_TYPES[itemId];
   const record: PlacedStructureCost = { wood: cost.wood, stone: cost.stone, gold: cost.gold };
-  if (storageType) {
-    building = createStorageBuilding(world.layers.structures, storageType, stage4BuildingCounter, placement.point.x, placement.point.y);
-    if (!addStorageBuilding(simulation, {
-      id: building.id, type: storageType, x: building.x, y: building.y,
-      capacitySlots: DEFAULT_STORAGE_CAPACITY, moduleCount: 0, inventory: {}
-    })) {
-      building.group.destroy({ children: true });
-      setStatus("Nie udało się utworzyć magazynu o tym identyfikatorze.");
-      return;
-    }
-    record.storageId = building.id;
-    entities.push(building);
-  } else {
-    building = createProductionBuilding(world.layers.structures, itemId as LogisticsBuildingType, stage4BuildingCounter, placement.point.x, placement.point.y);
-    entities.push(building);
-    if (itemId === "ox-tether") {
-      const quarry = simulation.worksites
-        .filter((site) => site.productionType === "quarry")
-        .sort((a, b) => Math.hypot(a.x - building.x, a.y - building.y) - Math.hypot(b.x - building.x, b.y - building.y))[0];
-      if (!quarry) { entities.pop(); building.group.destroy({ children: true }); setStatus("Najpierw postaw kamieniołom."); return; }
-      addWorksite(simulation, { id: building.id, kind: "production", requiredWorkers: 1, workerIds: [], x: building.x, y: building.y, oxTetherFor: quarry.id });
-      record.worksiteId = building.id;
-    } else if (itemId !== "market") {
-      const productionType = itemId as ProductionType;
-      const recipe = PRODUCTION_RECIPES[productionType];
-      addWorksite(simulation, {
-        id: building.id, kind: "production", requiredWorkers: recipe.workers, workerIds: [],
-        enabled: true, x: building.x, y: building.y, productionType,
-        productionProgress: 0, inputBuffer: {}, sourceX: placement.source?.x, sourceY: placement.source?.y
-      });
-      record.worksiteId = building.id;
-    }
-  }
+  building=storageType?createStorageBuilding(world.layers.structures,storageType,stage4BuildingCounter,placement.point.x,placement.point.y):createProductionBuilding(world.layers.structures,itemId as LogisticsBuildingType,stage4BuildingCounter,placement.point.x,placement.point.y);
+  entities.push(building);
   if (!registerBuildingFootprint(building, placement.footprint)) {
     const index = entities.indexOf(building);
     if (index >= 0) entities.splice(index, 1);
@@ -1705,6 +1603,7 @@ function placeStage4Building(itemId: string, x: number, y: number): void {
     setStatus("Nie udało się zarezerwować pól pod budynek; zwrócono surowce.");
     return;
   }
+  Object.assign(record,attachConstruction(simulation,building,itemId,placement.source));
   placedStructures.set(building.id, record);
   undoStack.push(building.id);
   syncResourceCounters(simulation);
@@ -1912,23 +1811,7 @@ function placeTownBuilding(itemId: string, x: number, y: number): void {
   simulation.gold -= cost.gold;
 
   const record: PlacedStructureCost = { wood: cost.wood, stone: 0, gold: cost.gold };
-  if (type === "hovel") {
-    record.housing = 8;
-    setHovelCapacity(simulation, 1);
-  } else if (type === "chapel" || type === "church" || type === "cathedral") {
-    record.worksiteId = building.id;
-    addWorksite(simulation, {
-      id: building.id, kind: "religion", requiredWorkers: 1, workerIds: [],
-      x: building.x, y: building.y, buildingType: type
-    });
-  } else if (type === "inn") {
-    record.worksiteId = building.id;
-    addWorksite(simulation, { id: building.id, kind: "inn", requiredWorkers: 1, workerIds: [], x: building.x, y: building.y });
-  } else if (type === "good" || type === "bad") {
-    record.fearObjectId = building.id;
-    simulation.fearObjects.push({ id: building.id, kind: type, x: building.x, y: building.y });
-    simulation.fear = calculateFearFactor(simulation.fearObjects, simulation.population);
-  }
+  Object.assign(record,attachConstruction(simulation,building,type));
   placedStructures.set(building.id, record);
   undoStack.push(building.id);
   syncPopulationCounters(simulation);
@@ -2007,19 +1890,13 @@ function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean
   selectedIds.delete(entity.id);
   entity.group.destroy({ children: true });
   simulation.gold += Math.floor(cost.gold * refundRatio);
-  if (cost.housing) setHovelCapacity(simulation, -1);
-  if (cost.worksiteId) removeWorksite(simulation, cost.worksiteId);
-  if (cost.storageId) removeStorage(simulation.logistics, cost.storageId);
+  detachConstruction(simulation,cost);
   if (cost.storageModuleId) {
     const parentStorage = simulation.logistics.storages.find((candidate) => candidate.id === cost.storageModuleId);
     if (parentStorage) {
       parentStorage.capacitySlots -= cost.storageModuleSlots ?? STORAGE_MODULE_CAPACITY;
       parentStorage.moduleCount = Math.max(0, parentStorage.moduleCount - 1);
     }
-  }
-  if (cost.fearObjectId) {
-    simulation.fearObjects = simulation.fearObjects.filter((object) => object.id !== cost.fearObjectId);
-    simulation.fear = calculateFearFactor(simulation.fearObjects, simulation.population);
   }
   placedStructures.delete(entity.id);
   const stackIndex = undoStack.lastIndexOf(entity.id);

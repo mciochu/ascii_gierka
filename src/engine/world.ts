@@ -21,6 +21,8 @@ export type UnitStance = "stand-ground" | "defensive" | "aggressive";
 
 export interface GameEntity {
   id: string;
+  /** Optional canonical building type for headless entities; legacy saves use id. */
+  structureType?: string;
   name: string;
   kind: EntityKind;
   description: string;

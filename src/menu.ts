@@ -1,5 +1,7 @@
 import "./style.css";
 import "./menu.css";
+import "./multiplayer/menu.css";
+import { installMultiplayerMenu } from "./multiplayer/menu";
 import { selectDemoMap, activeMap, type DemoMapId } from "./maps/active-map";
 import { TERRAIN_RGB } from "./engine/minimap";
 import { initializeMapOne, createMapOneGrid } from "./maps/map-01";
@@ -11,6 +13,7 @@ const maps=document.querySelector<HTMLElement>("#start-maps")!;
 const status=document.querySelector<HTMLElement>("#start-status")!;
 const openButton=document.querySelector<HTMLButtonElement>("#demo-maps-button")!;
 const buttons=[...maps.querySelectorAll<HTMLButtonElement>("[data-demo-map]")];
+installMultiplayerMenu();
 let loading=false;
 let previewReady=false;
 async function preview():Promise<void>{

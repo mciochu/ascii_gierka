@@ -11,7 +11,7 @@ import {advanceSessionAI} from "./session-ai.mjs";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./orders.ts";
 import {createBattleProjectile} from "./battle.ts";
 import {createFireSystemState,serializeFireSystem} from "./fire-system.ts";
-import {getFearDamageMultiplier,TAX_RULES,setWorksiteEnabled,simulationCampfire,restoreFactionCampfire} from "./simulation.ts";
+import {getFearDamageMultiplier,getPopularityModifiers,TAX_RULES,setWorksiteEnabled,simulationCampfire,restoreFactionCampfire} from "./simulation.ts";
 import {specialSpec} from "./special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "./simulation.ts";
 import {advanceCivilianWorld} from "./civilian-world.ts";
@@ -34,7 +34,7 @@ export class MatchError extends Error{constructor(message,status=400){super(mess
 const fail=(msg,status)=>{throw new MatchError(msg,status);};
 const baseGrids=new Map();
 function gridForMatch(scenario){
- const key=scenario.id+":"+scenario.size;
+ const key=scenario.id+":"+scenario.size+":"+(scenario.participants??2);
  let base=baseGrids.get(key);if(!base){base=createScenarioGrid(scenario);if(baseGrids.size>=3)baseGrids.delete(baseGrids.keys().next().value);baseGrids.set(key,base);}
  return {...base,tiles:base.tiles.map(t=>({...t}))};
 }
@@ -61,7 +61,7 @@ function coreEntity(e){
 }
 export function createGameSession(players,now=0,options={}){
  const scenario={...DEFAULT_SCENARIO,...options.scenario};
- if(players?.length>2)scenario.participants=players.length;
+ if(Array.isArray(players))scenario.participants=players.length;
  validateScenario(scenario);
  const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:650};
  if(!Array.isArray(players)||(players.length<2||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od dwóch do czterech różnych uczestników.");
@@ -393,13 +393,19 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="demolish"){demolish(s,find(c.building),0.5);return;}
   fail("Nieznany rozkaz.");
  }
+ const reportCache=new Map();
+ function economyReport(s){
+  const state=s.economy,key=[Math.floor(tick/10),state.tax,state.ration,state.population,state.food,state.gold,state.blessedShare,state.fear].join(":");
+  let cached=reportCache.get(s.side);if(cached?.key!==key){cached={key,modifiers:getPopularityModifiers(structuredClone(state))};reportCache.set(s.side,cached);}
+  return {modifiers:{...cached.modifiers},monthlyHistory:structuredClone(state.monthlyHistory??[]),fear:state.fear,blessedShare:state.blessedShare,foodTypes:state.foodTypes,unemployed:state.unemployed,spawnProgress:state.spawnProgress,campfire:{...simulationCampfire(state)}};
+ }
  function snapshot(side){
   if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);
   const index=new CombatSpatialIndex([...entities.values()]);
   const team=teamOf(side);
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
+  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??""})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),inventory:{...w.inventory}}))}}:{})})),
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),

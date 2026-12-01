@@ -1,3 +1,4 @@
+import {createActionIcon} from "./action-icons";
 import type {GameEntity} from "../engine/world";
 import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "../engine/game-definitions";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,type ResourceId} from "../engine/economy-rules";
@@ -23,7 +24,7 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  function paginate(){const count=Math.max(1,Math.ceil(buttons.length/5));ui.page=Math.max(0,Math.min(ui.page,count-1));actions.replaceChildren(...buttons.slice(ui.page*5,ui.page*5+5));pager.replaceChildren();if(count>1){for(const [title,delta] of [["‹",-1],["›",1]] as const){const b=document.createElement("button");b.type="button";b.textContent=title;b.setAttribute("aria-label",delta<0?"Poprzednie rozkazy":"Następne rozkazy");b.disabled=ui.page+delta<0||ui.page+delta>=count;b.onclick=()=>{ui.page+=delta;paginate();};pager.append(b);if(delta===-1)pager.append(`${ui.page+1}/${count}`);}}}
  function button(icon:string,name:string,fn:()=>void,off=false,tag?:string){
   const b=document.createElement("button");b.type="button";b.title=name;b.disabled=disabled||off;
-  const glyph=document.createElement("span"),text=document.createElement("small");glyph.textContent=icon;text.textContent=name;b.append(glyph,text);b.addEventListener("click",fn);
+  const glyph=document.createElement("span"),text=document.createElement("small");glyph.append(createActionIcon(tag??icon));text.textContent=name;b.append(glyph,text);b.addEventListener("click",fn);
   if(tag)b.dataset.netRecruit=tag;buttons.push(b);paginate();
  }
  const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs").slice(0,64);

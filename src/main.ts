@@ -7,6 +7,8 @@ import {garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
 import {createScenarioGrid} from "./maps/session-scenarios";
+import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
+import {createActionIcon} from "./ui/action-icons";
 import {SessionWorld} from "./rendering/session-world";
 import {supportedBuild,sessionBuildingId,renderSessionInspector} from "./ui/session-inspector";
 import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./multiplayer/rules";
@@ -584,13 +586,13 @@ function renderBuildCategory(): void {
     button.classList.toggle("selected", selectedBuildItemId === item.id);
     button.dataset.buildId = item.id;
     button.setAttribute("aria-pressed", String(selectedBuildItemId === item.id));
-    const details = [item.name, item.cost, networkRuntime&&!supportedBuild(item.id)?"Jeszcze niedostępne w multiplayer":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
+    const details = [item.name, item.cost, networkRuntime&&!supportedBuild(item.id)?"Jeszcze niedostępne w sesji":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
     button.title = details;
     button.setAttribute("aria-label", details);
     const glyph = document.createElement("span");
     glyph.className = "build-glyph";
     glyph.setAttribute("aria-hidden", "true");
-    glyph.textContent = item.glyph;
+    glyph.append(createActionIcon(item.id,category.id));
     const label = document.createElement("b");
     label.textContent = item.name.replace(/ \([^)]*\)$/, "");
     button.append(glyph, label);
@@ -2314,7 +2316,7 @@ function closeDialog(): void {
 }
 
 function renderReports(): void {
-  if(networkState){const p=networkState.players[networkState.self]!;openDialog("RAPORTY","GOSPODARKA MULTIPLAYER",'<div class="dialog-row"><span>Ludność</span><b>'+p.population+"/"+p.housing+'</b></div><div class="dialog-row"><span>Pracownicy</span><b>'+p.employed+'</b></div><div class="dialog-row"><span>Złoto</span><b>'+wholeStock(p.stock.gold)+'</b></div>');return;}
+  if(networkState){openDialog("RAPORTY","GOSPODARKA",sessionReports(networkState));return;}
   const modifiers = getPopularityModifiers(simulation);
   const ration = simulation.food <= 0 ? 0 : simulation.ration;
   const monthlyFoodPerVillager: Record<number, number> = { 0: 0, 0.5: 0.1, 1: 0.2, 1.5: 0.32, 2: 0.4 };
@@ -2399,7 +2401,7 @@ function renderReports(): void {
 }
 
 function openRanking(): void {
-  if(networkState){const p=networkState.players[networkState.self]!,o=networkState.players[1-networkState.self]!;openDialog("TABELA WYNIKÓW","MULTIPLAYER",'<div class="dialog-row"><span>Twoja armia</span><b>'+networkState.entities.filter(e=>e.side===p.side&&e.kind==="unit").length+'</b></div><div class="dialog-row"><span>Armia przeciwnika</span><b>'+networkState.entities.filter(e=>e.side===o.side&&e.kind==="unit").length+'</b></div>');return;}
+  if(networkState){openDialog("TABELA WYNIKÓW","SIŁA WOJSK I WŁADCY",sessionRanking(networkState));return;}
   const ownArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "player").length;
   const enemyArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "enemy").length;
   const playerLord = entities.some((entity) => entity.lordSide === "player" && entity.health > 0);
@@ -2412,7 +2414,7 @@ function openRanking(): void {
 }
 
 function openDiplomacy(): void {
-  if(networkRuntime){openDialog("DYPLOMACJA","MULTIPLAYER",'<p>Tryb pojedynku PvP, bez sojuszników.</p>');return;}
+  if(networkState){openDialog("DYPLOMACJA","FR AKCJE".replace(" ",""),sessionDiplomacy(networkState));return;}
   openDialog("DYPLOMACJA I SOJUSZNICY", "ROZKAZY DLA SPRZYMIERZONYCH LORDÓW",
     '<div class="empty-context"><span>♬</span><b>Brak sojuszników</b><p>W tej rozgrywce nie ma jeszcze sprzymierzonych Lordów AI. Rozkazy ataku, obrony i transfery zasobów zostaną aktywowane po wdrożeniu dyplomacji oraz ekonomii botów.</p></div>');
 }
@@ -3300,7 +3302,7 @@ function jumpToBuilding(key: string): void {
   };
   const id = ids[key];
   const entity = entities.find((candidate) =>
-    candidate.id === id || (id === "mercenary-camp" && candidate.id.startsWith("mercenary-camp-"))
+    candidate.team==="player" && (candidate.structureType === (id==="storehouse"?"granary":id) || candidate.id === id || (id === "mercenary-camp" && candidate.id.startsWith("mercenary-camp-")))
   );
   if (!entity) {
     setStatus("Brak obiektu dla skrótu " + key.toUpperCase() + " w obecnym prototypie.");

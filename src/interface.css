@@ -497,3 +497,5 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .orders-inspector .session-detail,.orders-inspector>p{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
 .session-market-thresholds{display:flex;gap:4px;min-width:0}.session-market-thresholds input{width:0;flex:1;min-width:0;background:#23271e;color:#f0e2c6;border:1px solid #68694f}.session-market-thresholds button{flex-shrink:0}
 @media(max-width:760px){.bottom-hud[data-mobile-panel="selected"]:has(.session-market-thresholds){height:min(235px,66dvh)}}
+
+.action-icon{display:inline-block;width:25px;height:25px;vertical-align:middle;flex-shrink:0}.build-glyph .action-icon{width:28px;height:28px}.order-grid .action-icon{width:22px;height:22px}

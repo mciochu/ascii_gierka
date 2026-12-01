@@ -11,7 +11,7 @@ await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const results=[];
 try{
- for(const [width,height] of [[1440,900],[390,844]]){
+ for(const [width,height] of [[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800]]){
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1});
   const page=await context.newPage(), errors=[];
   page.on("pageerror",e=>errors.push(e.message));

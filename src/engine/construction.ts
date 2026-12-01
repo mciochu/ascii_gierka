@@ -1,7 +1,7 @@
 /** Physical construction and registration rules shared by every game controller. */
 import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind">;
-import {worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
+import {tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
 import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,type SimulationState} from "./simulation.ts";
@@ -62,11 +62,15 @@ export function findProductionSource(grid:WorldGrid,hunting:readonly WorldPoint[
     return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
   }
   if (recipe.source === "forest") {
-    const nearest = grid.tiles.filter((tile) => tile.terrain === "forest" && tile.walkable)
-      .map((tile) => worldPositionForCell(grid, tile.col, tile.row))
-      .filter((candidate): candidate is { x: number; y: number } => !!candidate)
-      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
-    return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
+    const minCol=Math.max(0,Math.floor((point.x-recipe.sourceRange)/grid.tileWidth)),maxCol=Math.min(grid.columns-1,Math.floor((point.x+recipe.sourceRange)/grid.tileWidth));
+    const minRow=Math.max(0,Math.floor((point.y-recipe.sourceRange)/grid.tileHeight)),maxRow=Math.min(grid.rows-1,Math.floor((point.y+recipe.sourceRange)/grid.tileHeight));
+    let nearest:WorldPoint|null=null,best=recipe.sourceRange;
+    for(let row=minRow;row<=maxRow;row++)for(let col=minCol;col<=maxCol;col++){
+      const tile=tileAt(grid,col,row);if(tile?.terrain!=="forest"||!tile.walkable)continue;
+      const p=worldPositionForCell(grid,col,row);if(!p)continue;
+      const d=Math.hypot(p.x-point.x,p.y-point.y);if(d<=best&&(nearest===null||d<best)){nearest=p;best=d;}
+    }
+    return nearest;
   }
   const tile = worldToCell(grid, point);
   if (!tile || tile.terrain !== recipe.source) return null;

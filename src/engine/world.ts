@@ -7,6 +7,7 @@ import { createWorldGrid, DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositi
 import { buildingFootprintForId, resolveFootprintPlacement, reserveBuildingFootprint, type FootprintPlacement } from "./placement";
 import { unitSpawnPosition } from "./unit-spawn.ts";
 import { repairInvalidPosition } from "./movement.ts";
+import { unitCombatState } from "./warfare.ts";
 export { unitSpawnPosition } from "./unit-spawn.ts";
 
 export type EntityKind = "building" | "unit";
@@ -256,9 +257,7 @@ function entity(
   return {
     group, id, name, kind, description, role, x, y, health, maxHealth: 100, team, unitClass,
     stance: kind === "unit" ? "defensive" : undefined,
-    moveSpeed: unitClass === "cavalry" ? 142 : unitClass === "archers" ? 82 : unitClass === "crossbowmen" ? 72 : 94,
-    attackDamage: unitClass === "archers" ? 11 : unitClass === "crossbowmen" ? 16 : unitClass === "swordsmen" ? 15 : unitClass === "cavalry" ? 14 : 9,
-    attackRange: unitClass === "archers" ? 150 : unitClass === "crossbowmen" ? 185 : unitClass === "cavalry" ? 48 : 55
+    ...(kind === "unit" ? unitCombatState(unitClass) : {})
   };
 }
 
@@ -578,15 +577,9 @@ export function createWorld(root: Container): WorldState {
   entities.push(...guards);
 
   const archers = createCombatUnits(layers.actors, "archers", "archers", 8, 1515, 825, "player");
-  for (const archer of archers) archer.health = 92;
   entities.push(...archers);
 
   const riders = createCombatUnits(layers.actors, "riders", "scouts", 5, 775, 1300, "player");
-  for (const scout of riders) {
-    scout.moveSpeed = 142;
-    scout.attackDamage = 14;
-    scout.attackRange = 48;
-  }
   entities.push(...riders);
 
   const raiders = createCombatUnits(layers.actors, "raiders", "raiders", 9, 2150, 1050, "enemy");
@@ -595,18 +588,12 @@ export function createWorld(root: Container): WorldState {
 
   const playerLord = createCombatUnit(layers.actors, "lord", "lord", 1240, 890, "player");
   playerLord.lordSide = "player";
-  playerLord.attackDamage = 16;
-  playerLord.attackRange = 52;
-  playerLord.moveSpeed = 88;
   playerLord.stance = "defensive";
   playerLord.stanceReturnTarget = { x: playerLord.x, y: playerLord.y };
   entities.push(playerLord);
 
   const enemyLord = createCombatUnit(layers.actors, "enemy-lord", "lord", 2310, 930, "enemy");
   enemyLord.lordSide = "enemy";
-  enemyLord.attackDamage = 16;
-  enemyLord.attackRange = 52;
-  enemyLord.moveSpeed = 88;
   enemyLord.stance = "stand-ground";
   enemyLord.holdPosition = true;
   entities.push(enemyLord);

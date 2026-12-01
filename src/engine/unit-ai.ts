@@ -57,7 +57,7 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
 /** Melee awareness is local even in aggressive stance. Ranged units use actual
  * shot range, never an unlimited search or automatic pursuit. */
 export function acquisitionRadius(grid: WorldGrid, unit: CombatUnit): number {
-  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*6;
+  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*8;
   if (unit.holdPosition || unit.stance==="stand-ground") return unit.attackRange??52;
   return Math.max(unit.attackRange??52,grid.tileWidth*(unit.stance==="aggressive"?8:6));
 }

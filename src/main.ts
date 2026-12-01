@@ -63,7 +63,7 @@ import {
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
 import {
-  canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome,
+  canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
   type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
 } from "./engine/warfare";
 import {
@@ -895,15 +895,6 @@ function recruitmentSpawnPoint(sourceBuildingId: string): { x: number; y: number
   return candidates[0] ? { x: candidates[0].x, y: candidates[0].y } : null;
 }
 
-function applyRecruitmentStats(unit: GameEntity, unitClass: RecruitableUnitClass): void {
-  const recipe = RECRUITMENT_RECIPES[unitClass];
-  unit.maxHealth = recipe.health;
-  unit.health = recipe.health;
-  unit.attackDamage = recipe.damage;
-  unit.attackRange = recipe.range;
-  unit.moveSpeed = recipe.speed;
-}
-
 function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
   if (paused || gameOutcome !== "playing") {
     setStatus("Rekrutacja jest dostępna wyłącznie podczas aktywnej rozgrywki.");
@@ -949,7 +940,6 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass): void {
     spawn.y,
     "player"
   );
-  applyRecruitmentStats(unit, unitClass);
   entities.push(unit);
   syncPopulationCounters(simulation);
   syncResourceCounters(simulation);
@@ -984,7 +974,6 @@ function launchBotRaid(raid: BotLordAction): void {
   for (const unit of units) {
     repairInvalidPosition(world.grid, unit, spawnReserved);
     world.updateEntityVisualElevation(unit);
-    if (unitClass === "slaves") applyRecruitmentStats(unit, "slaves");
     unit.stance = "aggressive";
     unit.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
   }
@@ -1043,7 +1032,6 @@ function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): 
     spawn.y,
     "player"
   );
-  applyRecruitmentStats(unit, unitClass);
   entities.push(unit);
   setResources();
   renderMinimap();
@@ -3102,8 +3090,6 @@ function loadGame(): void {
         Number(record.y),
         "player"
       );
-      const loadedClass = recruitedMatch[1] as RecruitableUnitClass;
-      applyRecruitmentStats(entity, loadedClass);
       recruitedUnitCounter = Math.max(recruitedUnitCounter, Number(recruitedMatch[2]));
     }
     const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge)-(\d+)$/);
@@ -3175,9 +3161,9 @@ function loadGame(): void {
     entity.group.position.set(entity.x, entity.y);
     world.updateEntityVisualElevation(entity);
     entity.group.zIndex = entity.x + entity.y + (entity.kind === "building" ? 12.5 : 0);
-    if (typeof record.attackDamage === "number" && Number.isFinite(record.attackDamage)) entity.attackDamage = Math.max(0, record.attackDamage);
-    if (typeof record.attackRange === "number" && Number.isFinite(record.attackRange)) entity.attackRange = Math.max(0, record.attackRange);
-    if (typeof record.moveSpeed === "number" && Number.isFinite(record.moveSpeed)) entity.moveSpeed = Math.max(0, record.moveSpeed);
+    if (entity.kind === "unit") {
+      Object.assign(entity, unitCombatState(entity.unitClass, { health: entity.health, maxHealth: entity.maxHealth }));
+    }
     if (typeof record.attackCooldown === "number" && Number.isFinite(record.attackCooldown)) entity.attackCooldown = Math.max(0, record.attackCooldown);
     if (typeof record.attackTargetId === "string") entity.attackTargetId = record.attackTargetId;
     entity.attackMoveTarget = safeSavedPoint(record.attackMoveTarget);

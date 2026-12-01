@@ -21,17 +21,45 @@ export interface RecruitmentRecipe {
 }
 
 export const RECRUITMENT_RECIPES: Record<RecruitableUnitClass, RecruitmentRecipe> = {
-  archers: { label: "Łucznik", source: "barracks", goldCost: 12, health: 40, damage: 8, range: 260, speed: 82, variant: 1, requirements: ["bow"] },
-  crossbowmen: { label: "Kusznik", source: "barracks", goldCost: 20, health: 65, damage: 22, range: 208, speed: 72, variant: 4, requirements: ["crossbow", "leatherArmor"] },
+  archers: { label: "Łucznik", source: "barracks", goldCost: 12, health: 40, damage: 8, range: 416, speed: 82, variant: 1, requirements: ["bow"] },
+  crossbowmen: { label: "Kusznik", source: "barracks", goldCost: 20, health: 65, damage: 22, range: 499.2, speed: 72, variant: 4, requirements: ["crossbow", "leatherArmor"] },
   pikemen: { label: "Włócznik", source: "barracks", goldCost: 8, health: 45, damage: 10, range: 26, speed: 94, variant: 0, requirements: ["pike"] },
   macemen: { label: "Pałkarz", source: "barracks", goldCost: 20, health: 90, damage: 24, range: 26, speed: 112, variant: 5, requirements: ["mace", "leatherArmor"] },
   swordsmen: { label: "Zbrojny", source: "barracks", goldCost: 40, health: 180, damage: 32, range: 26, speed: 40, variant: 5, requirements: ["sword", "plateArmor"] },
   knights: { label: "Rycerz", source: "barracks", goldCost: 40, health: 170, damage: 30, range: 26, speed: 150, variant: 2, requirements: ["sword", "plateArmor"] },
-  "arab-archers": { label: "Łucznik arabski", source: "mercenary", goldCost: 75, health: 45, damage: 9, range: 260, speed: 82, variant: 1, requirements: [] },
+  "arab-archers": { label: "Łucznik arabski", source: "mercenary", goldCost: 75, health: 45, damage: 9, range: 416, speed: 82, variant: 1, requirements: [] },
   slaves: { label: "Niewolnik", source: "mercenary", goldCost: 5, health: 15, damage: 6, range: 26, speed: 120, variant: 0, requirements: [] },
   assassins: { label: "Asasyn", source: "mercenary", goldCost: 60, health: 80, damage: 22, range: 26, speed: 104, variant: 5, requirements: [] },
-  "horse-archers": { label: "Konny łucznik", source: "mercenary", goldCost: 80, health: 95, damage: 9, range: 234, speed: 138, variant: 2, requirements: [] }
+  "horse-archers": { label: "Konny łucznik", source: "mercenary", goldCost: 80, health: 95, damage: 9, range: 374.4, speed: 138, variant: 2, requirements: [] }
 };
+
+/** Single source of combat stats, used for both factions, all spawns and saves. */
+export interface UnitCombatStats { health: number; damage: number; range: number; speed: number }
+const SUPPORT_UNIT_STATS: Record<string, UnitCombatStats> = {
+  cavalry: { health: 100, damage: 14, range: 48, speed: 142 },
+  scouts: { health: 100, damage: 14, range: 48, speed: 142 },
+  lord: { health: 100, damage: 16, range: 52, speed: 88 },
+  raiders: { health: 100, damage: 9, range: 55, speed: 94 },
+  villagers: { health: 100, damage: 0, range: 0, speed: 94 },
+  priests: { health: 100, damage: 0, range: 0, speed: 94 },
+  messengers: { health: 100, damage: 0, range: 0, speed: 94 }
+};
+const DEFAULT_UNIT_STATS: UnitCombatStats = { health: 100, damage: 9, range: 55, speed: 94 };
+
+export function unitCombatStats(unitClass: string | undefined): UnitCombatStats {
+  const key = unitClass ?? "";
+  return Object.hasOwn(RECRUITMENT_RECIPES, key) ? RECRUITMENT_RECIPES[key as RecruitableUnitClass] :
+    Object.hasOwn(SUPPORT_UNIT_STATS, key) ? SUPPORT_UNIT_STATS[key]! : DEFAULT_UNIT_STATS;
+}
+
+/** Preserve the fraction of health remaining when migrating an old save. */
+export function unitCombatState(unitClass: string | undefined, previous?: { health: number; maxHealth: number }) {
+  const stats = unitCombatStats(unitClass);
+  const fraction = previous && Number.isFinite(previous.health) && Number.isFinite(previous.maxHealth) && previous.maxHealth > 0
+    ? Math.max(0, Math.min(1, previous.health / previous.maxHealth)) : 1;
+  return { maxHealth: stats.health, health: stats.health * fraction,
+    attackDamage: stats.damage, attackRange: stats.range, moveSpeed: stats.speed };
+}
 
 export function canRecruitUnit(
   unitClass: RecruitableUnitClass,

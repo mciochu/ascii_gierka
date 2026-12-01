@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createWorldGrid, tileAt, findGridPath } from "../src/engine/grid.ts";
-import { CombatSpatialIndex, acquisitionRadius, pursuitRadius, automaticTargetValid, canStrike, isRangedUnit, canFight, approachRoute, smoothRoute, advanceUnitRoute, walkableSegment } from "../src/engine/unit-ai.ts";
+import { wallLanding, CombatSpatialIndex, acquisitionRadius, pursuitRadius, automaticTargetValid, canStrike, isRangedUnit, canFight, approachRoute, smoothRoute, advanceUnitRoute, walkableSegment } from "../src/engine/unit-ai.ts";
 const grid=()=>{const g=createWorldGrid(32);for(const t of g.tiles){t.terrain="sand";t.elevation=0;t.walkable=true;}return g;};
 const soldier=(id,x,y,extra={})=>({id,x,y,kind:"unit",team:"player",health:100,attackRange:26,unitClass:"pikemen",...extra});
 const enemy=(id,x,y,extra={})=>soldier(id,x,y,{team:"enemy",...extra});
@@ -14,9 +14,9 @@ test("all combat classes default to local awareness, no global aggressive pursui
   assert.equal(canFight(soldier("civil",100,100,{unitClass:"villagers"})),false);
   assert.equal(canFight({...u,health:0}),false);
 });
-test("all four ranged classes acquire exactly within firing range and never pursue",()=>{
+test("all ranged classes acquire exactly within firing range and never pursue",()=>{
   const g=grid();
-  for(const unitClass of ["archers","crossbowmen","arab-archers","horse-archers"]){
+  for(const unitClass of ["archers","crossbowmen","arab-archers","horse-archers","slingers","fire-throwers"]){
     const u=soldier(unitClass,100,100,{unitClass,attackRange:200,stance:"aggressive"});
     const near=enemy("near",300,100), far=enemy("far",301,100);
     assert.ok(isRangedUnit(u));
@@ -69,4 +69,17 @@ test("local path search is bounded and crowded attack positions receive a penalt
   const first=approachRoute(g,u,t,u);assert.ok(first?.length);
   const p=first.at(-1), occupied=new Map([[Math.floor(p.x/25)+":"+Math.floor(p.y/25),10]]);
   const second=approachRoute(g,u,t,u,occupied);assert.ok(second?.length);assert.notDeepEqual(second.at(-1),p);
+});
+
+test("assassin detection and wall landings respect distance, blocked cells and unit class",()=>{
+  const g=grid(), assassin=enemy("assassin",112.5,112.5,{unitClass:"assassins"});
+  const archer=soldier("archer",212.5,112.5,{unitClass:"archers",attackRange:425});
+  assert.equal(automaticTargetValid(g,archer,assassin,archer),false);
+  archer.x=187.5;
+  assert.equal(automaticTargetValid(g,archer,assassin,archer),true);
+  const wall=soldier("wall",137.5,112.5,{kind:"building",fortificationKind:"wall-high"});
+  assert.deepEqual(wallLanding(g,assassin,wall),{x:162.5,y:112.5});
+  assert.equal(wallLanding(g,archer,wall),undefined);
+  tileAt(g,6,4).walkable=false;
+  assert.equal(wallLanding(g,assassin,wall),undefined);
 });

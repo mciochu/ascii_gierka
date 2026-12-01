@@ -9,6 +9,7 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 runner="$root/scripts/chat-browser-test.mjs"
 if [[ "${1:-}" == multiplayer ]]; then runner="$root/scripts/test-multiplayer-browser.mjs"; shift; fi
+if [[ "${1:-}" == match ]]; then runner="$root/scripts/test-network-match-browser.mjs"; shift; fi
 export DOMINIUM_TEST_OUTPUT="${DOMINIUM_TEST_OUTPUT:-$HOME/services/ascii_gierka/staging/chat-test-results}"
 if [[ -z "${DOMINIUM_URL:-}" ]]; then
   export DIST_DIR="${DIST_DIR:-$HOME/services/ascii_gierka/current/dist}"

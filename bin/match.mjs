@@ -141,7 +141,7 @@ export function createMatch(players,now=Date.now()){
    }
    if(u.goal){
     if(!u.path.length&&distance(u,u.goal)<=25){u.goal=null;}
-    else if(!u.path.length&&elapsed>=u.repath){if(assignPath(u,u.goal)&&!u.path.length)u.goal=null;}
+    else if(!u.path.length&&elapsed>=u.repath){if(assignPath(u,u.goal)){if(!u.path.length)u.goal=null;else u.goal={...u.path.at(-1)};}}
     walk(u,STEP);
    }
    if((!u.goal||u.type==="horse-archers")&&stat.damage&&u.cooldown===0){

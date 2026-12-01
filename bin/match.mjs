@@ -1,0 +1,229 @@
+import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "../src/engine/grid.ts";
+import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint} from "../src/engine/placement.ts";
+import {unitCombatStats,armorDamageMultiplier,unitAttackInterval} from "../src/engine/warfare.ts";
+import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP} from "../src/multiplayer/rules.ts";
+
+const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=70, MAX_ORDERS=64;
+const WIDTH=MATCH_MAP.size*25;
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+const has=(obj,key)=>typeof key==="string"&&Object.hasOwn(obj,key);
+const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<WIDTH&&y<WIDTH;
+export class MatchError extends Error{constructor(message,status=400){super(message);this.status=status;}}
+const fail=(msg,status)=>{throw new MatchError(msg,status);};
+let baseGrid;
+function gridForMatch(){
+ baseGrid??=createWorldGrid(MATCH_MAP.size);
+ return {...baseGrid,tiles:baseGrid.tiles.map(t=>({...t}))};
+}
+function stock(){return {gold:600,wood:340,stone:210,food:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2};}
+function targetDistance(unit,target){
+ if(target.kind==="unit")return distance(unit,target);
+ const h=target.size*12.5;
+ return Math.hypot(Math.max(0,Math.abs(unit.x-target.x)-h),Math.max(0,Math.abs(unit.y-target.y)-h));
+}
+export function createMatch(players,now=Date.now()){
+ const grid=gridForMatch(),entities=new Map();
+ const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:stock(),population:12,housing:20,popProgress:0,connected:true}));
+ let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeBudget=0,routeCursor=0;
+ const find=id=>entities.get(id);
+ const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
+ function buildingAt(type,side,x,y,initial=false){
+  const r=MATCH_BUILDINGS[type],t=worldToCell(grid,{x,y});if(!t)return null;
+  let footprint=resolveFootprintPlacement(grid,t.col,t.row,{width:r.size,height:r.size});
+  if(initial&&!footprint){
+   for(let radius=1;radius<=20&&!footprint;radius++)for(let dy=-radius;dy<=radius&&!footprint;dy++)for(let dx=-radius;dx<=radius&&!footprint;dx++){
+    if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
+    footprint=resolveFootprintPlacement(grid,t.col+dx,t.row+dy,{width:r.size,height:r.size});
+   }
+  }
+  if(!footprint)return null;
+  if(!initial&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&footprint.cells.some(c=>c.col===Math.floor(e.x/25)&&c.row===Math.floor(e.y/25))))return null;
+  const e={id:"e"+(++serial),side,kind:"building",type,x:footprint.center.x,y:footprint.center.y,hp:r.hp,maxHp:r.hp,size:r.size,output:r.output,cooldown:0};
+  if(!reserveBuildingFootprint(grid,e,footprint))return null;
+  entities.set(e.id,e);return e;
+ }
+ function spawn(type,side,origin){
+  const center=worldToCell(grid,origin);if(!center)return null;
+  const occupied=new Set([...entities.values()].filter(e=>e.kind==="unit"&&e.hp>0).map(e=>Math.floor(e.x/25)+":"+Math.floor(e.y/25)));
+  for(let radius=1;radius<=12;radius++)for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+   if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
+   const col=center.col+dx,row=center.row+dy,t=tileAt(grid,col,row);
+   if(!t?.walkable||occupied.has(col+":"+row))continue;
+   const r=unitCombatStats(type),p=worldPositionForCell(grid,col,row);
+   const e={id:"e"+(++serial),side,kind:"unit",type,...p,hp:r.health,maxHp:r.health,size:1,cooldown:0,path:[],goal:null,target:null,repath:0};
+   entities.set(e.id,e);return e;
+  }
+  return null;
+ }
+ // Symmetrical starting economy and army on the original 200×200 frontier terrain.
+ for(const side of [0,1]){
+  const x=side===0?1050:2400,y=side===0?900:900,dir=side===0?1:-1;
+  const keep=buildingAt("keep",side,x,y,true);
+  const barracks=buildingAt("barracks",side,x-dir*175,y-125,true);
+  if(!keep||!barracks)throw Error("Starting castle placement failed");
+  buildingAt("hovel",side,x-dir*150,y+125,true);
+  buildingAt("apple-orchard",side,x+dir*150,y+150,true);
+  buildingAt("woodcutter",side,x-dir*240,y+200,true);
+  spawn("lord",side,keep);
+  for(let i=0;i<5;i++)spawn("spearmen",side,barracks);
+  for(let i=0;i<4;i++)spawn("archers",side,barracks);
+ }
+ function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
+ function surrender(side,why="Poddanie przeciwnika"){finish(1-side,why);}
+ function setConnected(ids){
+  for(const s of sides)s.connected=ids.includes(s.id);
+  paused=phase==="playing"&&sides.some(s=>!s.connected);
+ }
+ function assignPath(e,goal){
+  if(routeBudget<=0)return false;routeBudget--;
+  const path=findGridPath(grid,e,goal,4500);
+  e.path=path??[];e.repath=elapsed+1.25;return !!path;
+ }
+ function clearOrder(e){e.goal=null;e.target=null;e.path=[];e.repath=0;}
+ function walk(e,dt){
+  let remaining=unitCombatStats(e.type).speed*dt;
+  while(remaining>0&&e.path.length){
+   const next=e.path[0],d=distance(e,next);
+   if(!worldToCell(grid,next)?.walkable){e.path=[];e.repath=0;break;}
+   if(d<=remaining+0.001){e.x=next.x;e.y=next.y;e.path.shift();remaining-=d;}
+   else{const x=e.x+(next.x-e.x)*remaining/d,y=e.y+(next.y-e.y)*remaining/d;
+    if(!worldToCell(grid,{x,y})?.walkable){e.path=[];e.repath=0;break;}e.x=x;e.y=y;break;}
+  }
+ }
+ function hit(attacker,target,damage){
+  const ranged=attacker.kind==="building"||unitCombatStats(attacker.type).range>80;
+  const multiplier=target.kind==="unit"?armorDamageMultiplier(attacker.type,target.type,ranged):1;
+  target.hp=Math.max(0,target.hp-damage*multiplier);
+ }
+ function tickOnce(){
+  tick++;elapsed+=STEP;routeBudget=8;
+  const live=[...entities.values()].filter(e=>e.hp>0);
+  for(const s of sides){
+   if(s.stock.food>0){s.stock.gold=Math.min(99999,s.stock.gold+1.4*STEP);s.stock.food=Math.max(0,s.stock.food-s.population*0.018*STEP);s.popProgress+=STEP;}
+   if(s.popProgress>=8&&s.population<s.housing){s.population++;s.popProgress=0;}
+   if(s.population>=s.housing)s.popProgress=0;
+  }
+  const units=live.filter(e=>e.kind==="unit");
+  const ordered=units.length?units.slice(routeCursor%units.length).concat(units.slice(0,routeCursor%units.length)):units;
+  routeCursor+=8;
+  for(const e of live.filter(e=>e.kind==="building")){
+   if(e.hp<=0)continue;
+   const rule=MATCH_BUILDINGS[e.type],s=sides[e.side];
+   if(e.output&&rule.rate){
+    // Simplified direct production; weapons consume wood, horses consume food.
+    const cap=e.output==="horse"?4*owned(e.side,"building").filter(b=>b.type==="stables").length:99999;
+    const n=Math.min(rule.rate*STEP,Math.max(0,cap-s.stock[e.output]));
+    const cost=e.output==="horse"?"food":!["gold","food","wood","stone"].includes(e.output)?"wood":null;
+    if(!cost||s.stock[cost]>=n){s.stock[e.output]+=n;if(cost)s.stock[cost]-=n;}
+   }
+   e.cooldown=Math.max(0,e.cooldown-STEP);
+   if(rule.damage&&e.cooldown===0){
+    let target,range=rule.range;
+    for(const enemy of units)if(enemy.side!==e.side&&enemy.hp>0&&distance(e,enemy)<=range){target=enemy;range=distance(e,enemy);}
+    if(target){hit(e,target,rule.damage);e.cooldown=1.2;}
+   }
+  }
+  for(const u of ordered){
+   if(u.hp<=0)continue;
+   const stat=unitCombatStats(u.type);u.cooldown=Math.max(0,u.cooldown-STEP);
+   let target=u.target?find(u.target):null;
+   if(!target||target.hp<=0||target.side===u.side){u.target=null;target=null;}
+   if(target){
+    if(targetDistance(u,target)<=stat.range){
+     u.path=[];if(u.cooldown===0&&stat.damage){hit(u,target,stat.damage);u.cooldown=unitAttackInterval(u.type);}
+     continue;
+    }
+    if(elapsed>=u.repath&&(!u.path.length||!u.lastTarget||distance(u.lastTarget,target)>35)){
+     if(assignPath(u,target))u.lastTarget={x:target.x,y:target.y};
+    }
+    walk(u,STEP);continue;
+   }
+   if(u.goal){
+    if(!u.path.length&&distance(u,u.goal)<=25){u.goal=null;}
+    else if(!u.path.length&&elapsed>=u.repath){if(assignPath(u,u.goal)&&!u.path.length)u.goal=null;}
+    walk(u,STEP);
+   }
+   if((!u.goal||u.type==="horse-archers")&&stat.damage&&u.cooldown===0){
+    let nearest,range=stat.range;
+    for(const enemy of live)if(enemy.side!==u.side&&enemy.hp>0){const d=targetDistance(u,enemy);if(d<=range){range=d;nearest=enemy;}}
+    if(nearest){hit(u,nearest,stat.damage);u.cooldown=unitAttackInterval(u.type);}
+   }
+  }
+  const deadLords=new Set();
+  for(const e of entities.values())if(e.hp<=0){
+   if(e.type==="lord")deadLords.add(e.side);
+   if(e.kind==="building"){
+    releaseBuildingFootprint(grid,e);const r=MATCH_BUILDINGS[e.type];if(r.housing)sides[e.side].housing=Math.max(8,sides[e.side].housing-r.housing);
+   }
+   entities.delete(e.id);
+  }
+  if(deadLords.size===2)finish("draw","Obaj lordowie polegli.");
+  else if(deadLords.size===1)finish(1-[...deadLords][0],"Lord przeciwnika poległ.");
+ }
+ function advance(timestamp,connectedIds){
+  const dt=clamp((timestamp-last)/1000,0,1);last=Math.max(last,timestamp);
+  setConnected(connectedIds);
+  if(phase!=="playing"||paused){carry=0;return;}
+  carry+=dt;
+  for(let i=0;carry+1e-8>=STEP&&i<10&&phase==="playing";i++){carry-=STEP;tickOnce();}
+ }
+ function command(side,c){
+  if(phase!=="playing")fail("Mecz już się zakończył.",409);
+  if(!c||typeof c!=="object"||Array.isArray(c))fail("Nieprawidłowy rozkaz.");
+  if(c.type==="surrender"){surrender(side);return;}
+  if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
+  const s=sides[side];if(!s)fail("Brak gracza.",403);
+  if(["move","attack","stop"].includes(c.type)){
+   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>MAX_ORDERS||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
+   const units=[...new Set(c.ids)].map(find);
+   if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
+   if(c.type==="move"&&!point(c.x,c.y))fail("Cel poza mapą.");
+   const target=c.type==="attack"?find(c.target):null;
+   if(c.type==="attack"&&(!target||target.side===side||target.hp<=0))fail("Nieprawidłowy cel ataku.");
+   units.forEach((u,i)=>{
+    clearOrder(u);
+    if(c.type==="attack")u.target=target.id;
+    else if(c.type==="move"){
+     const cols=Math.ceil(Math.sqrt(units.length)),dx=(i%cols-(cols-1)/2)*28,dy=(Math.floor(i/cols)-(Math.ceil(units.length/cols)-1)/2)*28;
+     u.goal={x:clamp(c.x+dx,12.5,WIDTH-12.5),y:clamp(c.y+dy,12.5,WIDTH-12.5)};
+    }
+   });return;
+  }
+  if(c.type==="build"){
+   if(!has(MATCH_BUILDINGS,c.building)||c.building==="keep"||!point(c.x,c.y))fail("Nieprawidłowa budowla.");
+   const rule=MATCH_BUILDINGS[c.building],buildings=owned(side,"building");
+   if(buildings.length>=MAX_BUILDINGS)fail("Limit budynków.");
+   const keep=buildings.find(b=>b.type==="keep");
+   if(!keep||distance(keep,c)>650)fail("Buduj w obrębie 26 pól od własnego donżonu.");
+   if(s.stock.wood<rule.wood||s.stock.stone<rule.stone||s.stock.gold<rule.gold)fail("Brak surowców.");
+   if(!buildingAt(c.building,side,c.x,c.y))fail("Pole zajęte lub niedostępne.");
+   s.stock.wood-=rule.wood;s.stock.stone-=rule.stone;s.stock.gold-=rule.gold;s.housing+=rule.housing??0;return;
+  }
+  if(c.type==="recruit"){
+   if(!has(MATCH_UNITS,c.unit))fail("Nieznany typ jednostki.");
+   const recipe=MATCH_UNITS[c.unit],b=find(c.building);
+   if(!b||b.side!==side||b.kind!=="building"||b.hp<=0||MATCH_BUILDINGS[b.type]?.source!==recipe.source)fail("Wymagany własny budynek rekrutacji.",403);
+   if(owned(side,"unit").length>=MAX_UNITS)fail("Limit jednostek.");
+   const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
+   if(s.population<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
+   if(!spawn(c.unit,side,b))fail("Brak miejsca przy budynku.");
+   s.population--;s.stock.gold-=recipe.goldCost;for(const r of req)s.stock[r]--;return;
+  }
+  if(c.type==="output"){
+   const b=find(c.building);
+   if(!b||b.side!==side||!OUTPUT_VARIANTS[b.type]?.includes(c.resource))fail("Nieprawidłowy warsztat lub produkt.",403);
+   b.output=c.resource;return;
+  }
+  if(c.type==="demolish"){
+   const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
+   b.hp=0;releaseBuildingFootprint(grid,b);entities.delete(b.id);s.housing=Math.max(8,s.housing-(MATCH_BUILDINGS[b.type].housing??0));return;
+  }
+  fail("Nieznany rozkaz.");
+ }
+ function snapshot(side){
+  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,connected})=>({side,nick,stock:{...stock},population,housing,connected})),
+   entities:[...entities.values()].filter(e=>e.hp>0).map(({id,side,kind,type,x,y,hp,maxHp,size,output,target})=>({id,side,kind,type,x,y,hp,maxHp,size,output,target}))};
+ }
+ return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
+}

@@ -50,6 +50,8 @@ for(const button of buttons)button.addEventListener("click",async()=>{
     // The game module measures the real viewport during initialization.
     // Keep it invisible, but laid out, until initialization finishes.
     app.hidden=false;app.classList.add("game-loading");app.inert=true;
+    const {prepareLocalRuntime}=await import("./runtime/local-runtime");
+    await prepareLocalRuntime({id:id===1?"imported-map-one":"frontier-balanced",size:200});
     await import("./main");
     app.classList.remove("game-loading");app.inert=false;
     menu.hidden=true;status.textContent="";

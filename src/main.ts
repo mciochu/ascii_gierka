@@ -2455,12 +2455,13 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
 
 function setRation(value: number): void {
   if (![0, 0.5, 1, 1.5, 2].includes(value)) return;
+  if(networkRuntime){void sendNetwork({type:"set-ration",ration:value as typeof simulation.ration});return;}
   simulation.ration = value as typeof simulation.ration;
   setStatus("Zmieniono poziom racji. Nowy bilans będzie rozliczony w kolejnym miesiącu.");
 }
 
 function openOptions(): void {
-  if(networkRuntime){openDialog("OPCJE","MULTIPLAYER",'<div class="dialog-row"><span>Rozgrywka sieciowa</span><button data-dialog-action="menu">Opuść mecz</button></div><div class="dialog-row"><span>Widok mapy</span><button data-dialog-action="flatten">Zmień projekcję</button></div><div class="dialog-row"><span>Interfejs</span><button data-dialog-action="hud">Ukryj HUD</button></div>');return;}
+  if(networkRuntime?.mode==="remote"){openDialog("OPCJE","MULTIPLAYER",'<div class="dialog-row"><span>Rozgrywka sieciowa</span><button data-dialog-action="menu">Opuść mecz</button></div><div class="dialog-row"><span>Widok mapy</span><button data-dialog-action="flatten">Zmień projekcję</button></div><div class="dialog-row"><span>Interfejs</span><button data-dialog-action="hud">Ukryj HUD</button></div>');return;}
 
   const taxValues: [string, string][] = [
     ["bribe-generous", "Hojna łapówka · +7"], ["bribe-large", "Duża łapówka · +5"],
@@ -2508,9 +2509,9 @@ function openOptions(): void {
 }
 
 function runDialogAction(action: string): void {
-  if(networkRuntime){if(action==="menu"){if(networkState?.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void networkRuntime.exit();return;}if(action!=="flatten"&&action!=="hud")return;}
-  if (action === "slower") setGameSpeed(simulation, simulation.speed - 5);
-  else if (action === "faster") setGameSpeed(simulation, simulation.speed + 5);
+  if(networkRuntime?.mode==="remote"){if(action==="menu"){if(networkState?.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void networkRuntime.exit();return;}if(action!=="flatten"&&action!=="hud")return;}
+  if (action === "slower") changeSessionSpeed(-5);
+  else if (action === "faster") changeSessionSpeed(5);
   else if (action === "flatten") {toggleFlatten();closeDialog();return;}
   else if (action === "hud") { closeDialog(); toggleHud(); return; }
   else if (action === "save") { saveGame(); return; }
@@ -2682,6 +2683,7 @@ dialogContent.addEventListener("change", (event) => {
     setRation(Number(control.value));
   } else if (control.matches("[data-option-tax]")) {
     if (control.value in TAX_RULES) {
+      if(networkRuntime){void sendNetwork({type:"set-tax",tax:control.value as typeof simulation.tax});return;}
       simulation.tax = control.value as typeof simulation.tax;
       setStatus("Zmieniono politykę podatkową. Bilans będzie rozliczony w kolejnym miesiącu.");
     }
@@ -2690,7 +2692,12 @@ dialogContent.addEventListener("change", (event) => {
 
 
 function togglePause(): void {
-  if(networkRuntime){setStatus("Czas meczu kontroluje serwer.");return;}
+  if(networkRuntime){
+    if(!networkRuntime.pause){setStatus("Czas meczu kontroluje serwer.");return;}
+    acceptNetwork(networkRuntime.pause(!paused));
+    const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.innerHTML=paused?"<span>▶</span><small>WZNÓW</small>":"<span>Ⅱ</span><small>PAUZA</small>";button.classList.toggle("paused",paused);}
+    updateSelection();setStatus(paused?"Symulacja zatrzymana.":"Symulacja wznowiona.");return;
+  }
   if (gameOutcome !== "playing") {
     setStatus("Rozgrywka została zakończona. Rozpocznij nową grę, aby kontynuować.");
     return;
@@ -2707,6 +2714,7 @@ function togglePause(): void {
 }
 document.querySelector<HTMLButtonElement>("#pause-button")?.addEventListener("click", togglePause);
 
+function changeSessionSpeed(delta:number):void{if(networkRuntime?.speed)simulation.speed=networkRuntime.speed(simulation.speed+delta);else if(!networkRuntime)setGameSpeed(simulation,simulation.speed+delta);updateSpeedLabel();}
 function updateSpeedLabel(): void {
   const label = document.querySelector<HTMLElement>("#speed-value");
   if (label) label.textContent = wholeNumber(simulation.speed);
@@ -2714,11 +2722,11 @@ function updateSpeedLabel(): void {
   if (optionSpeed) optionSpeed.textContent = wholeNumber(simulation.speed);
 }
 document.querySelector<HTMLButtonElement>("#speed-down")?.addEventListener("click", () => {
-  setGameSpeed(simulation, simulation.speed - 5); updateSpeedLabel();
+  changeSessionSpeed(-5);
   setStatus(`Prędkość symulacji: ${wholeNumber(simulation.speed)}.`);
 });
 document.querySelector<HTMLButtonElement>("#speed-up")?.addEventListener("click", () => {
-  setGameSpeed(simulation, simulation.speed + 5); updateSpeedLabel();
+  changeSessionSpeed(5);
   setStatus(`Prędkość symulacji: ${wholeNumber(simulation.speed)}.`);
 });
 
@@ -2757,7 +2765,7 @@ function safeSavedPoint(value: unknown): { x: number; y: number } | undefined {
 }
 
 function saveGame(): void {
-  if(networkRuntime){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}
+  if(networkRuntime){if(!networkRuntime.save){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}try{networkRuntime.save();closeDialog();setStatus("Zapisano stan wspólnego silnika.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;}
   try {
     syncResourceCounters(simulation);
     const savedEntities: SavedEntity[] = entities.map((entity) => {
@@ -2801,7 +2809,7 @@ function saveGame(): void {
 }
 
 function loadGame(): void {
-  if(networkRuntime){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}
+  if(networkRuntime){if(!networkRuntime.load){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}if(networkBusy){setStatus("Najpierw zakończ oczekujące rozkazy.");return;}try{const snapshot=networkRuntime.load();networkEpoch++;networkState=undefined;networkFinished=false;networkPanelKey="";selectedIds.clear();replicatedWorld!.reset(snapshot.scenario?createScenarioGrid(snapshot.scenario):undefined);acceptNetwork(snapshot);centerCamera();closeDialog();setStatus("Wczytano wspólną sesję.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;}
   let parsed: unknown;
   try {
     const raw = localStorage.getItem(mapSaveKey(activeMap.id));
@@ -3346,14 +3354,12 @@ window.addEventListener("keydown", (event) => {
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
   if (key === "z" && !event.repeat) zoomAt(zoom < 0.9 ? 1.15 : 0.62);
-  if (!networkRuntime && (key === "+" || key === "=" || key === "add") && !event.repeat) {
-    setGameSpeed(simulation, simulation.speed + 5);
-    updateSpeedLabel();
+  if ((!networkRuntime||networkRuntime.mode==="local") && (key === "+" || key === "=" || key === "add") && !event.repeat) {
+    changeSessionSpeed(5);
     setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
   }
-  if (!networkRuntime && (key === "-" || key === "subtract") && !event.repeat) {
-    setGameSpeed(simulation, simulation.speed - 5);
-    updateSpeedLabel();
+  if ((!networkRuntime||networkRuntime.mode==="local") && (key === "-" || key === "subtract") && !event.repeat) {
+    changeSessionSpeed(-5);
     setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
   }
   if (["h", "g", "m", "b", "n", "i", "s"].includes(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -3703,7 +3709,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  const changed=replicatedWorld!.apply(snapshot);
  simulation.gold=p.stock.gold;simulation.wood=p.stock.wood;simulation.stone=p.stock.stone;simulation.food=foodTotal(p.stock);
  simulation.population=p.population;simulation.housing=p.housing;simulation.unemployed=p.population-p.employed;simulation.elapsedSeconds=snapshot.elapsed;
- simulation.month=p.month;simulation.popularity=p.popularity;
+ simulation.month=p.month;simulation.popularity=p.popularity;if(p.economy){simulation.tax=p.economy.tax;simulation.ration=p.economy.ration;}
  renderCivilianViews(snapshot.civilians??[]);
  paused=snapshot.paused||snapshot.phase==="finished";
  setResources();
@@ -3723,7 +3729,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  if(selection.length&&key!==networkPanelKey){networkPanelKey=key;updateSelection();}
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
 
- if(snapshot.paused)setStatus("Oczekiwanie na połączenie przeciwnika.");
+ if(snapshot.paused&&networkRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
  if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendNetwork(command:MatchCommand):Promise<void>{
@@ -3736,24 +3742,24 @@ async function sendNetwork(command:MatchCommand):Promise<void>{
   try{acceptNetwork(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
   catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
   // Respect the current HTTP rate limit without dropping valid commands.
-  await new Promise<void>(resolve=>window.setTimeout(resolve,85));
+  if(runtime.mode==="remote")await new Promise<void>(resolve=>window.setTimeout(resolve,85));
  }).finally(()=>{pendingCommands--;networkBusy=pendingCommands>0;});
  commandTail=task;await task;
 }
 function initializeNetwork():void{
  if(!networkRuntime||!networkState)return;
- document.querySelector<HTMLElement>(".map-location b")!.textContent="Zamek graniczny · PvP";
+ document.querySelector<HTMLElement>(".map-location b")!.textContent=(networkState.scenario?.id==="imported-map-one"?"A piece of Heaven":"Zamek graniczny")+(networkRuntime.mode==="remote"?" · PvP":" · AI");
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
- for(const id of ["pause-button","speed-down","speed-up","undo-button"]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
+ for(const id of networkRuntime.mode==="remote"?["pause-button","speed-down","speed-up","undo-button"]:["undo-button"]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
  acceptNetwork(networkState);centerCamera();renderBuildCategory();
- setStatus("MULTIPLAYER · sterujesz własną armią, rozkazy wykonuje serwer.");
+ setStatus(networkRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
  window.setInterval(async()=>{
   if(networkRuntime.closed||networkPolling||networkBusy||networkFinished)return;
   networkPolling=true;const epoch=networkEpoch;
   try{const state=await networkRuntime.fetch();if(epoch===networkEpoch&&!networkBusy)acceptNetwork(state);}
-  catch{setStatus("Połączenie z serwerem przerwane — ponawianie.");}
+  catch{setStatus(networkRuntime.mode==="remote"?"Połączenie z serwerem przerwane — ponawianie.":"Nie można zaktualizować lokalnej sesji.");}
   finally{networkPolling=false;}
- },300);
+ },networkRuntime.mode==="local"?100:300);
 }
 
 if(networkRuntime)initializeNetwork();

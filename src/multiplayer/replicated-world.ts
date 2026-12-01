@@ -2,7 +2,7 @@ import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuild
 import {specialBuildingType} from "../engine/special-buildings";
 import {releaseBuildingFootprint,reserveBuildingFootprint} from "../engine/placement";
 import {removeFortificationFromTile,setFortificationGate,type FortificationKind} from "../engine/fortifications";
-import {worldToCell} from "../engine/grid";
+import {worldToCell,type WorldGrid} from "../engine/grid";
 import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "./rules";
 
 export class ReplicatedWorld {
@@ -38,6 +38,11 @@ export class ReplicatedWorld {
    addBuildingFootprintOutline(e,g,placement);
   }
   this.world.updateEntityVisualElevation(e);return e;
+ }
+ reset(grid?:WorldGrid):void{
+  for(const e of this.views.values())e.group.destroy({children:true});
+  this.views.clear();this.records.clear();this.goals.clear();this.world.entities.splice(0);
+  if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;

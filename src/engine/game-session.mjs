@@ -5,12 +5,12 @@ import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,spendConstruction} from "./construction.ts";
-import {createScenarioGrid,DEFAULT_SCENARIO,STARTS,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
+import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./orders.ts";
 import {createBattleProjectile} from "./battle.ts";
 import {createFireSystemState,serializeFireSystem} from "./fire-system.ts";
-import {getFearDamageMultiplier,TAX_RULES,setWorksiteEnabled} from "./simulation.ts";
+import {getFearDamageMultiplier,TAX_RULES,setWorksiteEnabled,simulationCampfire,restoreFactionCampfire} from "./simulation.ts";
 import {specialSpec} from "./special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "./simulation.ts";
 import {advanceCivilianWorld} from "./civilian-world.ts";
@@ -38,11 +38,13 @@ function gridForMatch(scenario){
 }
 
 // The same mutable entity state is used by the headless and rendered engine.
+function bindHealth(e){
+ Object.defineProperties(e,{hp:{get(){return this.health},set(v){this.health=v}},maxHp:{get(){return this.maxHealth},set(v){this.maxHealth=v}}});return e;
+}
 function coreEntity(e){
  e.team=e.side===0?"player":"enemy";
  e.health=e.hp;e.maxHealth=e.maxHp;
- delete e.hp;delete e.maxHp;
- Object.defineProperties(e,{hp:{get(){return this.health},set(v){this.health=v}},maxHp:{get(){return this.maxHealth},set(v){this.maxHealth=v}}});
+ delete e.hp;delete e.maxHp;bindHealth(e);
  if(e.kind==="unit"){
   const stat=unitCombatStats(e.type);
   Object.assign(e,{unitClass:e.type,attackDamage:stat.damage,attackRange:stat.range,moveSpeed:stat.speed,stance:"defensive"});
@@ -107,7 +109,7 @@ export function createGameSession(players,now=0,options={}){
  }
  // Symmetrical starting economy and army on the original 200×200 frontier terrain.
  for(const side of [0,1]){
-  const {x,y,dir}=STARTS[side];
+  const {x,y,dir}=scenarioStarts(scenario)[side];
   const keep=buildingAt("keep",side,x,y,true);
   const barracks=buildingAt("barracks",side,x-dir*175,y-125,true);
   if(!keep||!barracks)throw Error("Starting castle placement failed");
@@ -155,6 +157,7 @@ export function createGameSession(players,now=0,options={}){
   for(const e of buildings)attachWorksite(s,e,undefined,true);
   refreshEconomy(s);
  }
+ if(options.checkpoint)restoreCheckpoint(options.checkpoint);
  function detachBuilding(e){const s=sides[e.side];detachConstruction(s.economy,e.construction??{});refreshEconomy(s);}
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function surrender(side,why="Poddanie przeciwnika"){finish(1-side,why);}
@@ -319,8 +322,58 @@ export function createGameSession(players,now=0,options={}){
    civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock}))};
  }
- return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
+ function checkpoint(){
+  const base=gridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];
+  const changes=[];for(let i=0;i<grid.tiles.length;i++)if(tileKeys.some(k=>grid.tiles[i][k]!==base.tiles[i][k]))changes.push([i,{...grid.tiles[i]}]);
+  return structuredClone({version:1,scenario,rules,tick,elapsed,carry,winner,reason,phase,routeCursor,serial,changes,
+    sides:sides.map(s=>({...s,campfire:simulationCampfire(s.economy)})),entities:[...entities.values()],projectiles,fire:{spreadTick:fireSystem.spreadTick,cells:serializeFireSystem(fireSystem)}});
+ }
+ function restoreCheckpoint(raw){
+  const cp=validateCheckpoint(raw,scenario);
+  const fresh=gridForMatch(scenario);grid.tiles=fresh.tiles;
+  for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+  entities.clear();for(const e of cp.entities)entities.set(e.id,bindHealth(e));
+  for(let i=0;i<sides.length;i++){
+   const record=cp.sides[i];Object.assign(sides[i],record);delete sides[i].campfire;
+   restoreFactionCampfire(sides[i].economy,record.campfire);
+  }
+  projectiles.splice(0,projectiles.length,...cp.projectiles);fireSystem.cells.clear();for(const cell of cp.fire.cells)fireSystem.cells.set(cell.col+","+cell.row,cell);fireSystem.spreadTick=cp.fire.spreadTick;
+  tick=cp.tick;elapsed=cp.elapsed;carry=cp.carry;winner=cp.winner;reason=cp.reason;phase=cp.phase;routeCursor=cp.routeCursor;serial=cp.serial;paused=false;
+ }
+ return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender,checkpoint};
 }
 
 // Legacy server import remains compatible; explicit wall-clock origin only at transport boundary.
 export function createMatch(players,now=Date.now(),options={}){return createGameSession(players,now,options);}
+
+/** Private, versioned full-state checkpoint. Never exposed as an opponent snapshot. */
+function validateCheckpoint(raw,scenario){
+ const invalid=()=>{throw new MatchError("Nieprawidłowy lub nieobsługiwany zapis sesji.");};
+ if(!raw||raw.version!==1||raw.scenario?.id!==scenario.id||raw.scenario?.size!==scenario.size)invalid();
+ const cp=structuredClone(raw),finite=n=>typeof n==="number"&&Number.isFinite(n),nonnegative=n=>finite(n)&&n>=0,integer=n=>Number.isSafeInteger(n)&&n>=0;
+ const validPoint=p=>p&&finite(p.x)&&finite(p.y)&&p.x>=0&&p.y>=0&&p.x<scenario.size*25&&p.y<scenario.size*25;
+ if(![cp.tick,cp.serial,cp.routeCursor].every(integer)||![cp.elapsed,cp.carry].every(nonnegative)||cp.carry>=1||!["playing","finished"].includes(cp.phase)||![null,0,1,"draw"].includes(cp.winner)||typeof cp.reason!=="string")invalid();
+ if(!Array.isArray(cp.sides)||cp.sides.length!==2||!Array.isArray(cp.entities)||!Array.isArray(cp.changes)||!Array.isArray(cp.projectiles)||!Array.isArray(cp.fire?.cells)||!integer(cp.fire.spreadTick))invalid();
+ const ids=new Set();
+ for(const e of cp.entities){
+  if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||![0,1].includes(e.side)||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==(e.side===0?"player":"enemy"))invalid();
+  if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();ids.add(e.id);
+ }
+ for(let i=0;i<2;i++){
+  const p=cp.sides[i],e=p?.economy;
+  if(!p||p.side!==i||typeof p.id!=="string"||!validPoint(p.campfire)||!e||!nonnegative(e.gold)||!nonnegative(e.housing)||!Array.isArray(e.villagers)||!Array.isArray(e.worksites)||!Array.isArray(e.logistics?.storages))invalid();
+  if(!has(TAX_RULES,e.tax)||![0,0.5,1,1.5,2].includes(e.ration))invalid();
+  for(const storage of e.logistics.storages)if(!ids.has(storage.id)||!nonnegative(storage.capacitySlots)||!storage.inventory||Object.values(storage.inventory).some(n=>!nonnegative(n)))invalid();
+  if(e.worksites.some(w=>!ids.has(w.id)))invalid();
+ }
+ if(cp.sides[0].id===cp.sides[1].id)invalid();
+ const seen=new Set();
+ for(const item of cp.changes){if(!Array.isArray(item)||item.length!==2)invalid();const [i,t]=item;if(!integer(i)||i>=scenario.size**2||seen.has(i)||!t||t.row!==Math.floor(i/scenario.size)||t.col!==i%scenario.size||typeof t.walkable!=="boolean"||typeof t.buildable!=="boolean"||typeof t.terrain!=="string"||!finite(t.elevation)||t.structureId&&!ids.has(t.structureId)||t.fortificationId&&!ids.has(t.fortificationId))invalid();seen.add(i);}
+ for(const p of cp.projectiles)if(!p||!validPoint(p.start)||!nonnegative(p.elapsed)||!nonnegative(p.duration)||!nonnegative(p.damage))invalid();
+ for(const f of cp.fire.cells)if(!f||!integer(f.col)||!integer(f.row)||f.col>=scenario.size||f.row>=scenario.size||![f.intensity,f.damageTimer,f.spreadTimer].every(nonnegative))invalid();
+ return cp;
+}
+export function restoreGameSession(checkpoint,now=0){
+ if(!checkpoint?.scenario||!Array.isArray(checkpoint.sides))throw new MatchError("Nieprawidłowy zapis sesji.");
+ return createGameSession(checkpoint.sides,now,{scenario:checkpoint.scenario,checkpoint});
+}

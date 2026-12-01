@@ -39,3 +39,8 @@ Do not treat this increment as full singleplayer/multiplayer unification. No pro
 - Shared deterministic scenario generator with mirrored accessible resources around both starting estates and dimensions 200/400/800. Browser replicated renderer uses the same scenario grid as the server. Original frontier remains available through the engine API; imported-map migration and lobby selection are still pending.
 - Introduce deterministic AI controller as ordinary participant in createGameSession; it submits normal economic, recruitment, construction, attack and repair commands, with no free resources. This is a basic AI, not complete siege or strategy parity.
 - Recover cargo from destroyed worksites and storage using actual replacement storage; no imaginary stock when storage is unavailable. Regression tests cover this recovery.
+
+## Fourth increment (pending verification)
+- Both new browser demo games now launch createLocalSession with the same createGameSession constructor as the server, using the existing snapshot-driven renderer and command UI. AI participates via ordinary commands. The old browser simulation code is retained for migration review and is no longer the normal menu path. This is the first actual local browser integration, not yet feature-complete.
+- Added imported map scenario, local clock, speed and pause, versioned private checkpoints including grid changes, units, faction economy, AI progression, projectiles and fire. New saves use a separate key to preserve all old v1-v4 saves; old save migration remains incomplete.
+- Added checkpoint replay and imported map tests. Shared HUD parity, storage modules/undo, detailed reports, siege, WebSocket, browser tests and legacy code removal remain gates to deployment.

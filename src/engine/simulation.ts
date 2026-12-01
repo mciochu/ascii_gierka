@@ -173,6 +173,7 @@ export const TAX_RULES: Record<TaxLevel, { label: string; popularity: number; go
 // Runtime-local configuration; not part of legacy save or Rust JSON ABI.
 const factionCampfires=new WeakMap<SimulationState,{x:number;y:number}>();
 export function simulationCampfire(state:SimulationState):{x:number;y:number}{return factionCampfires.get(state)??CAMPFIRE;}
+export function restoreFactionCampfire(state:SimulationState,origin:{x:number;y:number}):void{factionCampfires.set(state,{...origin});}
 export function campfireIdlePosition(index: number,origin=CAMPFIRE): { x: number; y: number } {
   const rustPosition = rustCall<{ x: number; y: number }>("campfire_idle_position", null, { index });
   if (rustPosition) return {x:rustPosition.x+origin.x-1228,y:rustPosition.y+origin.y-1015};

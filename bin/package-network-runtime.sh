@@ -8,7 +8,7 @@ cp "$source_root/src/engine/"{grid,placement,special-buildings,warfare,economy-r
 cp "$source_root/src/engine/"{game-session,session-ai}.mjs "$release_root/src/engine/"
 cp "$source_root/src/multiplayer/rules.ts" "$release_root/src/multiplayer/"
 cp "$source_root/src/ui/catalog.ts" "$release_root/src/ui/"
-cp "$source_root/src/maps/"{active-map,map-01-layout,session-scenarios}.ts "$release_root/src/maps/"
+cp "$source_root/src/maps/"{active-map,map-01-layout,map-01,map-01-data,session-scenarios}.ts "$release_root/src/maps/"
 # Existing watcher hashes bin/*.mjs. A shared rules change must also restart the backend.
 fingerprint="$(cd "$release_root"; sha256sum src/engine/*.ts src/engine/*.mjs src/multiplayer/*.ts src/ui/*.ts src/maps/*.ts | sha256sum | awk '{print $1}')"
 printf 'export const runtimeFingerprint = "%s";\n' "$fingerprint" > "$release_root/bin/runtime-fingerprint.mjs"

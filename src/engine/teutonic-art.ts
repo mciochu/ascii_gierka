@@ -12,7 +12,8 @@ export type TeutonicAssetKind =
   | "trebuchet" | "mangonel" | "battering-ram" | "siege-tower" | "bridge" | "wagon" | "ox-cart" | "camp" | "shrine"
   | "knight" | "sergeant" | "spearman" | "crossbowman" | "archer" | "cavalry" | "villager" | "priest" | "lord"
   | "banner-bearer" | "scout" | "engineer" | "miner" | "messenger"
-  | "swordsman" | "maceman" | "slave" | "assassin" | "raider" | "arab-archer" | "horse-archer";
+  | "swordsman" | "maceman" | "slave" | "assassin" | "raider" | "arab-archer" | "horse-archer"
+  | "pikeman" | "slinger" | "arab-swordsman" | "fire-thrower" | "black-monk";
 
 export interface TeutonicAssetOptions {
   scale?: number;
@@ -105,7 +106,8 @@ const ASSET_CATEGORIES: Record<TeutonicAssetKind, TeutonicAssetStats["category"]
   knight: "unit", sergeant: "unit", spearman: "unit", crossbowman: "unit", archer: "unit",
   cavalry: "unit", villager: "unit", priest: "unit", lord: "unit", "banner-bearer": "unit",
   scout: "unit", engineer: "unit", miner: "unit", messenger: "unit", swordsman: "unit",
-  maceman: "unit", slave: "unit", assassin: "unit", raider: "unit", "arab-archer": "unit", "horse-archer": "unit"
+  maceman: "unit", slave: "unit", assassin: "unit", raider: "unit", "arab-archer": "unit", "horse-archer": "unit",
+  pikeman: "unit", slinger: "unit", "arab-swordsman": "unit", "fire-thrower": "unit", "black-monk": "unit"
 };
 
 type FactionPalette = { cloth: string; shadow: string; trim: string; metal: string };
@@ -184,6 +186,11 @@ const STRUCTURE_STAMPS: Partial<Record<TeutonicAssetKind, StructureStampId>> = {
 
 export const UNIT_SYMBOLS: Readonly<Record<string, { glyph: string; accent?: string }>> = Object.freeze({
   spearman: { glyph: "†" },
+  pikeman: { glyph: "╫" },
+  slinger: { glyph: "o" },
+  "arab-swordsman": { glyph: "‡" },
+  "fire-thrower": { glyph: "*" },
+  "black-monk": { glyph: "¶" },
   swordsman: { glyph: "⚔" },
   maceman: { glyph: "M" },
   slave: { glyph: "s" },

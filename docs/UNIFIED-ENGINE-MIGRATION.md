@@ -27,3 +27,10 @@ Baseline: bbfed7c217c2f5207470ebd5d7db7fe63557caf7. Development branch only; do 
 7. Full regression, multiplayer, browser, seven-resolution visual and performance verification before merge and one deployment.
 
 Do not treat this increment as full singleplayer/multiplayer unification. No production deployment.
+
+## Second increment (unverified)
+- Move catalog metadata into engine/build-catalog.ts. Compatibility exports preserve existing UI imports. Recruitment definitions no longer silently exclude recipes without glyph overrides.
+- Introduce createGameSession as shared constructor and local-session.mjs as a headless local adapter; the legacy browser controller is not switched yet because doing so would lose maps, saves, AI and UI features.
+- Implement session tax, ration, worksite, automatic market and release-garrison commands. Per-player private economy view exposes settings, storages and worksites. Physical storage expansion remains unported.
+- Serialize pending browser commands rather than discarding them while an HTTP command is in flight. Still HTTP, not WebSocket or reconnect-safe sequencing.
+- Add adapter replay and economy isolation tests. This is not a full browser equivalence test or complete migration.

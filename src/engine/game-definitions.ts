@@ -4,7 +4,7 @@ import { RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,STAGE4_BUILD_COSTS,PRODUCTION_V
 import {TOWN_BUILD_COSTS,WATCHTOWER_COST,WATCHTOWER_HEALTH} from "./town-rules.ts";
 import {FORTIFICATION_COSTS,FORTIFICATION_HEALTH} from "./fortifications.ts";
 import {buildingFootprintForId} from "./placement.ts";
-import {BUILD_CATEGORIES} from "../ui/catalog.ts";
+import {BUILD_CATEGORIES} from "./build-catalog.ts";
 export const MATCH_MAP = {id:"frontier",name:"Zamek graniczny",size:200} as const;
 export type Resource = ResourceId|"gold"|"horse";
 export type Stock = Record<Resource,number>;
@@ -44,7 +44,7 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  }))
 };
 const glyphs:Record<string,string>={archers:">",crossbowmen:"×",spearmen:"†",pikemen:"╫",macemen:"M",swordsmen:"‡",knights:"♞","arab-archers":"»",slaves:"s",assassins:"!", "horse-archers":"♞",slingers:"o","arab-swordsmen":"‡","fire-throwers":"*","black-monks":"¶",miners:"⛏",engineers:"⚒",laddermen:"H"};
-export const MATCH_UNITS=Object.fromEntries(Object.entries(RECRUITMENT_RECIPES).filter(([id])=>Object.hasOwn(glyphs,id)).map(([id,r])=>[id,{...r,glyph:glyphs[id]!}]));
+export const MATCH_UNITS=Object.fromEntries(Object.entries(RECRUITMENT_RECIPES).map(([id,r])=>[id,{...r,glyph:glyphs[id]??"?"}]));
 export const OUTPUT_VARIANTS:Partial<Record<string,readonly Resource[]>>=PRODUCTION_VARIANTS;
 export const STOCK_LABELS=Object.fromEntries([...Object.entries(RESOURCE_DEFINITIONS).map(([id,r])=>[id,r.name]),["gold","Złoto"],["horse","Koń"]]) as Record<Resource,string>;
 export function foodTotal(stock:Stock):number{return Object.entries(RESOURCE_DEFINITIONS).reduce((sum,[id,r])=>sum+(r.food?stock[id as Resource]:0),0);}
@@ -53,7 +53,8 @@ export function createMatchStock():Stock{
  return Object.assign(stock,{gold:600,wood:340,stone:210,apples:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2});
 }
 export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;crenellated?:boolean;workProgress?:number;specialStock?:number}
-export interface MatchPlayer {side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
+export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;worksites:{id:string;enabled:boolean}[];storages:{id:string;capacitySlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
+export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
 export interface MatchSnapshot {tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];fires?:import("./fire-system.ts").FireCellSave[]}
 export type MatchCommand =
@@ -72,4 +73,9 @@ export type MatchCommand =
  | {type:"garrison";ids:string[];building:string}
  | {type:"moat";ids:string[];building:string;mode:"dig"|"fill"}
  | {type:"special";building:string}
+ | {type:"set-tax";tax:import("./simulation.ts").TaxLevel}
+ | {type:"set-ration";ration:import("./simulation.ts").RationLevel}
+ | {type:"set-worksite";building:string;enabled:boolean}
+ | {type:"set-market-order";building:string;resource:ResourceId;buy?:number;sell?:number}
+ | {type:"release-garrison";building:string}
  | {type:"surrender"};

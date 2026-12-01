@@ -9,11 +9,11 @@ import {activeMap} from "../maps/active-map.ts";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./orders.ts";
 import {createBattleProjectile} from "./battle.ts";
 import {createFireSystemState,serializeFireSystem} from "./fire-system.ts";
-import {getFearDamageMultiplier} from "./simulation.ts";
+import {getFearDamageMultiplier,TAX_RULES,setWorksiteEnabled} from "./simulation.ts";
 import {specialSpec} from "./special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "./simulation.ts";
 import {advanceCivilianWorld} from "./civilian-world.ts";
-import {DEFAULT_STORAGE_CAPACITY,addStorage,removeStorage,getResourceTotal,tradeAtMarket} from "./logistics.ts";
+import {DEFAULT_STORAGE_CAPACITY,addStorage,removeStorage,getResourceTotal,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
 import {calculateRepairCost} from "./town-rules.ts";
 import {formationDestinations} from "./movement.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "./economy-rules.ts";
@@ -55,9 +55,10 @@ function coreEntity(e){
  }
  return e;
 }
-export function createMatch(players,now=Date.now()){
+export function createGameSession(players,now=0){
+ if(!Array.isArray(players)||players.length!==2||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych dwóch różnych uczestników.");
  const grid=gridForMatch(),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
- const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null}));
+ const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50}));
  let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
@@ -162,6 +163,7 @@ export function createMatch(players,now=Date.now()){
   tick++;elapsed+=STEP;
   for(const s of sides){
    advanceSimulation(s.economy,STEP);
+   if(tick>=s.nextMarketTick){s.nextMarketTick=tick+50;if(owned(s.side,"building").some(e=>e.type==="market"))s.economy.gold=runMarketOrders(s.economy.logistics,s.economy.gold,s.marketOrders);}
    advanceCivilianWorld(s.economy,grid,STEP);
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
@@ -216,6 +218,26 @@ export function createMatch(players,now=Date.now()){
    if(c.type==="stance")for(const u of units)orderStance(u,c.stance);
    if(c.type==="move"||c.type==="attack-move")for(const {unit,point} of formationDestinations(grid,units,c)){if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,leaveGarrison);else orderAttackMove(unit,point,leaveGarrison);}
    return;
+  }
+  if(c.type==="set-tax"){
+   if(!has(TAX_RULES,c.tax))fail("Nieprawidłowy poziom podatku.");s.economy.tax=c.tax;return;
+  }
+  if(c.type==="set-ration"){
+   if(![0,0.5,1,1.5,2].includes(c.ration))fail("Nieprawidłowe racje.");s.economy.ration=c.ration;return;
+  }
+  if(c.type==="set-worksite"){
+   const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||!s.economy.worksites.some(w=>w.id===b.id))fail("Wymagane własne miejsce pracy.",403);
+   if(typeof c.enabled!=="boolean")fail("Nieprawidłowy stan pracy.");setWorksiteEnabled(s.economy,b.id,c.enabled);refreshEconomy(s);return;
+  }
+  if(c.type==="set-market-order"){
+   const b=find(c.building);if(!b||b.side!==side||b.type!=="market")fail("Wymagany własny rynek.",403);
+   if(!has(RESOURCE_DEFINITIONS,c.resource)||!RESOURCE_DEFINITIONS[c.resource].buyPrice)fail("Nieprawidłowy towar.");
+   const valid=n=>n===undefined||Number.isInteger(n)&&n>=0&&n<=MARKET_TARGET_MAX;
+   if(!valid(c.buy)||!valid(c.sell)||(c.buy!==undefined&&c.sell!==undefined&&c.sell<c.buy))fail("Nieprawidłowe progi handlu.");
+   s.marketOrders=normalizeMarketThresholds({...s.marketOrders,[c.resource]:{buy:c.buy,sell:c.sell}});return;
+  }
+  if(c.type==="release-garrison"){
+   const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.",403);releaseGarrisonCore(grid,[...entities.values()],b);return;
   }
   if(c.type==="build"){
    if(c.building==="crenellations"){
@@ -288,10 +310,13 @@ export function createMatch(players,now=Date.now()){
   const team=side===0?"player":"enemy";
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(({side,nick,stock,population,housing,employed,connected,economy})=>({side,nick,stock:{...stock},population,housing,employed,connected,popularity:economy.popularity,month:economy.month})),
+  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock}))};
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender};
 }
+
+// Legacy server import remains compatible; explicit wall-clock origin only at transport boundary.
+export function createMatch(players,now=Date.now()){return createGameSession(players,now);}

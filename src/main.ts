@@ -3694,6 +3694,7 @@ window.addEventListener("resize",resizeGameViewport);
 
 /** The original renderer/UI consumes server snapshots instead of running the local simulation. */
 let networkBusy=false,networkPolling=false,networkEpoch=0,networkPanelKey="",networkFinished=false;
+let commandTail:Promise<void>=Promise.resolve(),pendingCommands=0;
 function acceptNetwork(snapshot:MatchSnapshot):void{
  if(networkState&&snapshot.tick<networkState.tick&&snapshot.phase!=="finished")return;
  networkState=snapshot;const p=snapshot.players[snapshot.self]!;
@@ -3725,11 +3726,18 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendNetwork(command:MatchCommand):Promise<void>{
- if(!networkRuntime||networkRuntime.closed||networkBusy||paused)return;
- networkBusy=true;networkEpoch++;
- try{acceptNetwork(await networkRuntime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
- catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
- finally{networkBusy=false;}
+ if(!networkRuntime||networkRuntime.closed||paused)return;
+ if(pendingCommands>=64){setStatus("Kolejka rozkazów jest pełna.");return;}
+ pendingCommands++;networkBusy=true;networkEpoch++;
+ const runtime=networkRuntime;
+ const task=commandTail.then(async()=>{
+  if(runtime.closed)return;
+  try{acceptNetwork(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
+  catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
+  // Respect the current HTTP rate limit without dropping valid commands.
+  await new Promise<void>(resolve=>window.setTimeout(resolve,85));
+ }).finally(()=>{pendingCommands--;networkBusy=pendingCommands>0;});
+ commandTail=task;await task;
 }
 function initializeNetwork():void{
  if(!networkRuntime||!networkState)return;

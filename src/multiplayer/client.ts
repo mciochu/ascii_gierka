@@ -1,5 +1,7 @@
 export interface LobbyPlayer {id:string;nick:string;ready:boolean}
-export interface LobbyRoom {code:string;name:string;hostId:string;selfId:string;capacity:number;players:LobbyPlayer[];phase:"lobby"}
+export type RoomVisibility="public"|"private";
+export interface RoomSummary {code:string;name:string;host:string;players:number;capacity:number}
+export interface LobbyRoom {code:string;name:string;hostId:string;selfId:string;capacity:number;visibility:RoomVisibility;players:LobbyPlayer[];phase:"lobby"}
 export interface LobbySession {token:string;room:LobbyRoom}
 export class LobbyRequestError extends Error {
   constructor(public readonly status:number,message:string){super(message);}
@@ -14,7 +16,8 @@ export class LobbyClient {
     if(!response.ok||!data)throw new LobbyRequestError(response.status,data?.error??"Serwer lobby jest niedostępny.");
     return data as T;
   }
-  create(nick:string,name:string){return this.request<LobbySession>("create",{nick,name});}
+  list(){return this.request<{rooms:RoomSummary[]}>("list",{});}
+  create(nick:string,name:string,visibility:RoomVisibility="public"){return this.request<LobbySession>("create",{nick,name,visibility});}
   join(nick:string,code:string){return this.request<LobbySession>("join",{nick,code:normalizeCode(code)});}
   state(session:LobbySession){return this.request<{room:LobbyRoom}>("state",{code:session.room.code,token:session.token});}
   ready(session:LobbySession,ready:boolean){return this.request<{room:LobbyRoom}>("ready",{code:session.room.code,token:session.token,ready});}

@@ -83,6 +83,7 @@ import {
   isWalkableAtWorld,
   isWorldPointInViewport,
   viewportToWorld,
+  viewportToWorldOnTerrain,
   worldPositionForCell,
   tileAt,
   worldToCell,
@@ -1423,13 +1424,15 @@ function toggleSelection(entity: GameEntity): void {
 
 function screenToWorld(screenX: number, screenY: number): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect();
-  return viewportToWorld(
+  return viewportToWorldOnTerrain(
     { x: screenX - rect.left, y: screenY - rect.top },
     {
       position: { x: worldRoot.position.x, y: worldRoot.position.y },
       pivot: MAP_PIVOT,
       zoom,
-    }
+    },
+    world.grid,
+    flattenLatched || temporaryFlatten
   );
 }
 

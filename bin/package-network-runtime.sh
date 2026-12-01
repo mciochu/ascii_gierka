@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Package the server-side modules shared with the browser. Called after verify.
+set -Eeuo pipefail
+source_root="$1"
+release_root="$2"
+mkdir -p "$release_root/src/engine" "$release_root/src/multiplayer" "$release_root/bin"
+cp "$source_root/src/engine/"{grid,placement,special-buildings,warfare}.ts "$release_root/src/engine/"
+cp "$source_root/src/multiplayer/rules.ts" "$release_root/src/multiplayer/"
+# Existing watcher hashes bin/*.mjs. A shared rules change must also restart the backend.
+fingerprint="$(cd "$release_root"; sha256sum src/engine/*.ts src/multiplayer/*.ts | sha256sum | awk '{print $1}')"
+printf 'export const runtimeFingerprint = "%s";\n' "$fingerprint" > "$release_root/bin/runtime-fingerprint.mjs"
+printf '{"type":"module","private":true}\n' > "$release_root/package.json"

@@ -26,7 +26,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  for(const t of grid.tiles){bg.fillStyle=terrain[t.terrain]??"#4c4737";bg.fillRect(t.col,t.row,1,1);}
  const positions=new Map<string,{x:number;y:number}>();
  const selected=new Set<string>();
- let closed=false,inFlight=false,commanding=false,mode:"select"|"build"|"stock"="select",buildType:string|undefined,pan=false,buildPage=0;
+ let closed=false,inFlight=false,commanding=false,requestEpoch=0,mode:"select"|"build"|"stock"="select",buildType:string|undefined,pan=false,buildPage=0;
  let width=1,height=1,dpr=1,scale=0.7,cx=0,cy=0,raf=0,pollTimer=0,panelKey="",pointer:{id:number;x:number;y:number;cx:number;cy:number;pan:boolean;shift:boolean;ex:number;ey:number}|undefined;
  let lastFrame=performance.now();
  const announce=(s:string)=>{status.textContent=s;};
@@ -43,7 +43,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  function accept(next:MatchSnapshot){if(next.tick<state.tick&&next.phase!=="finished")return;state=next;for(const id of selected)if(!getEntity(id))selected.delete(id);for(const id of positions.keys())if(!getEntity(id))positions.delete(id);updateHud();}
  async function send(command:MatchCommand){
   if(closed||commanding||state.phase!=="playing")return;
-  commanding=true;
+  commanding=true;requestEpoch++;
   try{const response=await client.command(session,command);accept(response.match);announce(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build"){buildType=undefined;panelKey="";renderPanel();}}
   catch(e){announce(e instanceof Error?e.message:"Błąd rozkazu.");}
   finally{commanding=false;}
@@ -84,7 +84,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
    if(e.type!=="keep")row.append(button("Rozbierz",()=>{if(confirm("Rozebrać budynek?"))void send({type:"demolish",building:e.id});},disabled));
    panel.append(row);return;
   }
-  if(ownedUnits().length){info("Zaznaczone jednostki: "+ownedUnits().length+" · kliknij teren lub przeciwnika");panel.append(button("■ Zatrzymaj",()=>void send({type:"stop",ids:ownedUnits().map(e=>e.id)}),disabled));}
+  if(ownedUnits().length){info("Zaznaczone jednostki: "+ownedUnits().length+" · kliknij teren lub przeciwnika");panel.append(button("■ Zatrzymaj",()=>void send({type:"stop",ids:ownedUnits().slice(0,64).map(e=>e.id)}),disabled));}
   else info("Wybierz wojsko lub budynek. Przeciągnij, aby zaznaczyć grupę. Niebiescy i czerwoni to dwie strony konfliktu.");
  }
  function updateHud(){
@@ -136,10 +136,10 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  canvas.addEventListener("pointerup",e=>{
   if(!pointer||pointer.id!==e.pointerId)return;const start=pointer,p=coords(e);pointer=undefined;
   if(start.pan)return;
-  if(Math.hypot(p.x-start.x,p.y-start.y)>6){if(!start.shift)selected.clear();for(const u of state.entities)if(u.side===self&&u.kind==="unit"){const q=screen(u.x,u.y);if(q.x>=Math.min(start.x,p.x)&&q.x<=Math.max(start.x,p.x)&&q.y>=Math.min(start.y,p.y)&&q.y<=Math.max(start.y,p.y))selected.add(u.id);}setMode("select");return;}
+  if(Math.hypot(p.x-start.x,p.y-start.y)>6){if(!start.shift)selected.clear();for(const u of state.entities)if(u.side===self&&u.kind==="unit"){const q=screen(u.x,u.y);if(selected.size<64&&q.x>=Math.min(start.x,p.x)&&q.x<=Math.max(start.x,p.x)&&q.y>=Math.min(start.y,p.y)&&q.y<=Math.max(start.y,p.y))selected.add(u.id);}setMode("select");return;}
   const at=world(p.x,p.y),entity=pick(p.x,p.y),units=ownedUnits();
   if(mode==="build"&&buildType){void send({type:"build",building:buildType,...at});return;}
-  if(units.length&&entity?.side!==self){if(entity)void send({type:"attack",ids:units.map(u=>u.id),target:entity.id});else void send({type:"move",ids:units.map(u=>u.id),...at});return;}
+  if(units.length&&entity?.side!==self){if(entity)void send({type:"attack",ids:units.slice(0,64).map(u=>u.id),target:entity.id});else void send({type:"move",ids:units.slice(0,64).map(u=>u.id),...at});return;}
   if(!start.shift)selected.clear();if(entity){if(start.shift&&selected.has(entity.id))selected.delete(entity.id);else selected.add(entity.id);}setMode("select");
  });
  canvas.addEventListener("contextmenu",e=>e.preventDefault());
@@ -153,8 +153,8 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  async function exit(){if(closed)return;closed=true;clearInterval(pollTimer);cancelAnimationFrame(raf);observer.disconnect();window.removeEventListener("keydown",keydown);root.hidden=true;await onExit();}
  get("net-exit").addEventListener("click",()=>{if(state.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void exit();});get("net-result-exit").addEventListener("click",()=>void exit());
  async function poll(){
-  if(closed||inFlight||commanding)return;inFlight=true;
-  try{const r=await client.match(session);if(!closed)accept(r.match);}
+  if(closed||inFlight||commanding)return;inFlight=true;const epoch=requestEpoch;
+  try{const r=await client.match(session);if(!closed&&epoch===requestEpoch&&!commanding)accept(r.match);}
   catch(e){if(closed)return;conn.textContent="Utracono połączenie — ponawianie";if(e instanceof LobbyRequestError&&(e.status===401||e.status===404)){clearInterval(pollTimer);get("net-result").hidden=false;get("net-result-title").textContent="Sesja wygasła";get("net-result-reason").textContent=e.message;}}
   finally{inFlight=false;}
  }

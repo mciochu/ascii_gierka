@@ -55,17 +55,13 @@ test("minimap avoids per-cell DOM and uses independently cached render layers",(
   assert.match(renderer,/if \(!w \|\| !h\) return false/);
   assert.match(renderer,/MAX_BUFFER_SIDE = 512/);
 });
-test("regional overview enlarges relevant terrain but preserves shared projection and full-world inverse", async () => {
-  const {minimapRegion}=await import("../src/engine/minimap.ts");
-  const grid=createWorldGrid(200);
-  const region=minimapRegion(grid,[{x:2400,y:650}]);
-  assert.ok(region);
-  const full=createMinimapTransform(grid,240,160);
-  const focus=createMinimapTransform(grid,240,160,4,region);
-  assert.ok(focus.scale>full.scale);
-  for(const point of [{x:1300,y:900},{x:2400,y:650},{x:600,y:1170}]){
-    const mini=worldToMinimap(point,focus);
-    assert.ok(mini.x>=4 && mini.x<=236 && mini.y>=4 && mini.y<=156);
-    const back=minimapToWorld(mini,focus);near(back.x,point.x);near(back.y,point.y);
-  }
+test("world overview is the only minimap mode and exposes full map dimensions", () => {
+  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+  const renderer=readFileSync(new URL("../src/ui/minimap.ts",import.meta.url),"utf8");
+  assert.doesNotMatch(html,/minimap-region-toggle/);
+  assert.doesNotMatch(main+renderer,/setRegionMode|regionMode|minimapRegion/);
+  assert.match(html,/id="minimap-size"/);
+  assert.match(renderer,/createMinimapTransform\(grid, width, height, 3 \* this.pixelRatio\)/);
+  assert.match(renderer,/grid.columns \+ " × " \+ grid.rows/);
 });

@@ -2680,14 +2680,6 @@ function runDialogAction(action: string): void {
 
 
 const minimapRenderer = new MinimapRenderer(minimap, minimapGrid, minimapActors, minimapCamera);
-const minimapRegionToggle = document.querySelector<HTMLButtonElement>("#minimap-region-toggle")!;
-minimapRegionToggle.addEventListener("click", () => {
-  const region = minimapRegionToggle.getAttribute("aria-pressed") !== "true";
-  minimapRegionToggle.setAttribute("aria-pressed", String(region));
-  minimapRegionToggle.textContent = region ? "Obszar" : "Świat";
-  minimapRenderer.setRegionMode(region);
-  renderMinimap();
-});
 function currentMinimapCamera() {
   return { position: { x: worldRoot.position.x, y: worldRoot.position.y }, pivot: MAP_PIVOT, zoom };
 }

@@ -1,12 +1,12 @@
 import { ISO_PROJECTION, type MapCameraTransform, type WorldGrid, type WorldPoint } from "../engine/grid";
 import {
   createMinimapTransform, worldToMinimap, minimapToWorld, minimapCameraRect,
-  minimapTerrainPixels, minimapFootprint, minimapRegion, type MinimapTransform, type MinimapProjectedBounds
+  minimapTerrainPixels, minimapFootprint, type MinimapTransform
 } from "../engine/minimap";
 import type { GameEntity } from "../engine/world";
 import type { Villager } from "../engine/simulation";
 
-const FACTION = { player: "#f6e5b7", enemy: "#ed6c58", neutral: "#9da8ad" } as const;
+const FACTION = { player: "#f8e7ae", enemy: "#ff665d", neutral: "#9da8ad" } as const;
 const MAX_BUFFER_SIDE = 512;
 
 function canvasContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
@@ -26,9 +26,6 @@ export class MinimapRenderer {
   private terrainDirty = true;
   private backgroundDirty = true;
   private cameraKey = "";
-  private regionMode = true;
-  private region: MinimapProjectedBounds | undefined;
-  private regionDirty = true;
   private buildingsKey = "";
   private transform: MinimapTransform | null = null;
   private pixelRatio = 1;
@@ -41,14 +38,7 @@ export class MinimapRenderer {
 
   invalidateTerrain(): void { this.terrainDirty = true; }
 
-  setRegionMode(enabled: boolean): void {
-    if (enabled === this.regionMode) return;
-    this.regionMode = enabled;
-    this.regionDirty = enabled;
-    this.transform = null;
-  }
-
-  private prepare(grid: WorldGrid, entities: readonly GameEntity[]): boolean {
+  private prepare(grid: WorldGrid): boolean {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return false; // Closed mobile panels do no rendering.
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2, MAX_BUFFER_SIDE / Math.max(w, h));
@@ -58,18 +48,15 @@ export class MinimapRenderer {
       this.grid = grid;
       this.terrainDirty = true;
       this.transform = null;
-      this.regionDirty = true;
-    }
-    if (this.regionMode && this.regionDirty) {
-      this.region = minimapRegion(grid, entities.filter(entity => entity.kind === "building" && entity.health > 0));
-      this.regionDirty = false;
+      const label = this.host.parentElement?.querySelector("#minimap-size");
+      if (label) label.textContent = grid.columns + " × " + grid.rows;
     }
     if (!this.transform || this.ground.canvas.width !== width || this.ground.canvas.height !== height) {
       for (const ctx of [this.ground, this.actors, this.view]) {
         ctx.canvas.width = width;
         ctx.canvas.height = height;
       }
-      this.transform = createMinimapTransform(grid, width, height, 4 * this.pixelRatio, this.regionMode ? this.region : undefined);
+      this.transform = createMinimapTransform(grid, width, height, 3 * this.pixelRatio);
       this.buildingsKey = "";
       this.cameraKey = "";
       // Resizing recomposites the existing world raster without rescanning tiles.
@@ -91,7 +78,7 @@ export class MinimapRenderer {
 
   render(grid: WorldGrid, entities: readonly GameEntity[], villagers: readonly Villager[], selected: ReadonlySet<string>,
     camera: MapCameraTransform, viewport: { width: number; height: number }, campfire: WorldPoint): void {
-    if (!this.prepare(grid, entities)) return;
+    if (!this.prepare(grid)) return;
     const transform = this.transform!;
     const buildings = entities.filter(entity => entity.kind === "building" && entity.health > 0);
     const key = buildings.map(entity => [entity.id, entity.team, entity.x, entity.y, entity.footprintCol, entity.footprintRow,
@@ -110,7 +97,8 @@ export class MinimapRenderer {
       const b = ISO_PROJECTION.yAxis * transform.scale;
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       ctx.save();
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "medium";
       ctx.setTransform(a, b, -a, b, transform.x, transform.y);
       ctx.drawImage(this.raster, 0, 0, transform.worldWidth, transform.worldHeight);
       for (const entity of buildings) {
@@ -126,9 +114,14 @@ export class MinimapRenderer {
         if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") continue;
         const fp = minimapFootprint(grid, entity);
         const center = worldToMinimap({ x: fp.x + fp.width / 2, y: fp.y + fp.height / 2 }, transform);
-        const min = 1.7 * this.pixelRatio;
+        const min = 2.3 * this.pixelRatio;
         ctx.fillStyle = entity.fortificationKind === "bridge" ? "#c19a64" : FACTION[entity.team];
         ctx.fillRect(center.x - min / 2, center.y - min / 2, min, min);
+        if (entity.id === "keep" || entity.id === "enemy-keep") {
+          ctx.strokeStyle = ctx.fillStyle;
+          ctx.lineWidth = this.pixelRatio;
+          ctx.strokeRect(center.x - 3 * this.pixelRatio, center.y - 3 * this.pixelRatio, 6 * this.pixelRatio, 6 * this.pixelRatio);
+        }
       }
       const fire = worldToMinimap(campfire, transform);
       ctx.fillStyle = "#e3bd68";
@@ -151,12 +144,12 @@ export class MinimapRenderer {
       ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
     };
     for (const villager of villagers) {
-      if (villager.status !== "leaving") point(villager, "#b1d785", 1.6);
+      if (villager.status !== "leaving") point(villager, "#a9d887", 1.4);
     }
     for (const entity of entities) {
       if (entity.health <= 0) continue;
       if (selected.has(entity.id)) point(entity, "#ffffff", 4);
-      if (entity.kind === "unit") point(entity, FACTION[entity.team], 2.2);
+      if (entity.kind === "unit") point(entity, FACTION[entity.team], 1.8);
     }
     this.renderCamera(camera, viewport);
   }
@@ -172,9 +165,12 @@ export class MinimapRenderer {
     ctx.save();
     this.traceMap(ctx, this.transform);
     ctx.clip();
-    ctx.fillStyle = "#f4e3b51a";
+    ctx.fillStyle = "#ffffff0c";
     ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
-    ctx.strokeStyle = "#fff1c1";
+    ctx.strokeStyle = "#05080c";
+    ctx.lineWidth = 3 * this.pixelRatio;
+    ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    ctx.strokeStyle = "#fff6dc";
     ctx.lineWidth = Math.max(1, this.pixelRatio);
     ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
     ctx.restore();

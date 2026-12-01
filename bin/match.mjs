@@ -1,3 +1,4 @@
+import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "../src/engine/orders.ts";
 import {advanceBattle,advanceCombatMovement,resetCombatTarget,createBattleProjectile} from "../src/engine/battle.ts";
 import {createFireSystemState,serializeFireSystem} from "../src/engine/fire-system.ts";
 import {MovementCrowd,enqueueMovementOrder,clearMovementOrder} from "../src/engine/movement.ts";
@@ -153,7 +154,6 @@ export function createMatch(players,now=Date.now()){
   for(const s of sides)s.connected=ids.includes(s.id);
   paused=phase==="playing"&&sides.some(s=>!s.connected);
  }
- function clearOrder(e){clearMovementOrder(e);resetCombatTarget(e);e.attackMoveTarget=undefined;e.stanceReturnTarget=undefined;e.holdPosition=false;}
  function tickOnce(){
   tick++;elapsed+=STEP;
   for(const s of sides){
@@ -196,15 +196,19 @@ export function createMatch(players,now=Date.now()){
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
   const s=sides[side];if(!s)fail("Brak gracza.",403);
-  if(["move","attack","stop"].includes(c.type)){
+  if(["move","attack","stop","attack-move","stance"].includes(c.type)){
    if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>MAX_ORDERS||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
-   if(c.type==="move"&&!point(c.x,c.y))fail("Cel poza mapą.");
+   if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0))fail("Nieprawidłowy cel ataku.");
-   for(const u of units){clearOrder(u);if(c.type==="attack")u.attackTargetId=target.id;}
-   if(c.type==="move")for(const {unit,point} of formationDestinations(grid,units,c))enqueueMovementOrder(unit,point,!!c.queued);
+   const leaveGarrison=unit=>{unit.garrisonId=undefined;unit.garrisonTargetId=undefined;};
+   if(c.type==="stance"&&!["stand-ground","defensive","aggressive"].includes(c.stance))fail("Nieprawidłowa postawa.");
+   if(c.type==="attack")for(const u of units)orderAttack(grid,u,target,leaveGarrison);
+   if(c.type==="stop")for(const u of units)orderStop(u);
+   if(c.type==="stance")for(const u of units)orderStance(u,c.stance);
+   if(c.type==="move"||c.type==="attack-move")for(const {unit,point} of formationDestinations(grid,units,c)){if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,leaveGarrison);else orderAttackMove(unit,point,leaveGarrison);}
    return;
   }
   if(c.type==="build"){

@@ -385,7 +385,7 @@ function isFortificationSiteOccupied(
 }
 
 function selectedUnits(): GameEntity[] {
-  return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player");
+  return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player" && entity.unitClass!=="dogs");
 }
 
 function resolveStructureFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
@@ -1166,7 +1166,7 @@ function renderSelectionPanel(): void {
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
   if (selection.length > 1 || selection[0]!.kind === "unit") {
     const single = selection.length === 1 ? selection[0] : undefined;
-    const ownUnits = units.filter((unit) => unit.team === "player");
+    const ownUnits = units.filter((unit) => unit.team === "player" && unit.unitClass!=="dogs");
     const health = selection.reduce((sum, entity) => sum +
       Math.min(100, Math.max(0, entity.health/Math.max(1,entity.maxHealth)*100)), 0) / selection.length;
     contextTitle.textContent = single?.name ?? "Zaznaczenie · " + selection.length;
@@ -2207,6 +2207,7 @@ function placeTownBuilding(itemId: string, x: number, y: number): void {
 function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean {
   const cost = placedStructures.get(entity.id);
   if (!cost) return false;
+  if(entity.fortificationKind==="moat"&&entities.some(e=>(e.fortificationKind==="bridge"||e.fortificationKind==="drawbridge")&&e.gridCol===entity.gridCol&&e.gridRow===entity.gridRow)){setStatus("Najpierw usuń most.");return false;}
   const index = entities.findIndex((candidate) => candidate.id === entity.id);
   if (index < 0) return false;
   const storage = cost.storageId
@@ -3254,7 +3255,7 @@ function loadGame(): void {
     isRecord(entry) && typeof entry.id === "string" &&
     (allowedBaseIds.has(entry.id) || /^(guard|archers|riders|raiders)-u\d+$/.test(entry.id) ||
       /^bot-(raiders|slaves)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks|engineers|laddermen|miners)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      /^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks|engineers|laddermen|miners|dogs)-\d+(?:-u\d+)?$/.test(entry.id) ||
       /^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-\d+(?:-u\d+)?$/.test(entry.id) ||
       /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge|drawbridge)-\d+$/.test(entry.id) || (/^special-.+-\d+$/.test(entry.id) && !!specialBuildingType(entry.id)) || /^bot-watchtower-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
       /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
@@ -3375,7 +3376,7 @@ function loadGame(): void {
       entity.stance = "aggressive";
       botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
     }
-    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks|engineers|laddermen|miners)-(\d+)(?:-u\d+)?$/) ??
+    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks|engineers|laddermen|miners|dogs)-(\d+)(?:-u\d+)?$/) ??
       id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-(\d+)(?:-u\d+)?$/);
     if (!entity && recruitedMatch) {
       entity = createCombatUnit(
@@ -3509,7 +3510,7 @@ function loadGame(): void {
   for (const unit of entities) {
     if (unit.kind !== "unit") continue;
     if(unit.garrisonId&&!entities.some(e=>e.id===unit.garrisonId&&e.health>0&&garrisonCapacity(e)>0))unit.garrisonId=undefined;
-    if(!unit.garrisonId)repairInvalidPosition(freshWorld.grid, unit);
+    if(!unit.garrisonId)repairInvalidPosition(freshWorld.grid, unit);else{unit.holdPosition=true;unit.group.zIndex=unit.x+unit.y+40;}
     if (!unit.attackTargetId && !unit.attackMoveTarget && !unit.moatWorkTargetId && !unit.stanceReturnTarget && !unit.movementOrders?.length && unit.moveTarget) {
       // A legacy save contains waypoints rather than a persistent final order.
       unit.movementOrders = [unit.movementQueue?.at(-1) ?? unit.moveTarget];
@@ -3826,7 +3827,7 @@ function moatApproach(unit: GameEntity, target: GameEntity): { route: { x: numbe
 
 function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fill"): boolean {
   if (unit.kind !== "unit" || !target.fortificationKind) return false;
-  if(unit.garrisonId)return false;
+  if(unit.garrisonId||unit.unitClass==="dogs")return false;
   if (mode === "dig") {
     if (target.fortificationKind !== "moat-plan" ||
         !canWorkMoat(unit.unitClass) || unit.team !== "player") return false;
@@ -3991,7 +3992,7 @@ function advanceCombatProjectiles(
     if (projectile.incendiary && (target.kind === "unit" || canCatchFire(target))) {
       const tile = worldToCell(world.grid, target);
       if (tile) igniteFire(fireSystem, tile.col, tile.row, 45);
-      if(specialBuildingType(target.id)==="tar-pit"){target.health=0;}
+      if(specialBuildingType(target.id)==="tar-pit"){if(tile)igniteFire(fireSystem,tile.col,tile.row,95);target.health=0;}
     }
     if (target.health <= 0) defeated.push(target);
     projectile.glyph.destroy({ children: true });
@@ -4044,7 +4045,8 @@ function leaveGarrison(unit:GameEntity):void {
   unit.garrisonTargetId=undefined;
   if(!unit.garrisonId)return;
   unit.garrisonId=undefined;unit.holdPosition=false;resetCombatTarget(unit);
-  repairInvalidPosition(world.grid,unit);world.updateEntityVisualElevation(unit);
+  const reserved=new Set(entities.filter(e=>e!==unit&&e.kind==="unit"&&e.health>0&&!e.garrisonId).map(e=>{const t=worldToCell(world.grid,e);return t?t.col+":"+t.row:"";}));
+  repairInvalidPosition(world.grid,unit,reserved);world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;
 }
 function releaseGarrisonOf(building:GameEntity):void {
   for(const unit of entities)if(unit.garrisonId===building.id||unit.garrisonTargetId===building.id)leaveGarrison(unit);
@@ -4060,7 +4062,7 @@ function issueGarrison(units:GameEntity[],building:GameEntity):boolean {
   let assigned=0;
   for(const unit of units){
     if(free<=0)break;
-    if(!canGarrisonClass(unit.unitClass)||unit.garrisonId===building.id||unit.garrisonTargetId===building.id)continue;
+    if(!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.garrisonId===building.id||unit.garrisonTargetId===building.id)continue;
     leaveGarrison(unit);const dest=stair??building;
     const route=planMovementRoute(world.grid,unit,dest);if(!route)continue;
     clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.stanceReturnTarget=undefined;unit.moatWorkTargetId=undefined;unit.moatWorkMode=undefined;
@@ -4089,7 +4091,7 @@ function specialPanel(entity:GameEntity):string {
   if(type==="stables")return '<div class="selection-meta">KONIE <b>'+Math.floor(entity.specialStock??0)+'/4</b> · następny co 30 s</div>';
   if(type==="dog-kennel")return '<div class="worksite-controls"><div class="selection-meta">PSY <b>'+Math.floor(entity.specialStock??0)+'/4</b></div><button data-special-action type="button" '+((entity.specialStock??0)>0?'':'disabled')+'>UWOLNIJ PSY</button></div>';
   if(type==="oil-cauldron")return '<div class="worksite-controls"><div class="selection-meta">SMOŁA <b>'+wholeStock(totalResource(simulation,"pitch"))+'</b></div><button data-special-action type="button">WYLEJ OLEJ</button></div>';
-  if(type==="tar-pit")return '<div class="selection-meta">SMOŁA · oczekuje na ognistą strzałę lub pobliskiego wroga</div><button data-special-action type="button">PODPAL</button>';
+  if(type==="tar-pit")return '<div class="selection-meta">SMOŁA · wymaga łucznika przy koksowniku</div><button data-special-action type="button">PODPAL</button>';
   const cap=garrisonCapacity(entity);
   if(cap)return '<div class="selection-meta">ZAŁOGA <b>'+entities.filter(e=>e.garrisonId===entity.id).length+'/'+cap+'</b> · '+(entity.crenellated?'BLANKI':'OBRONA')+'</div><button type="button" data-special-action>WYPROWADŹ ZAŁOGĘ</button>';
   if(spec&&["apothecary","well","water-pot","braizer","wolf-pit","stairs"].includes(type??""))return '<div class="selection-meta">'+spec.name.toUpperCase()+' · '+(spec.range?'ZASIĘG '+Math.round(spec.range/world.grid.tileWidth)+' PÓL':'AKTYWNA')+'</div><p>'+spec.note+'</p>';
@@ -4098,11 +4100,20 @@ function specialPanel(entity:GameEntity):string {
 function specialAction(entity:GameEntity):void {
   const type=specialBuildingType(entity.id);
   if(garrisonCapacity(entity)>0){releaseGarrisonOf(entity);renderSelectionPanel();return;}
-  if(type==="tar-pit"){const tile=worldToCell(world.grid,entity);if(tile){igniteFire(fireSystem,tile.col,tile.row,95);entity.health=0;}return;}
+  if(type==="tar-pit"){
+    const archer=entities.find(e=>e.kind==="unit"&&e.team===entity.team&&e.health>0&&["archers","arab-archers","horse-archers"].includes(e.unitClass??"")&&canStrike(world.grid,e,entity)&&entities.some(b=>specialBuildingType(b.id)==="braizer"&&b.team===e.team&&b.health>0&&withinRadius(b,e,75))&&(e.attackCooldown??0)<=0);
+    if(!archer){setStatus("Wymagany gotowy łucznik przy koksowniku w zasięgu dołu.");return;}
+    launchRangedProjectile(archer,entity,0);archer.attackCooldown=unitAttackInterval(archer.unitClass);setStatus("Wystrzelono ognistą strzałę w dół ze smołą.");return;
+  }
   const spec=specialSpec(entity.id);if(!spec)return;
   const enemies=entities.filter(e=>e.kind==="unit"&&e.team==="enemy"&&e.health>0&&withinRadius(e,entity,spec.range??0));
   if(!enemies.length){setStatus("Brak przeciwnika w zasięgu.");return;}
-  if(type==="dog-kennel"&&(entity.specialStock??0)>0){entity.specialProgress=0;entity.specialStock!--;enemies[0]!.health-=spec.damage??14;setStatus("Uwolniono psa; przeciwnik otrzymał obrażenia.");}
+  if(type==="dog-kennel"&&(entity.specialStock??0)>0){
+    const spawn=recruitmentSpawnPoint(entity.id);if(!spawn){setStatus("Brak wolnego miejsca przy klatce.");return;}
+    const dog=createCombatUnit(world.layers.actors,"recruit-dogs-"+(++recruitedUnitCounter),"dogs",spawn.x,spawn.y,entity.team);
+    dog.attackTargetId=enemies[0]!.id;dog.stance="aggressive";dog.specialProgress=20;
+    entity.specialProgress=0;entity.specialStock!--;entities.push(dog);setStatus("Uwolniono psa bojowego.");
+  }
   if(type==="oil-cauldron"){
     if((entity.attackCooldown??0)>0||!entities.some(e=>e.unitClass==="engineers"&&e.team===entity.team&&e.health>0&&withinRadius(e,entity,75))||!spendStoredResource(simulation,"pitch",1)){setStatus("Wymagany inżynier, smoła i gotowy kocioł.");return;}
     for(const enemy of enemies){enemy.health-=spec.damage??60;const tile=worldToCell(world.grid,enemy);if(tile)igniteFire(fireSystem,tile.col,tile.row,55);}
@@ -4135,7 +4146,7 @@ function updateSpecialBuildings(delta:number,defeated:GameEntity[]):void {
       }else for(const fire of fireCells(fireSystem)){const p=worldPositionForCell(world.grid,fire.col,fire.row);if(p&&withinRadius(p,building,spec.range??150)){fire.intensity-=25;if(fire.intensity<=0)fireSystem.cells.delete(fire.col+","+fire.row);break;}}
     }
   }
-  for(const e of entities)if(e.health<=0)defeated.push(e);
+  for(const e of entities){if(e.unitClass==="dogs"&&e.health>0){e.specialProgress=Math.max(0,(e.specialProgress??20)-delta);if(!e.specialProgress)e.health=0;}if(e.health<=0)defeated.push(e);}
 }
 function updateCombat(deltaSeconds: number): void {
   const defeated: GameEntity[] = [];
@@ -4493,7 +4504,7 @@ app.ticker.add((ticker) => {
   }
   updateCombat(deltaSeconds);
   const movingUnits = entities.filter(entity => entity.kind === "unit" && entity.health > 0);
-  const crowd = new MovementCrowd(movingUnits);
+  const crowd = new MovementCrowd(movingUnits.filter(unit=>!unit.garrisonId));
   let movePlans = 4;
   for (let i=0;i<movingUnits.length;i++) {
     const unit = movingUnits[(movementRoundRobin+i)%movingUnits.length]!;

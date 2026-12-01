@@ -231,7 +231,7 @@ function makeUnit(
   const group = new Container();
   parent.addChild(group);
   const unitArt: Record<string, TeutonicAssetKind> = {
-    spearmen: "spearman", pikemen: "sergeant", slingers: "archer", "arab-swordsmen": "swordsman", "fire-throwers": "engineer", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
+    spearmen: "spearman", pikemen: "pikeman", slingers: "slinger", "arab-swordsmen": "arab-swordsman", "fire-throwers": "fire-thrower", "black-monks": "black-monk", slaves: "slave", macemen: "maceman", swordsmen: "swordsman",
     assassins: "assassin", raiders: "raider", archers: "archer", "arab-archers": "arab-archer",
     crossbowmen: "crossbowman", cavalry: "cavalry", knights: "knight", "horse-archers": "horse-archer",
     lord: "lord", sergeants: "sergeant", scouts: "scout", engineers: "engineer",
@@ -391,6 +391,7 @@ export function createCombatUnit(
     slingers: { name: "Procarz", role: "NAJEMNIK · PROCA", description: "Tani strzelec krótkiego zasięgu, skuteczniejszy przeciw nieopancerzonym celom." },
     "arab-swordsmen": { name: "Arabski zbrojny", role: "NAJEMNIK · MIECZ", description: "Ciężka piechota najemna, szybsza od europejskiego zbrojnego." },
     "fire-throwers": { name: "Miotacz ognia", role: "NAJEMNIK · OGIEŃ", description: "Rzuca pociski zapalające, które wzniecają ogień w miejscu trafienia." },
+    "black-monks": { name: "Czarny mnich", role: "PIECHOTA · KIJ", description: "Walczący mnich rekrutowany w katedrze bez wyposażenia ze zbrojowni." },
     archers: { name: "Łucznik", role: "PIECHOTA · ŁUK", description: "Pojedynczy strzelec uzbrojony w łuk." },
     "arab-archers": { name: "Łucznik arabski", role: "NAJEMNIK · ŁUK", description: "Najemny strzelec z łukiem, wynajęty za złoto." },
     crossbowmen: { name: "Kusznik", role: "PIECHOTA · KUSZA", description: "Pojedynczy strzelec uzbrojony w kuszę." },
@@ -398,7 +399,7 @@ export function createCombatUnit(
     swordsmen: { name: "Zbrojny", role: "CIĘŻKA PIECHOTA · MIECZ", description: "Opancerzony piechur walczący mieczem." },
     knights: { name: "Rycerz", role: "ELITA · RYCERZ", description: "Ciężko uzbrojony rycerz konny." },
     slaves: { name: "Niewolnik", role: "NAJEMNIK · PODPALACZ", description: "Tani najemnik; jego ataki mogą podpalać budynki." },
-    assassins: { name: "Asasyn", role: "NAJEMNIK · ELITA", description: "Lekko uzbrojony najemnik do walki w zwarciu." },
+    assassins: { name: "Asasyn", role: "NAJEMNIK · ELITA", description: "Ukryty najemnik do walki w zwarciu. Przeciwnik wykrywa go z bliskiej odległości." },
     "horse-archers": { name: "Łucznik konny", role: "NAJEMNIK · KONNY ŁUK", description: "Ruchliwy strzelec konny, który może ostrzeliwać cele w ruchu." },
     cavalry: { name: "Jeździec", role: "KAWALERIA", description: "Pojedynczy żołnierz konny." },
     raiders: { name: "Rozbójnik", role: "NAJEŹDŹCA", description: "Pojedynczy wojownik wrogiej bandy." },
@@ -712,7 +713,7 @@ export function createTownBuilding(
     inn: "Karczmarz obsługuje do trzydziestu mieszkańców; bonus wymaga piwa dostarczonego ze Składu.",
     good: "Obiekt Dobrych Rzeczy podnosi współczynnik strachu, popularność i obrażenia, ale obniża wydajność pracy.",
     bad: "Obiekt Złych Rzeczy obniża współczynnik strachu i obrażenia, ale zwiększa wydajność pracy.",
-    "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy nie zabierają chłopów ani broni ze Zbrojowni."
+    "mercenary-camp": "Obóz pozwala wynajmować jednostki za złoto. Najemnicy wymagają bezrobotnego chłopa i złota, lecz nie broni ze Zbrojowni."
   };
   return entity(group, id, visual.name, "building", description[type], visual.role, x, y, 100);
 }

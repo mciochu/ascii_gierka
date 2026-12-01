@@ -1151,7 +1151,8 @@ function renderSelectionPanel(): void {
   if (selection.length > 1 || selection[0]!.kind === "unit") {
     const single = selection.length === 1 ? selection[0] : undefined;
     const ownUnits = units.filter((unit) => unit.team === "player");
-    const health = selection.reduce((sum, item) => sum + Math.min(1, Math.max(0, item.health / Math.max(1, item.maxHealth))), 0) / selection.length;
+    const health = selection.reduce((sum, entity) => sum +
+      Math.min(100, Math.max(0, entity.health/Math.max(1,entity.maxHealth)*100)), 0) / selection.length;
     contextTitle.textContent = single?.name ?? "Zaznaczenie · " + selection.length;
     contextSubtitle.textContent = single?.description ?? "";
     contextContent.classList.add("orders-inspector");
@@ -1170,8 +1171,8 @@ function renderSelectionPanel(): void {
     const info = single ? (single.team === "enemy" ? "Przeciwnik" : "Twoja jednostka") :
       units.length + " jedn. · " + buildings.length + " bud.";
     contextContent.innerHTML = '<div class="order-summary"><span>' + info + '</span>' +
-      '<meter min="0" max="1" value="' + health + '" aria-label="Wytrzymałość"></meter><b>♥ ' +
-      healthPercent(health * 100) + '%</b></div>' + (buttons ? '<div class="order-grid">' + buttons + '</div>' : '');
+      '<meter min="0" max="100" value="' + health + '" aria-label="Wytrzymałość"></meter><b>♥ ' +
+      healthPercent(health) + '%</b></div>' + (buttons ? '<div class="order-grid">' + buttons + '</div>' : '');
     if (!single && units.length) {
       const filter = document.createElement("select");
       filter.setAttribute("aria-label", "Filtruj grupę według typu");
@@ -1179,8 +1180,9 @@ function renderSelectionPanel(): void {
       const types = [...new Set(units.map((unit) => unit.unitClass ?? unit.role))];
       for (const [index, type] of types.entries()) {
         const name = RECRUITMENT_RECIPES[type as RecruitableUnitClass]?.label ?? type;
-        filter.add(new Option("Tylko " + name, String(index + 1)));
-        filter.add(new Option("Usuń " + name, String(-index - 1)));
+        const count = units.filter((unit) => (unit.unitClass ?? unit.role) === type).length;
+        filter.add(new Option("Tylko " + name + " ×" + count, String(index + 1)));
+        filter.add(new Option("Usuń " + name + " ×" + count, String(-index - 1)));
       }
       filter.addEventListener("change", () => {
         const choice = Number(filter.value);

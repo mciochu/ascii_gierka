@@ -77,9 +77,10 @@ test("terrain elevation adds to authored height without changing glyph coordinat
   assert.equal(glyph.position.x, 10);
   assert.equal(glyph.position.y, 20);
   assert.equal(glyph.glyphRecords[0]?.visualLift, 14);
+  const inherited = addGlyph(parent, { char: "⚑", x: 12, y: 18, size: 10, visualLift: 2 });
+  assert.equal(inherited.glyphRecords[0]?.visualLift, 11);
   setGlyphTreeTerrainLift(parent, 0);
   assert.equal(glyph.glyphRecords[0]?.visualLift, 5);
-  const inherited = addGlyph(parent, { char: "⚑", x: 12, y: 18, size: 10, visualLift: 2 });
   assert.equal(inherited.glyphRecords[0]?.visualLift, 2);
   parent.destroy({ children: true });
 });

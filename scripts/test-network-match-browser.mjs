@@ -2,7 +2,8 @@ import {createRequire} from "node:module";
 import {mkdir,writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import assert from "node:assert/strict";
-import {createWorldGrid,worldToCell} from "../src/engine/grid.ts";
+import {worldToCell} from "../src/engine/grid.ts";
+import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
 import {resolveFootprintPlacement} from "../src/engine/placement.ts";
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
 const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4399/dominium/",out=resolve(process.env.DOMINIUM_TEST_OUTPUT||"/tmp/dominium-chat-tests");
@@ -36,7 +37,7 @@ try{
  const barracks=own(a,"barracks"),before=a.state.entities.filter(e=>e.side===0&&e.type==="archers").length;
  await clickWorld(a,barracks.x,barracks.y);await a.page.locator("[data-net-recruit=archers]").click();
  await until(()=>b.state.entities.filter(e=>e.side===0&&e.type==="archers").length===before+1);checks.push("recruitment visible to opponent");
- const keep=own(a,"keep"),grid=createWorldGrid();
+ const keep=own(a,"keep"),grid=createScenarioGrid();
  for(const e of a.state.entities.filter(e=>e.kind==="building")){const col=Math.floor((e.x-e.size*12.5)/25),row=Math.floor((e.y-e.size*12.5)/25);for(let y=row;y<row+e.size;y++)for(let x=col;x<col+e.size;x++){const t=grid.tiles[y*grid.columns+x];if(t){t.walkable=false;t.structureId=e.id;}}}
  let location;
  for(let dy=-225;dy<=225&&!location;dy+=25)for(let dx=-250;dx<=250&&!location;dx+=25){

@@ -520,8 +520,8 @@ export function addRestoredBuildingFootprintOutline(target: GameEntity, grid: Wo
   });
 }
 
-export function createWorld(root: Container, options: { empty?: boolean } = {}): WorldState {
-  const grid = activeMap.id===1?createMapOneGrid():createWorldGrid();
+export function createWorld(root: Container, options: { empty?: boolean; grid?:WorldGrid } = {}): WorldState {
+  const grid = options.grid??(activeMap.id===1?createMapOneGrid():createWorldGrid());
   const entitiesLayer = new Container();
   entitiesLayer.sortableChildren = true;
   const layers: WorldLayers = {

@@ -6,6 +6,7 @@ import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./eng
 import {garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
+import {createScenarioGrid} from "./maps/session-scenarios";
 import {ReplicatedWorld} from "./multiplayer/replicated-world";
 import {supportedBuild,networkBuildingId,renderNetworkInspector} from "./multiplayer/network-inspector";
 import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./multiplayer/rules";
@@ -242,7 +243,7 @@ viewport.prepend(canvas);
 const worldRoot = new Container();
 worldRoot.sortableChildren = true;
 app.stage.addChild(worldRoot);
-const world = createWorld(worldRoot,{empty:!!networkRuntime});
+const world = createWorld(worldRoot,{empty:!!networkRuntime,grid:networkState?.scenario?createScenarioGrid(networkState.scenario):undefined});
 const replicatedWorld=networkRuntime?new ReplicatedWorld(world):undefined;
 const effulgence = createEffulgenceRenderGraph(worldRoot, world.layers);
 let effulgenceSettings: EffulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };

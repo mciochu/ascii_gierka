@@ -1,6 +1,7 @@
 import {type WorldGrid,worldToCell,worldPositionForCell} from "./grid.ts";
 import {repairInvalidPosition,planMovementRoute,installRoute,advanceUnitRoute} from "./movement.ts";
 import {canStoreResource} from "./logistics.ts";
+import {RESOURCE_DEFINITIONS} from "./economy-rules.ts";
 import {advanceProduction,storeResource,pickupProductionInput,completeProductionInputDelivery,syncPopulationCounters,assignAvailableWorkers,campfireIdlePosition,simulationCampfire,BLESSING_DURATION_SECONDS,VILLAGER_MOVE_SPEED,type SimulationState,type Villager} from "./simulation.ts";
 
 /** Actual civilian simulation extracted from the original single-player ticker.
@@ -50,7 +51,9 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
   const getStorage = (storageId: string | undefined) =>
     simulation.logistics.storages.find((storage) => storage.id === storageId);
   const sendWorkerBack = (villager: Villager): void => {
-    villager.status = "returning-to-work";
+    const site=getWorksite(villager);
+    if(site&&site.enabled!==false&&villager.worksiteId===site.id){villager.status="returning-to-work";}
+    else{villager.status="returning-to-campfire";villager.worksiteId=undefined;villager.returnWorksiteId=undefined;villager.role="laborer";}
     villager.moveTarget = undefined;
     villager.movementQueue = [];
   };
@@ -86,6 +89,26 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
 
   let returnedToCampfire = false;
   for (const villager of simulation.villagers) {
+    // Building destruction can invalidate either leg of a physical delivery.
+    // Never discard cargo or recreate it from a stale production buffer.
+    const activeSite=getWorksite(villager);
+    const lostSite=!!(villager.returnWorksiteId||villager.worksiteId)&&(!activeSite||activeSite.enabled===false);
+    const lostStorage=!!villager.targetStorageId&&!getStorage(villager.targetStorageId);
+    const orphanCargo=!!villager.cargo?.length&&(lostSite||lostStorage||!villager.worksiteId&&villager.status!=="leaving");
+    if(orphanCargo){
+      const cargo=villager.cargo!;
+      if(lostSite||!villager.worksiteId){villager.worksiteId=undefined;villager.returnWorksiteId=undefined;villager.role="laborer";}
+      const current=getStorage(villager.targetStorageId);
+      if(!current||villager.logisticsTask!=="deliver-output"){
+        const storage=simulation.logistics.storages.filter(s=>cargo.every(item=>s.type===RESOURCE_DEFINITIONS[item.resource].storage&&canStoreResource(s,item.resource,item.amount))).sort((a,b)=>Math.hypot(a.x-villager.x,a.y-villager.y)-Math.hypot(b.x-villager.x,b.y-villager.y))[0];
+        villager.targetStorageId=storage?.id;villager.logisticsTask="deliver-output";villager.moveTarget=undefined;villager.movementQueue=[];
+        villager.status=storage?"hauling-output":"waiting-for-route";
+      }
+    }else if(!villager.cargo?.length&&(lostStorage||lostSite)){
+      villager.targetStorageId=undefined;villager.logisticsTask=undefined;
+      if(lostSite){villager.worksiteId=undefined;villager.returnWorksiteId=undefined;}
+      sendWorkerBack(villager);
+    }
     if (villager.status === "walking-to-work" && !villager.moveTarget && villager.movementQueue.length === 0) {
       const target = { x: villager.targetX ?? villager.x, y: villager.targetY ?? villager.y };
       if (!routeVillagerTo(grid,villager, target)) {

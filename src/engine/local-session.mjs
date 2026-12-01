@@ -2,8 +2,8 @@ import {createGameSession} from "./game-session.mjs";
 
 /** Headless local adapter. No DOM, HTTP or independent rule implementation.
  * UI migration must be completed before replacing the legacy browser controller. */
-export function createLocalSession(players,{self=0,now=0}={}){
- const session=createGameSession(players,now);
+export function createLocalSession(players,{self=0,now=0,scenario}={}){
+ const session=createGameSession(players,now,{scenario});
  const ids=players.map(p=>p.id);
  session.snapshot(self); // validate viewer immediately
  return {

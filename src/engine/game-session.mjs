@@ -5,7 +5,8 @@ import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
 import {attachConstruction,detachConstruction,resolveProductionPlacement,spendConstruction} from "./construction.ts";
-import {activeMap} from "../maps/active-map.ts";
+import {createScenarioGrid,DEFAULT_SCENARIO,STARTS,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
+import {advanceSessionAI} from "./session-ai.mjs";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./orders.ts";
 import {createBattleProjectile} from "./battle.ts";
 import {createFireSystemState,serializeFireSystem} from "./fire-system.ts";
@@ -24,17 +25,16 @@ import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,f
 import {CombatSpatialIndex} from "./unit-ai.ts";
 
 const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=70, MAX_ORDERS=64;
-const WIDTH=MATCH_MAP.size*25;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const has=(obj,key)=>typeof key==="string"&&Object.hasOwn(obj,key);
-const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<WIDTH&&y<WIDTH;
 export class MatchError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const fail=(msg,status)=>{throw new MatchError(msg,status);};
-let baseGrid;
-function gridForMatch(){
- baseGrid??=createWorldGrid(MATCH_MAP.size);
- return {...baseGrid,tiles:baseGrid.tiles.map(t=>({...t}))};
+const baseGrids=new Map();
+function gridForMatch(scenario){
+ const key=scenario.id+":"+scenario.size;
+ let base=baseGrids.get(key);if(!base){base=createScenarioGrid(scenario);if(baseGrids.size>=3)baseGrids.delete(baseGrids.keys().next().value);baseGrids.set(key,base);}
+ return {...base,tiles:base.tiles.map(t=>({...t}))};
 }
 
 // The same mutable entity state is used by the headless and rendered engine.
@@ -55,10 +55,13 @@ function coreEntity(e){
  }
  return e;
 }
-export function createGameSession(players,now=0){
+export function createGameSession(players,now=0,options={}){
+ const scenario={...DEFAULT_SCENARIO,...options.scenario};validateScenario(scenario);
+ const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:650};
  if(!Array.isArray(players)||players.length!==2||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych dwóch różnych uczestników.");
- const grid=gridForMatch(),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
- const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50}));
+ const grid=gridForMatch(scenario),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
+ const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<grid.columns*grid.tileWidth&&y<grid.rows*grid.tileHeight;
+ const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50}));
  let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
@@ -104,7 +107,7 @@ export function createGameSession(players,now=0){
  }
  // Symmetrical starting economy and army on the original 200×200 frontier terrain.
  for(const side of [0,1]){
-  const x=side===0?1050:2400,y=side===0?900:900,dir=side===0?1:-1;
+  const {x,y,dir}=STARTS[side];
   const keep=buildingAt("keep",side,x,y,true);
   const barracks=buildingAt("barracks",side,x-dir*175,y-125,true);
   if(!keep||!barracks)throw Error("Starting castle placement failed");
@@ -156,7 +159,7 @@ export function createGameSession(players,now=0){
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function surrender(side,why="Poddanie przeciwnika"){finish(1-side,why);}
  function setConnected(ids){
-  for(const s of sides)s.connected=ids.includes(s.id);
+  for(const s of sides)s.connected=s.controller==="ai"||ids.includes(s.id);
   paused=phase==="playing"&&sides.some(s=>!s.connected);
  }
  function tickOnce(){
@@ -167,6 +170,7 @@ export function createGameSession(players,now=0){
    advanceCivilianWorld(s.economy,grid,STEP);
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
+  if(tick%50===0)for(const s of sides)if(s.controller==="ai")advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
   const live=[...entities.values()];
   routeCursor=advanceWorldFrame({grid,entities:live,fireSystem,projectiles,hooks:{
     launch:(unit,target,damage)=>projectiles.push(createBattleProjectile(unit,target,damage,live)),
@@ -203,7 +207,7 @@ export function createGameSession(players,now=0){
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
   if(["move","attack","stop","attack-move","stance","garrison","moat"].includes(c.type)){
-   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>MAX_ORDERS||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
+   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxOrders||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
    if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
@@ -246,12 +250,12 @@ export function createGameSession(players,now=0){
    }
    if(!has(MATCH_BUILDINGS,c.building)||c.building==="keep"||c.building==="moat"||!point(c.x,c.y))fail("Nieprawidłowa budowla.");
    const rule=MATCH_BUILDINGS[c.building],buildings=owned(side,"building");
-   if(buildings.length>=MAX_BUILDINGS)fail("Limit budynków.");
+   if(buildings.length>=rules.maxBuildings)fail("Limit budynków.");
    const keep=buildings.find(b=>b.type==="keep");
-   if(!keep||distance(keep,c)>650)fail("Buduj w obrębie 26 pól od własnego donżonu.");
+   if(!keep||distance(keep,c)>rules.territory)fail("Buduj w obrębie 26 pól od własnego donżonu.");
    if(s.stock.wood<rule.wood||s.stock.stone<rule.stone||s.stock.gold<rule.gold)fail("Brak surowców.");
    const production=rule.production||rule.storage||c.building==="market"||c.building==="ox-tether";
-   const placement=production?resolveProductionPlacement(grid,[...entities.values()],s.economy,activeMap.hunting,c.building,c.x,c.y):null;
+   const placement=production?resolveProductionPlacement(grid,[...entities.values()],s.economy,scenarioHunting(scenario),c.building,c.x,c.y):null;
    if(production&&!placement)fail("Nieprawidłowy teren lub brak źródła surowców.");
    const e=buildingAt(c.building,side,c.x,c.y);if(!e)fail("Pole zajęte lub niedostępne.");
    if(!spendConstruction(s.economy,{wood:rule.wood,stone:rule.stone,gold:rule.gold,pitch:c.building==="tar-pit"?1:0})){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
@@ -261,7 +265,7 @@ export function createGameSession(players,now=0){
    if(!has(MATCH_UNITS,c.unit))fail("Nieznany typ jednostki.");
    const recipe=MATCH_UNITS[c.unit],b=find(c.building);
    if(!b||b.side!==side||b.kind!=="building"||b.hp<=0||MATCH_BUILDINGS[b.type]?.source!==recipe.source)fail("Wymagany własny budynek rekrutacji.",403);
-   if(owned(side,"unit").length>=MAX_UNITS)fail("Limit jednostek.");
+   if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");
    const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
    if(s.population-s.employed<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
    if(!spawn(c.unit,side,b))fail("Brak miejsca przy budynku.");
@@ -310,7 +314,7 @@ export function createGameSession(players,now=0){
   const team=side===0?"player":"enemy";
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
+  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock}))};
@@ -319,4 +323,4 @@ export function createGameSession(players,now=0){
 }
 
 // Legacy server import remains compatible; explicit wall-clock origin only at transport boundary.
-export function createMatch(players,now=Date.now()){return createGameSession(players,now);}
+export function createMatch(players,now=Date.now(),options={}){return createGameSession(players,now,options);}

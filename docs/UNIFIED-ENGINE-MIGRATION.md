@@ -34,3 +34,8 @@ Do not treat this increment as full singleplayer/multiplayer unification. No pro
 - Implement session tax, ration, worksite, automatic market and release-garrison commands. Per-player private economy view exposes settings, storages and worksites. Physical storage expansion remains unported.
 - Serialize pending browser commands rather than discarding them while an HTTP command is in flight. Still HTTP, not WebSocket or reconnect-safe sequencing.
 - Add adapter replay and economy isolation tests. This is not a full browser equivalence test or complete migration.
+
+## Third increment (pending verification)
+- Shared deterministic scenario generator with mirrored accessible resources around both starting estates and dimensions 200/400/800. Browser replicated renderer uses the same scenario grid as the server. Original frontier remains available through the engine API; imported-map migration and lobby selection are still pending.
+- Introduce deterministic AI controller as ordinary participant in createGameSession; it submits normal economic, recruitment, construction, attack and repair commands, with no free resources. This is a basic AI, not complete siege or strategy parity.
+- Recover cargo from destroyed worksites and storage using actual replacement storage; no imaginary stock when storage is unavailable. Regression tests cover this recovery.

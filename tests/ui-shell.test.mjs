@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const civilian = readFileSync(new URL("../src/engine/civilian-world.ts", import.meta.url), "utf8");
 const world = readFileSync(new URL("../src/engine/world.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const grid = readFileSync(new URL("../src/engine/grid.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -144,9 +145,9 @@ test("panel budynku pozwala wstrzymać i wznowić pracę oraz odsyła mieszkańc
   assert.match(main, /data-worksite-toggle/);
   assert.match(main, /function toggleWorksite\(/);
   assert.match(main, /setWorksiteEnabled\(simulation, worksiteId, resume\)/);
-  assert.match(main, /status === "returning-to-campfire"/);
-  assert.match(main, /routeVillagerTo\(villager, CAMPFIRE\)/);
-  assert.match(main, /if \(returnedToCampfire\) assignAvailableWorkers\(simulation\)/);
+  assert.match(civilian, /status === "returning-to-campfire"/);
+  assert.match(civilian, /routeVillagerTo\(grid,villager, simulationCampfire\(simulation\)\)/);
+  assert.match(civilian, /if \(returnedToCampfire\) assignAvailableWorkers\(simulation\)/);
 });
 
 test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje północ u góry", () => {
@@ -239,12 +240,13 @@ test("etap 4 pokazuje fizyczne magazyny, pojemność i moduły obok magazynu", (
 });
 
 test("etap 4 ma transport wejść i wyjść przez fizyczny magazyn, bez teleportowania surowców", () => {
-  assert.match(main, /pickupProductionInput\(simulation, villager\.id\)/);
-  assert.match(main, /completeProductionInputDelivery\(simulation, villager\.id\)/);
-  assert.match(main, /status === \"fetching-input/);
-  assert.match(main, /status === \"hauling-output/);
-  assert.match(main, /storeResource\(simulation, storage\.id/);
-  assert.match(main, /advanceProduction\(simulation, gameDelta\)/);
+  assert.match(civilian, /pickupProductionInput\(simulation, villager\.id\)/);
+  assert.match(civilian, /completeProductionInputDelivery\(simulation, villager\.id\)/);
+  assert.match(civilian, /status === \"fetching-input/);
+  assert.match(civilian, /status === \"hauling-output/);
+  assert.match(civilian, /storeResource\(simulation, storage\.id/);
+  assert.match(civilian, /advanceProduction\(simulation, gameDelta\)/);
+  assert.match(main, /advanceCivilianWorld\(simulation,world\.grid,gameDelta\)/);
 });
 
 test("etap 4 udostępnia rynek ręczny i panel wyboru produkowanej broni", () => {

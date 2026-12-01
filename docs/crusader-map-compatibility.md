@@ -36,3 +36,42 @@ Next compatibility stages (not implemented by these readers):
 References: Sourcehold map section documentation (format research, not
 bundled GPL library), Mark Adler's zlib-licensed blast decoder (altered JS
 implementation; notice in src/maps/BLAST-LICENSE.txt).
+
+## Decoder audit (2026-12-01)
+
+Corrected DCL handling of a single zero flush byte after an exactly
+byte-aligned end marker. The old strict check rejected 49 of 216 independent
+node-pkware 6.0.0 compression combinations; all 216 now round-trip exactly.
+Header parsing now follows the length-prefixed structure, verifies both
+preview and description CRCs, enforces directory layout/version consistency,
+and isolates the original bytes from caller modifications.
+
+Independent corpus: sourcehold/sourcehold-maps commit
+4f54a802b622180aab99e2767d8f27b723429def, six files in
+resources/map/crusader/*.map and resources/xlcr.map. These represent two
+distinct terrain layouts (200 and 400), four description variants of the
+200 map including its original, and a duplicate 400 file. All use version
+172 and 150-slot directories. Compared to node-pkware 6.0.0:
+732/732 sections byte-identical (82,658,790 expanded bytes), including
+294 compressed sections; 12/12 compressed header blocks identical.
+All 4,824,000 values in ten tile layers matched their raw little-endian
+representation. All 80,400 coordinate indices independently matched the
+Sourcehold row formula. Local validation of the user reference map verified
+122/122 sections (49 compressed), both header CRCs and 804,000 native values;
+the original SHA-256 and exact input bytes were preserved. Mutated preview
+and description CRCs were rejected. The independent decompressor comparison
+was performed on the public corpus, not the user reference file.
+
+Reproduce with a separately installed node-pkware 6.0.0 (not a production
+dependency):
+```sh
+node scripts/audit-crusader-decoder.mjs /path/to/node-pkware/dist/simple/index.js /path/to/*.map
+node --test tests/crusader-map.test.mjs tests/crusader-topology.test.mjs
+```
+
+Limitations: 100-slot directories and 160/300 nominal sizes are covered
+by synthetic fixtures only. No real Stronghold (2001), Extreme, or Definitive
+Edition compatibility claim. Uncompressed sections have no stored CRC and
+cannot be authenticated by format validation. Native layer comparisons
+verify byte/value fidelity, not complete interpretation or playable
+scenario compatibility. The importer is not yet attached to the game UI.

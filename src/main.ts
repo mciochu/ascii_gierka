@@ -4,7 +4,7 @@ import {attachConstruction,detachConstruction,resolveProductionPlacement,unitIns
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
 import {garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
-import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
+import {takeNetworkRuntime} from "./runtime/game-runtime";
 import {createScenarioGrid} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
 import {createActionIcon} from "./ui/action-icons";

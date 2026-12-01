@@ -93,3 +93,16 @@ export function productionOutput(type:ProductionType,variant?:ResourceId):Resour
 export function productionCycle(type:ProductionType,variant?:ResourceId){
  const recipe=PRODUCTION_RECIPES[type];return {...recipe,output:{...recipe.output,resource:productionOutput(type,variant)}};
 }
+
+/** A completed batch has identical quantities in both runtimes. Transport is an adapter. */
+export function productionBatch(type:ProductionType,cycle:number,variant?:ResourceId):{resource:ResourceId;amount:number}[]{
+ const recipe=productionCycle(type,variant);
+ const outputs=[{resource:recipe.output.resource,amount:recipe.output.amount}];
+ if(recipe.byproduct&&cycle%recipe.byproduct.everyCycles===0)outputs.push({resource:recipe.byproduct.resource,amount:recipe.byproduct.amount});
+ return outputs;
+}
+export function marketQuote(resource:ResourceId,quantity:number,direction:"buy"|"sell"):number|undefined{
+ if(![1,5].includes(quantity)||!["buy","sell"].includes(direction)||!Object.hasOwn(RESOURCE_DEFINITIONS,resource))return;
+ const r=RESOURCE_DEFINITIONS[resource];if(!r.buyPrice||!r.sellPrice)return;
+ return quantity*(direction==="buy"?r.buyPrice:r.sellPrice);
+}

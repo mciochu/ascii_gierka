@@ -1,4 +1,4 @@
-import {advanceBattle,advanceCombatMovement,resetCombatTarget,setCombatRoute,garrisonCapacity,createBattleProjectile} from "./engine/battle";
+import {advanceBattle,advanceCombatMovement,resetCombatTarget,garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
 import {ReplicatedWorld} from "./multiplayer/replicated-world";
@@ -27,17 +27,16 @@ import {
   BOT_WATCHTOWER_COST, type BotLordBuildAction, type BotLordEconomyState
 } from "./engine/bot-economy";
 import {
-  canCatchFire, createFireSystemState, fireCells, igniteFire, restoreFireSystem, serializeFireSystem,
+  createFireSystemState, fireCells, igniteFire, restoreFireSystem, serializeFireSystem,
   type FireCellSave, type FireSystemState
 } from "./engine/fire-system";
-import { projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { advanceUnitRoute, planMovementRoute, installRoute, formationDestinations, enqueueMovementOrder, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
-import { CombatSpatialIndex, canStrike, distance } from "./engine/unit-ai";
+import { planMovementRoute, installRoute, formationDestinations, enqueueMovementOrder, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
+import { canStrike, distance } from "./engine/unit-ai";
 import {
   createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
   type GameEntity, type TownBuildingType, type LogisticsBuildingType
@@ -3587,7 +3586,6 @@ function moveUnit(unit:GameEntity,deltaSeconds:number,crowd:MovementCrowd<GameEn
  const before={x:unit.x,y:unit.y};advanceCombatMovement(world.grid,unit,deltaSeconds,crowd,allowPlan);
  if(unit.x!==before.x||unit.y!==before.y){unit.group.rotation=Math.atan2(unit.y-before.y,unit.x-before.x)*0.08;world.updateEntityVisualElevation(unit);unit.group.zIndex=unit.x+unit.y;}
 }
-function setGridRoute(unit:GameEntity,destination:{x:number;y:number}):boolean{return setCombatRoute(world.grid,unit,destination);}
 function moatApproach(unit: GameEntity, target: GameEntity): { route: { x: number; y: number }[]; point: { x: number; y: number } } | null {
   if (target.gridCol === undefined || target.gridRow === undefined) return null;
   const candidates: { route: { x: number; y: number }[]; point: { x: number; y: number } }[] = [];

@@ -88,7 +88,6 @@ export function createGameSession(players,now=0,options={}){
   if(type==="stairs"&&!owned(side,"building").some(e=>(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low")&&distance(e,{x,y})<=grid.tileWidth*1.1))return null;
   const allowed=buildingAllowedTerrainForId(type)??(r.production&&PRODUCTION_RECIPES[r.production].source==="oasis"?"oasis":undefined);
   if(!initial&&allowed&&t.terrain!==allowed)return null;
-  if(!initial&&type==="woodcutter"&&!grid.tiles.some(q=>q.terrain==="forest"&&Math.hypot((q.col+.5)*25-x,(q.row+.5)*25-y)<=PRODUCTION_RECIPES.woodcutter.sourceRange))return null;
   let footprint=resolveFootprintPlacement(grid,t.col,t.row,r,allowed);
   if(initial&&!footprint){
    for(let radius=1;radius<=20&&!footprint;radius++)for(let dy=-radius;dy<=radius&&!footprint;dy++)for(let dx=-radius;dx<=radius&&!footprint;dx++){

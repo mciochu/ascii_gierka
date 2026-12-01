@@ -34,10 +34,11 @@ test("texture size is bounded for future larger maps, settings remain backward-c
  assert.equal(normalizeEffulgenceSettings({terrainTexture:140}).terrainTexture,100);
  assert.equal(normalizeEffulgenceSettings({}).terrainTexture,100);
 });
-test("surface is independent of glyphs, invalidated on terrain changes and released on load",()=>{
+test("surface is independent of glyphs, invalidated on terrain changes and reset on load",()=>{
  const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
  assert.match(read("src/engine/world.ts"),/root.addChild\(surface.root, layers.terrain, surface.foundations/);
- assert.match(read("src/main.ts"),/world.surface.destroy\(\)/);
+ assert.match(read("src/main.ts"),/replicatedWorld!\.reset\(snapshot.scenario/);
+ assert.match(read("src/rendering/session-world.ts"),/if\(grid\)this.world.grid.tiles=grid.tiles/);
  assert.match(read("src/main.ts"),/world.surface.invalidateTerrain\(\)/);
  assert.match(read("src/engine/terrain-surface.ts"),/for\(const chunk of this.dirty\)this.paint\(chunk\)/);
  assert.match(read("src/engine/terrain-surface.ts"),/if\(key===this.foundationKey\)return/);

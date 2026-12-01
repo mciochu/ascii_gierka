@@ -24,13 +24,12 @@ test("save date has no fractional seconds",()=>{
  assert.doesNotMatch(displaySaveDate("2026-12-01T14:00:00.987Z"),/987/);
  assert.equal(displaySaveDate("invalid"),"nieznanej daty");
 });
-test("all fractional resource display paths use the shared integer formatter without changing save precision",()=>{
- const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+test("all fractional resource display paths use the shared integer formatter without changing save precision", () => {
+ const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+ const main=read("src/main.ts"),reports=read("src/ui/session-reports.ts"),inspector=read("src/ui/session-inspector.ts"),runtime=read("src/runtime/local-runtime.ts");
  assert.doesNotMatch(main,/\.toFixed\(|maximumFractionDigits:\s*[1-9]/);
- for(const value of ["gold","food","wood","stone","amount","owned","simulation.gold"])assert.ok(main.includes("wholeStock("+value+")"),value);
- const reports=readFileSync(new URL("../src/ui/session-reports.ts",import.meta.url),"utf8");
- assert.match(reports,/signedWhole\(m\.taxes\)/);
- assert.match(main,/wholeNumber\(report.foodConsumed\)/);
- assert.match(main,/wholeStock\(stocks\[index\] \?\? 0\)/);
- assert.match(main,/entity.health\/Math.max\(1,entity.maxHealth\)\*100/);
-});
+ for(const value of ["gold","food","wood","stone"])assert.ok(main.includes("wholeStock("+value+")"),value);
+ assert.match(reports,/wholeStock\(m.foodConsumed\)/);assert.match(reports,/signedWhole\(m.taxes\)/);
+ assert.match(reports,/wholeStock\(n\)/);assert.match(inspector,/100\*e.health\/Math.max\(1,e.maxHealth\)/);
+ assert.match(runtime,/JSON.stringify\(session.checkpoint\(\)\)/);
+ });

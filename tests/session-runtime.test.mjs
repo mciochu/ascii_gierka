@@ -31,16 +31,14 @@ test("economy controls are scoped to authenticated player and validate input",()
 
 test("browser startup rejects a missing shared runtime before world initialization", async () => {
  const {readFileSync}=await import("node:fs");
- const {runInNewContext}=await import("node:vm");
+ const {runInNewContext}=await import("node:vm");const ts=(await import("typescript")).default;
  const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
  const startup=main.slice(main.indexOf("function ensureSessionPrepared"),main.indexOf("let networkState="));
- assert.match(startup,/ensureSessionPrepared\(networkRuntime\);/);
- const script=startup.replace(": ReturnType<typeof takeNetworkRuntime>", "").replace("): void", ")");
+ assert.match(startup,/ensureSessionPrepared\(preparedRuntime\);/);
+ const script=ts.transpileModule(startup,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
  assert.throws(()=>runInNewContext(script,{takeNetworkRuntime:()=>undefined}),/Nie przygotowano wspólnej sesji/);
- for (const mode of ["local","remote"]) {
-   assert.doesNotThrow(()=>runInNewContext(script,{takeNetworkRuntime:()=>({mode})}));
- }
-});
+ for(const mode of ["local","remote"])assert.doesNotThrow(()=>runInNewContext(script,{takeNetworkRuntime:()=>({mode})}));
+ });
 
 test("browser frame renders snapshots without ticking a second simulation", async () => {
  const {readFileSync}=await import("node:fs");

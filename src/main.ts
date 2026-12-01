@@ -1,21 +1,15 @@
-import {activateSpecial} from "./engine/special-actions";
-import {leaveGarrisonCore,releaseGarrisonCore,issueGarrisonCore,assignMoatWorkCore,finishMoatWorkCore} from "./engine/fortress-work";
-import {attachConstruction,detachConstruction,resolveProductionPlacement,unitInsideFootprint,spendConstruction} from "./engine/construction";
-import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
-import {garrisonCapacity,createBattleProjectile} from "./engine/battle";
-import {advanceCivilianWorld} from "./engine/civilian-world";
+import {unitInsideFootprint,resolveProductionPlacement} from "./engine/construction";
+import {garrisonCapacity} from "./engine/battle";
 import {takeNetworkRuntime} from "./runtime/game-runtime";
-import {createScenarioGrid} from "./maps/session-scenarios";
+import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
 import {createActionIcon} from "./ui/action-icons";
 import {SessionWorld} from "./rendering/session-world";
 import {supportedBuild,sessionBuildingId,renderSessionInspector} from "./ui/session-inspector";
-import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./multiplayer/rules";
-import { TOWN_BUILD_COSTS, WATCHTOWER_COST, calculateRepairCost } from "./engine/town-rules";
-import { PRODUCTION_VARIANTS } from "./engine/economy-rules";
-import { wholeStock, wholeNumber, signedWhole, healthPercent, wholeProgress, displaySaveDate } from "./ui/numbers";
+import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./engine/game-definitions";
+import { wholeStock, wholeNumber } from "./ui/numbers";
 import { Application, Container, Graphics } from "pixi.js";
-import { activeMap, mapSaveKey } from "./maps/active-map";
+import { activeMap } from "./maps/active-map";
 import { initializeMapOne } from "./maps/map-01";
 import { initRustEngine } from "./engine/rust-engine.ts";
 import "./style.css";
@@ -29,66 +23,28 @@ import {
 import { addGlyph, setGlyphTreeTerrainLift, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
 import {
-  createBotLordEconomyState, restoreBotLordEconomyState, type BotLordEconomyState
-} from "./engine/bot-economy";
-import {
-  createFireSystemState, fireCells, restoreFireSystem, serializeFireSystem,
-  type FireCellSave, type FireSystemState
+  createFireSystemState, fireCells, restoreFireSystem,
+  type FireSystemState
 } from "./engine/fire-system";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
-import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { installRoute, formationDestinations, repairInvalidPosition } from "./engine/movement";
 import { distance } from "./engine/unit-ai";
 import {
-  createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createFortification, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
-  type GameEntity, type TownBuildingType, type LogisticsBuildingType
-} from "./engine/world";
+  createWorld, drawFootprintOutline,
+  type GameEntity} from "./engine/world";
 import {
-  assignAvailableWorkers,
-  calculateFearFactor,
-  CAMPFIRE,
-  setWorksiteEnabled,
-  depositStoredResource,
-  spendStoredResource,
-  storeResource,
-  syncResourceCounters,
-  totalResource,
-  getFearDamageMultiplier,
-  getFearWorkMultiplier,
-  getPopularityModifiers,
-  setGameSpeed,
-  syncPopulationCounters,
-  updateBlessedShare,
-  createSimulation,
-  recruitFromCampfire,
-  TAX_RULES
+  TAX_RULES,type TaxLevel,type RationLevel
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
-import { specialBuildingType, specialSpec, type SpecialBuildingType } from "./engine/special-buildings";
 import {
-  canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, unitCombatState,
-  type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
-} from "./engine/warfare";
-import {
-  canPlaceFortification, FORTIFICATION_COSTS, removeFortificationFromTile, setFortificationGate,
+  canPlaceFortification,
   type FortificationKind
 } from "./engine/fortifications";
 import {
-  DEFAULT_STORAGE_CAPACITY, PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, STAGE4_BUILD_COSTS,
-  STORAGE_MODULE_CAPACITY, STORAGE_MODULE_COST, canStoreResource, expandStorage,
-  normalizeLogistics, removeStorage, storageFreeSlots, storageUsedSlots, tradeAtMarket,
-  MARKET_TARGET_MAX, normalizeMarketThresholds,
-  type MarketThresholds, type ProductionType, type ResourceId, type StorageType
-} from "./engine/logistics";
-import {
-  findGridPath,
   GRID_PIVOT,
   ISO_PROJECTION,
-  isBuildableAtWorld,
-  isDiggableTerrain,
   viewportToWorld,
   viewportToWorldOnTerrain,
   worldPositionForCell,
@@ -98,22 +54,20 @@ import {
 import {
   buildingAllowedTerrainForId,
   buildingFootprintForId,
-  rebuildBuildingFootprints,
-  releaseBuildingFootprint,
   resolveFootprintPlacement,
-  reserveBuildingFootprint,
   type FootprintPlacement
 } from "./engine/placement";
 
-function ensureSessionPrepared(runtime: ReturnType<typeof takeNetworkRuntime>): void {
+function ensureSessionPrepared(runtime: ReturnType<typeof takeNetworkRuntime>): asserts runtime is NonNullable<ReturnType<typeof takeNetworkRuntime>> {
   if (!runtime) {
     throw new Error("Nie przygotowano wspólnej sesji DOMINIUM. Uruchom grę ponownie z menu.");
   }
 }
 
-const networkRuntime=takeNetworkRuntime();
-ensureSessionPrepared(networkRuntime);
-let networkState=networkRuntime?.initial;
+const preparedRuntime=takeNetworkRuntime();
+ensureSessionPrepared(preparedRuntime);
+const networkRuntime:NonNullable<ReturnType<typeof takeNetworkRuntime>>=preparedRuntime;
+let networkState=networkRuntime.initial;
 await Promise.all([initRustEngine(),(activeMap.id===1||networkState?.scenario?.id==="imported-map-one")?initializeMapOne():Promise.resolve()]);
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
@@ -124,45 +78,7 @@ const RATION_OPTIONS: [number, string][] = [
 const MIN_CAMERA_ZOOM = 0.15;
 const MAX_CAMERA_ZOOM = 2.0;
 type CameraState = { x: number; y: number; zoom: number; rotation: number; center?:{x:number;y:number} };
-type SavedEntity = Omit<GameEntity, "group">;
-type PlacedStructureCost = {
-  wood: number;
-  stone: number;
-  gold: number;
-  housing?: number;
-  worksiteId?: string;
-  fearObjectId?: string;
-  storageId?: string;
-  storageModuleId?: string;
-  storageModuleSlots?: number;
-};
 
-interface GameSave {
-  version: 4;
-  mapId: 0 | 1;
-  savedAt: string;
-  simulation: ReturnType<typeof createSimulation>;
-  entities: SavedEntity[];
-  fires?: FireCellSave[];
-  marketThresholds?: MarketThresholds;
-  botBaseInitialized?: boolean;
-  botEconomy?: BotLordEconomyState;
-  selectedIds: string[];
-  controlGroups: [number, string[]][];
-  placedStructures: [string, PlacedStructureCost][];
-  undoStack: string[];
-  towerCounter: number;
-  townBuildingCounter: number;
-  stage4BuildingCounter: number;
-  recruitedUnitCounter?: number;
-  fortificationCounter?: number;
-  gameOutcome?: GameOutcome;
-  camera: CameraState;
-  cameraBookmarks: [number, CameraState][];
-  lastCameraBeforeJump: CameraState | null;
-  flattenLatched: boolean;
-  hudVisible: boolean;
-}
 type PointerSession = {
   pointerId: number;
   kind: "select" | "pan" | "context";
@@ -248,8 +164,8 @@ viewport.prepend(canvas);
 const worldRoot = new Container();
 worldRoot.sortableChildren = true;
 app.stage.addChild(worldRoot);
-const world = createWorld(worldRoot,{empty:!!networkRuntime,grid:networkState?.scenario?createScenarioGrid(networkState.scenario):undefined});
-const replicatedWorld=networkRuntime?new SessionWorld(world):undefined;
+const world = createWorld(worldRoot,{empty:true,grid:networkState?.scenario?createScenarioGrid(networkState.scenario):undefined});
+const replicatedWorld=new SessionWorld(world);
 const effulgence = createEffulgenceRenderGraph(worldRoot, world.layers);
 let effulgenceSettings: EffulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
 try {
@@ -284,29 +200,15 @@ function applyIsometricCameraTransform(): void {
 }
 let mode: ToolMode = "select";
 let paused = false;
-let gameOutcome: GameOutcome = "playing";
-let recruitedUnitCounter = 0;
-let fortificationCounter = 0;
-interface CombatProjectile {
-  targetId: string;
-  incendiary?: boolean;
-  start: { x: number; y: number };
-  elapsed: number;
-  duration: number;
-  damage: number;
-  glyph: GlyphDisplay;
-}
-const combatProjectiles: CombatProjectile[] = [];
-const simulation = createSimulation();
-let botEconomy: BotLordEconomyState = createBotLordEconomyState(simulation.elapsedSeconds);
+const initialPlayer=networkState.players[networkState.self]!;
+ // Presentation-only values, never a second hudState.
+ const hudState={gold:initialPlayer.stock.gold,wood:initialPlayer.stock.wood,stone:initialPlayer.stock.stone,food:foodTotal(initialPlayer.stock),population:initialPlayer.population,housing:initialPlayer.housing,unemployed:initialPlayer.population-initialPlayer.employed,popularity:initialPlayer.popularity,month:initialPlayer.month,speed:40,tax:initialPlayer.economy?.tax??("none" as TaxLevel),ration:initialPlayer.economy?.ration??(1 as RationLevel)};
 let fireSystem: FireSystemState = createFireSystemState();
 const fireVisuals = new Map<string, GlyphDisplay>();
-let botRaidCounter = 0;
-let gold = simulation.gold;
-let food = simulation.food;
-let wood = simulation.wood;
-let stone = simulation.stone;
-let towerCounter = 0;
+let gold = hudState.gold;
+let food = hudState.food;
+let wood = hudState.wood;
+let stone = hudState.stone;
 let pointerSession: PointerSession | null = null;
 let lastClick: { id: string; at: number } | null = null;
 const selectedIds = new Set<string>();
@@ -315,10 +217,6 @@ const controlGroups = new Map<number, string[]>();
 const keysDown = new Set<string>();
 let activeCategoryId = "castle";
 let buildPage = 0;
-let inspectedBuildingId = "";
-let inspectedBuildingSection = "";
-let inspectedMarketResource: ResourceId = "wood";
-let inspectedRecruit = "";
 let selectedBuildItemId: string | null = null;
 let hudVisible = true;
 let mobilePanMode = false;
@@ -329,33 +227,9 @@ let minimapPointerId: number | null = null;
 let lastSelectedGroupKey: { number: number; at: number } | null = null;
 let lastCameraBeforeJump: CameraState | null = null;
 const cameraBookmarks = new Map<number, CameraState>();
-let marketThresholds: MarketThresholds = {};
-const placedStructures = new Map<string, PlacedStructureCost>();
-const undoStack: string[] = [];
-let townBuildingCounter = 0;
-let stage4BuildingCounter = 0;
-let specialBuildingCounter = 0;
 let minimapRefresh = 0;
-let villagerUiRefreshAccumulator = 0;
 const villagerViews = new Map<string, GlyphDisplay>();
-let campfireRingGreen: GlyphDisplay;
-let campfireRingRed: GlyphDisplay;
-let campfireGlyph: GlyphDisplay;
-let campfireLabel: GlyphDisplay;
-let campfireProgressGlyph: GlyphDisplay;
-function createCampfireVisuals(): void {
-  campfireRingGreen = addGlyph(world.layers.details, { char: "◌", x: CAMPFIRE.x, y: CAMPFIRE.y, size: 62, color: "#87966b", alpha: 0.9 });
-  campfireRingRed = addGlyph(world.layers.details, { char: "◌", x: CAMPFIRE.x, y: CAMPFIRE.y, size: 62, color: "#96372f", alpha: 0 });
-  campfireProgressGlyph = addGlyph(world.layers.details, { char: "◔", x: CAMPFIRE.x, y: CAMPFIRE.y, size: 62, color: "#eee4c9", alpha: 0.95 });
-  campfireGlyph = addGlyph(world.layers.details, {
-    char: "♨", x: CAMPFIRE.x, y: CAMPFIRE.y, size: 35, color: "#d1b16e", alpha: 0.96,
-    material: "vfx", height: 0.1, emissive: 1.35, emissiveColor: "#c77943", animated: true,
-    entityId: "keep-campfire"
-  });
-  campfireLabel = addGlyph(world.layers.details, { char: "0/24", x: CAMPFIRE.x, y: CAMPFIRE.y - 44, size: 13, color: "#9aa36d", alpha: 0.9, weight: "bold" });
-}
-if(!networkRuntime)createCampfireVisuals();
-else simulation.villagers=[];
+
 let lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
 
 function setStatus(message: string): void {
@@ -366,10 +240,6 @@ function allSelected(): GameEntity[] {
   return entities.filter((entity) => selectedIds.has(entity.id));
 }
 
-function isMoatBridgeSite(col: number, row: number): boolean {
-  return entities.some((entity) => entity.fortificationKind === "moat" &&
-    entity.gridCol === col && entity.gridRow === row);
-}
 
 function isFortificationSiteOccupied(
   kind: FortificationKind,
@@ -398,52 +268,9 @@ function resolveStructureFootprint(itemId: string, point: { x: number; y: number
 }
 
 function hasUnitInsideFootprint(placement:FootprintPlacement):boolean{return unitInsideFootprint(world.grid,entities,placement);}
-function registerBuildingFootprint(entity: GameEntity, placement: FootprintPlacement): boolean {
-  if (!reserveBuildingFootprint(world.grid, entity, placement)) return false;
-  addBuildingFootprintOutline(entity, world.grid, placement);
-  return true;
-}
 
 function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
-  if(networkState){if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&networkState.players[networkState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=networkState.players[networkState.self]!,keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||networkState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);const fp=resolveFootprintPlacement(world.grid,t.col,t.row,rule,buildingAllowedTerrainForId(itemId));return !!fp&&!hasUnitInsideFootprint(fp);}
-
-  if (point.x < 40 || point.y < 40 || point.x > WORLD_SIZE.width - 40 || point.y > WORLD_SIZE.height - 40) return false;
-  if (itemId === "crenellations") return !!wallAt(point) && !wallAt(point)!.crenellated && totalResource(simulation,"stone")>=5;
-  const special = specialSpec(itemId);
-  if(special) return canPlaceSpecial(itemId,point);
-  if (FORTIFICATION_BUILDING_IDS.includes(itemId)) {
-    const kind = FORTIFICATION_KIND_BY_ITEM[itemId]!;
-    const tile = worldToCell(world.grid, point);
-    if (!tile || !canPlaceFortification(world.grid, tile.col, tile.row, kind) ||
-        (kind === "moat-plan" && !isDiggableTerrain(tile.terrain)) ||
-        ((kind === "bridge" || kind === "drawbridge") && !isMoatBridgeSite(tile.col, tile.row)) ||
-        isFortificationSiteOccupied(kind, tile, point)) return false;
-    const cost = FORTIFICATION_COSTS[kind];
-    return totalResource(simulation, "wood") >= cost.wood &&
-      totalResource(simulation, "stone") >= cost.stone && simulation.gold >= cost.gold;
-  }
-  if (STAGE4_BUILDING_IDS.includes(itemId)) {
-    const cost = STAGE4_BUILD_COSTS[itemId];
-    const placement = stage4PlacementPoint(itemId, point.x, point.y);
-    return !!cost && !!placement && totalResource(simulation, "wood") >= cost.wood &&
-      totalResource(simulation, "stone") >= cost.stone && simulation.gold >= cost.gold;
-  }
-  if (!isBuildableAtWorld(world.grid, point)) return false;
-  if (itemId === "watchtower") {
-    if (simulation.wood < WATCHTOWER_COST.wood || simulation.stone < WATCHTOWER_COST.stone) return false;
-    const footprint = resolveStructureFootprint(itemId, point);
-    return !!footprint && !hasUnitInsideFootprint(footprint);
-  }
-  const types: Record<string, TownBuildingType> = {
-    hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral", inn: "inn",
-    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp"
-  };
-  const type = types[itemId];
-  if (!type) return false;
-  const cost = TOWN_BUILD_COSTS[type];
-  if (simulation.wood < cost.wood || simulation.gold < cost.gold) return false;
-  const footprint = resolveStructureFootprint(itemId, point);
-  return !!footprint && !hasUnitInsideFootprint(footprint);
+  if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&networkState.players[networkState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=networkState.players[networkState.self]!,keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||networkState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return (itemId!=="bridge"&&itemId!=="drawbridge"||entities.some(e=>e.fortificationKind==="moat"&&e.gridCol===t.col&&e.gridRow===t.row))&&canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);if(itemId==="tar-pit"&&p.stock.pitch<1)return false;if(itemId==="stairs"&&!entities.some(e=>e.team==="player"&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&distance(e,point)<=world.grid.tileWidth*1.1))return false;const fp=buildPreviewFootprint(itemId,point);return !!fp&&!hasUnitInsideFootprint(fp);
 }
 
 function syncBuildPreviewFootprint(
@@ -467,10 +294,12 @@ function syncBuildPreviewFootprint(
 
 function buildPreviewFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
   if (FORTIFICATION_BUILDING_IDS.includes(itemId) || itemId==="crenellations") return null;
-  if (STAGE4_BUILDING_IDS.includes(itemId)) {
-    return stage4PlacementPoint(itemId, point.x, point.y)?.footprint ?? null;
+  const id=sessionBuildingId(itemId),rule=MATCH_BUILDINGS[id];
+  if(rule&&(rule.production||rule.storage||id==="market"||id==="ox-tether")){
+   const own=networkState.players[networkState.self]!;
+   return resolveProductionPlacement(world.grid,entities,{worksites:own.economy?.worksites??[]},scenarioHunting(networkState.scenario??DEFAULT_SCENARIO),id,point.x,point.y)?.footprint??null;
   }
-  return resolveStructureFootprint(itemId, point);
+  return resolveStructureFootprint(id,point);
 }
 
 function updateBuildPreview(clientX: number, clientY: number): void {
@@ -581,12 +410,12 @@ function renderBuildCategory(): void {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "build-item";
-    button.classList.toggle("unavailable", !item.implemented || (!!networkRuntime&&!supportedBuild(item.id)));
-    if(networkRuntime&&!supportedBuild(item.id))button.disabled=true;
+    button.classList.toggle("unavailable", !item.implemented || (!supportedBuild(item.id)));
+    if(!supportedBuild(item.id))button.disabled=true;
     button.classList.toggle("selected", selectedBuildItemId === item.id);
     button.dataset.buildId = item.id;
     button.setAttribute("aria-pressed", String(selectedBuildItemId === item.id));
-    const details = [item.name, item.cost, networkRuntime&&!supportedBuild(item.id)?"Jeszcze niedostępne w sesji":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
+    const details = [item.name, item.cost, !supportedBuild(item.id)?"Jeszcze niedostępne w sesji":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
     button.title = details;
     button.setAttribute("aria-label", details);
     const glyph = document.createElement("span");
@@ -606,7 +435,7 @@ function renderBuildCategory(): void {
 }
 
 function selectBuildItem(itemId: string): void {
-  if(networkRuntime&&!supportedBuild(itemId)){setStatus("Ta mechanika nie jest jeszcze dostępna w meczu sieciowym.");return;}
+  if(!supportedBuild(itemId)){setStatus("Ta mechanika nie jest jeszcze dostępna we wspólnym silniku.");return;}
   const item = findBuildItem(itemId);
   if (!item) return;
   if (item.implemented && paused) {
@@ -625,7 +454,7 @@ function selectBuildItem(itemId: string): void {
 }
 
 function setResources(): void {
-  gold = simulation.gold; food = simulation.food; wood = simulation.wood; stone = simulation.stone;
+  gold = hudState.gold; food = hudState.food; wood = hudState.wood; stone = hudState.stone;
   if (goldValue) goldValue.textContent = wholeStock(gold);
   if (foodValue) foodValue.textContent = wholeStock(food);
   if (woodValue) woodValue.textContent = wholeStock(wood);
@@ -640,15 +469,15 @@ function updateScribe(): void {
   const population = document.querySelector<HTMLElement>("#scribe-population");
   const face = document.querySelector<HTMLElement>("#scribe-face");
   if (popularity) {
-    popularity.textContent = wholeNumber(simulation.popularity);
-    popularity.style.color = simulation.popularity >= 50 ? "#87966b" : "#a63832";
+    popularity.textContent = wholeNumber(hudState.popularity);
+    popularity.style.color = hudState.popularity >= 50 ? "#87966b" : "#a63832";
   }
-  if (population) population.textContent = simulation.population + "/" + simulation.housing;
+  if (population) population.textContent = hudState.population + "/" + hudState.housing;
   const unemployed = document.querySelector<HTMLElement>("#scribe-unemployed");
-  if (unemployed) unemployed.textContent = simulation.unemployed + " PRZY OGNISKU";
+  if (unemployed) unemployed.textContent = hudState.unemployed + " PRZY OGNISKU";
   if (face) {
-    face.textContent = simulation.popularity >= 65 ? "☺" : simulation.popularity >= 50 ? "◡" : "☹";
-    face.style.color = simulation.popularity >= 50 ? "#d1b16e" : "#96372f";
+    face.textContent = hudState.popularity >= 65 ? "☺" : hudState.popularity >= 50 ? "◡" : "☹";
+    face.style.color = hudState.popularity >= 50 ? "#d1b16e" : "#96372f";
   }
 }
 
@@ -686,201 +515,13 @@ function renderCivilianViews(villagers:readonly {id:string;x:number;y:number;rol
   }
 
 }
-function updateVillagerVisuals(realDeltaSeconds: number, forceUiRefresh = realDeltaSeconds === 0): void {
-  const safeDelta = Number.isFinite(realDeltaSeconds) ? Math.max(0, realDeltaSeconds) : 0;
-  villagerUiRefreshAccumulator += safeDelta;
-  const refreshUi = forceUiRefresh || villagerUiRefreshAccumulator >= 0.2;
-  if (refreshUi) villagerUiRefreshAccumulator %= 0.2;
-  const gameDelta = paused ? 0 : safeDelta * (simulation.speed / 40);
-  advanceCivilianWorld(simulation,world.grid,gameDelta);
-  renderCivilianViews(simulation.villagers.map(v=>({...v,cargo:!!v.cargo?.length})));
-  if (refreshUi) {
-    syncPopulationCounters(simulation);
-    syncResourceCounters(simulation);
-    simulation.fear = calculateFearFactor(simulation.fearObjects, simulation.population);
-    updateBlessedShare(simulation);
-    const topPopulation = document.querySelector<HTMLElement>("#population-value");
-    if (topPopulation) topPopulation.textContent = simulation.population + "/" + simulation.housing;
-    const topPopularity = document.querySelector<HTMLElement>("#popularity-value");
-    if (topPopularity) topPopularity.textContent = wholeNumber(simulation.popularity);
-    campfireRingGreen.alpha = simulation.popularity >= 50 ? 0.95 : 0.12;
-    campfireRingRed.alpha = simulation.popularity < 50 ? 0.95 : 0.12;
-    campfireLabel.text = simulation.unemployed + "/24 · " + wholeProgress(simulation.spawnProgress * 100) + "%";
-    campfireLabel.style.fill = simulation.unemployed >= 24 ? "#96372f" : "#9aa36d";
-    const ring = ["◔", "◑", "◕", "●"];
-    campfireProgressGlyph.text = ring[Math.min(3, Math.floor(simulation.spawnProgress * 4))] ?? "◔";
-    campfireProgressGlyph.alpha = simulation.popularity >= 50 && simulation.population < simulation.housing && simulation.unemployed < 24 ? 0.95 : 0.18;
-    campfireGlyph.alpha = simulation.unemployed >= 24 ? 0.55 : 0.96;
-    updateScribe();
-  }
-}
-
-const variantNamesForMain: Partial<Record<ResourceId, string>> = {
-  bow: "Łuk", crossbow: "Kusza", spear: "Włócznia", pike: "Pika", mace: "Buzdygan", sword: "Miecz"
-};
 
 
-function recruitmentSpawnPoint(sourceBuildingId: string): { x: number; y: number } | null {
-  const source = entities.find((entity) => entity.id === sourceBuildingId);
-  if (!source) return null;
-  const origin = worldToCell(world.grid, source);
-  if (!origin) return null;
-  const candidates: { x: number; y: number; distance: number }[] = [];
-  for (let radius = 1; radius <= 5; radius += 1) {
-    for (let dr = -radius; dr <= radius; dr += 1) {
-      for (let dc = -radius; dc <= radius; dc += 1) {
-        if (Math.max(Math.abs(dc), Math.abs(dr)) !== radius) continue;
-        const col = origin.col + dc;
-        const row = origin.row + dr;
-        const tile = world.grid.tiles[row * world.grid.columns + col];
-        if (!tile || !tile.walkable || !tile.buildable) continue;
-        const point = worldPositionForCell(world.grid, col, row);
-        if (!point || !findGridPath(world.grid, source, point)) continue;
-        if (entities.some((entity) => Math.hypot(entity.x - point.x, entity.y - point.y) < (entity.kind === "building" ? 62 : 46))) continue;
-        candidates.push({ ...point, distance: Math.hypot(point.x - source.x, point.y - source.y) });
-      }
-    }
-    if (candidates.length) break;
-  }
-  candidates.sort((a, b) => a.distance - b.distance);
-  return candidates[0] ? { x: candidates[0].x, y: candidates[0].y } : null;
-}
 
-function recruitmentSource(id:string):"barracks"|"cathedral"|"engineer-guild"|"diggers-guild"|undefined {
-  if(id==="barracks"||specialBuildingType(id)==="barracks")return "barracks";
-  if(id.startsWith("cathedral-"))return "cathedral";
-  const type=specialBuildingType(id);return type==="engineer-guild"||type==="diggers-guild"?type:undefined;
-}
-function availableStable():GameEntity|undefined {return entities.find(e=>e.team==="player"&&e.health>0&&specialBuildingType(e.id)==="stables"&&(e.specialStock??0)>=1);}
-function recruitAtBarracks(unitClass: RecruitableUnitClass, buildingId = "barracks"): void {
-  if (paused || gameOutcome !== "playing") {
-    setStatus("Rekrutacja jest dostępna wyłącznie podczas aktywnej rozgrywki.");
-    return;
-  }
-  const recipe = RECRUITMENT_RECIPES[unitClass];
-  const source = recruitmentSource(buildingId);
-  if (!recipe || !source || recipe.source !== source || !entities.some(e=>e.id===buildingId&&e.team==="player"&&e.health>0)) return;
-  const stable=unitClass==="knights"?availableStable():undefined;
-  if(unitClass==="knights"&&!stable){setStatus("Rycerz wymaga wolnego konia w stajni.");return;}
-  const requirements = recipe.requirements;
-  const primaryStock = requirements[0] ? totalResource(simulation, requirements[0]) : 1;
-  const hasEquipment = requirements.every((resource) => totalResource(simulation, resource) >= 1);
-  if (!canRecruitUnit(unitClass, simulation.unemployed, primaryStock, gameOutcome, simulation.gold) ||
-      !hasEquipment || !simulation.villagers.some((villager) => villager.status === "idle")) {
-    setStatus("Brakuje bezrobotnego chłopa, złota lub wyposażenia w Zbrojowni.");
-    renderSelectionPanel();
-    return;
-  }
-  const spawn = recruitmentSpawnPoint(buildingId);
-  if (!spawn) {
-    setStatus("Brak wolnego, dostępnego pola przy budynku rekrutacji. Oczyść miejsce na wymarsz żołnierza.");
-    return;
-  }
-  const spent: ResourceId[] = [];
-  for (const resource of requirements) {
-    if (!spendStoredResource(simulation, resource, 1)) {
-      for (const recovered of spent) storeResource(simulation, "armory", recovered, 1);
-      setStatus("Wyposażenie musi znajdować się fizycznie w Zbrojowni.");
-      return;
-    }
-    spent.push(resource);
-  }
-  if (!recruitFromCampfire(simulation)) {
-    for (const resource of spent) storeResource(simulation, "armory", resource, 1);
-    setStatus("Nie znaleziono bezrobotnego mieszkańca przy ognisku.");
-    return;
-  }
-  simulation.gold -= recipe.goldCost;
-  if(stable)stable.specialStock!--;
-  recruitedUnitCounter += 1;
-  const unit = createCombatUnit(
-    world.layers.actors,
-    "recruit-" + unitClass + "-" + recruitedUnitCounter,
-    unitClass,
-    spawn.x,
-    spawn.y,
-    "player"
-  );
-  entities.push(unit);
-  syncPopulationCounters(simulation);
-  syncResourceCounters(simulation);
-  setResources();
-  updateVillagerVisuals(0);
-  renderMinimap();
-  replaceSelection([unit]);
-  const equipment = requirements.map((resource) => RESOURCE_DEFINITIONS[resource].name).join(" + ");
-  setStatus("Zwerbowano " + recipe.label + ". Koszt: " + recipe.goldCost + " złota, 1 bezrobotny" + (equipment ? " i " + equipment : "") + ".");
-}
 
-function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): void {
-  if (paused || gameOutcome !== "playing") {
-    setStatus("Najemników można wynajmować tylko podczas aktywnej rozgrywki.");
-    return;
-  }
-  const recipe = RECRUITMENT_RECIPES[unitClass];
-  const camp = entities.find((entity) => entity.id === campId && entity.id.startsWith("mercenary-camp-"));
-  if (!recipe || recipe.source !== "mercenary" || !camp) return;
-  if (!canHireMercenary(unitClass, simulation.gold, gameOutcome, simulation.unemployed) ||
-      !simulation.villagers.some(v=>v.status==="idle")) {
-    setStatus("Brakuje złota lub bezrobotnego chłopa na wynajęcie: " + recipe.label + ".");
-    renderSelectionPanel();
-    return;
-  }
-  const spawn = recruitmentSpawnPoint(campId);
-  if (!spawn) {
-    setStatus("Brak wolnego pola przy obozie najemników.");
-    return;
-  }
-  if (!recruitFromCampfire(simulation)) { setStatus("Brak bezrobotnego chłopa."); return; }
-  simulation.gold -= recipe.goldCost;
-  recruitedUnitCounter += 1;
-  const unit = createCombatUnit(
-    world.layers.actors,
-    "mercenary-" + unitClass + "-" + recruitedUnitCounter,
-    unitClass,
-    spawn.x,
-    spawn.y,
-    "player"
-  );
-  entities.push(unit);
-  syncPopulationCounters(simulation);
-  updateVillagerVisuals(0);
-  setResources();
-  renderMinimap();
-  replaceSelection([unit]);
-  setStatus("Wynajęto " + recipe.label + " za " + recipe.goldCost + " złota. Najemnik zużywa jednego bezrobotnego, ale nie wyposażenie.");
-}
 
-function buildingRepairCost(entity: GameEntity): Pick<PlacedStructureCost, "wood" | "stone" | "gold"> | undefined {
-  if (entity.kind !== "building" || entity.team !== "player" || entity.health <= 0 ||
-      entity.health >= entity.maxHealth || entity.fortificationKind === "moat-plan" ||
-      entity.fortificationKind === "moat") return;
-  const construction = placedStructures.get(entity.id) ?? { wood: 0, stone: 30, gold: 0 };
-  return calculateRepairCost(construction,entity.health,entity.maxHealth);
-}
 
-function repairBuilding(entity: GameEntity): void {
-  const cost = buildingRepairCost(entity);
-  if (!cost || paused || gameOutcome !== "playing") return;
-  if (entities.some((other) => other.team === "enemy" && other.kind === "unit" && other.health > 0 &&
-      Math.hypot(other.x - entity.x, other.y - entity.y) < 150)) {
-    setStatus("Odpędź wrogie jednostki, aby naprawić budowlę.");
-    return;
-  }
-  if (totalResource(simulation, "wood") < cost.wood || totalResource(simulation, "stone") < cost.stone ||
-      simulation.gold < cost.gold) {
-    setStatus("Brakuje surowców do naprawy.");
-    renderSelectionPanel();
-    return;
-  }
-  if (cost.wood) spendStoredResource(simulation, "wood", cost.wood);
-  if (cost.stone) spendStoredResource(simulation, "stone", cost.stone);
-  simulation.gold -= cost.gold;
-  entity.health = entity.maxHealth;
-  setResources();
-  renderSelectionPanel();
-  setStatus("Naprawiono: " + entity.name + ".");
-}
+
 
 function renderSelectionPanel(): void {
   contextContent.classList.remove("build-catalog");
@@ -888,8 +529,6 @@ function renderSelectionPanel(): void {
   buildingSection.hidden = true;
   contextContent.classList.remove("building-inspector", "orders-inspector");
   const selection = allSelected();
-  const units = selection.filter((entity) => entity.kind === "unit");
-  const buildings = selection.filter((entity) => entity.kind === "building");
   selectedCountLabel.textContent = String(selection.length);
 
   if (selection.length === 0) {
@@ -906,429 +545,10 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
-  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderSessionInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;}
-  if (selection.length > 1 || selection[0]!.kind === "unit") {
-    const single = selection.length === 1 ? selection[0] : undefined;
-    const ownUnits = units.filter((unit) => unit.team === "player" && unit.unitClass!=="dogs");
-    const health = selection.reduce((sum, entity) => sum +
-      Math.min(100, Math.max(0, entity.health/Math.max(1,entity.maxHealth)*100)), 0) / selection.length;
-    contextTitle.textContent = single?.name ?? "Zaznaczenie · " + selection.length;
-    contextSubtitle.textContent = single?.description ?? "";
-    contextContent.classList.add("orders-inspector");
-    const actions = [
-      ["stance", "stand-ground", "⚑", "Utrzymaj", "Utrzymaj pozycję"],
-      ["stance", "defensive", "🛡", "Broń", "Postawa obronna"],
-      ["stance", "aggressive", "⚔", "Nacieraj", "Postawa agresywna"],
-      ["command", "stop", "✋", "Stop", "Zatrzymaj ruch"],
-      ["command", "attack-move", "➶", "Marsz", "Atak w ruchu"]
-    ] as const;
-    const buttons = ownUnits.length ? actions.map(([kind, value, icon, label, title]) => {
-      const pressed = kind === "stance" ? ' aria-pressed="' + ownUnits.every((unit) => (unit.stance ?? "defensive") === value) + '"' : "";
-      return '<button type="button" data-' + kind + '="' + value + '" title="' + title + '" aria-label="' + title + '"' + pressed +
-        '><span aria-hidden="true">' + icon + '</span><small>' + label + '</small></button>';
-    }).join("") : "";
-    const info = single ? (single.team === "enemy" ? "Przeciwnik" : "Twoja jednostka") :
-      units.length + " jedn. · " + buildings.length + " bud.";
-    contextContent.innerHTML = '<div class="order-summary"><span>' + info + '</span>' +
-      '<meter min="0" max="100" value="' + health + '" aria-label="Wytrzymałość"></meter><b>♥ ' +
-      healthPercent(health) + '%</b></div>' + (buttons ? '<div class="order-grid">' + buttons + '</div>' : '');
-    if (!single && units.length) {
-      const filter = document.createElement("select");
-      filter.setAttribute("aria-label", "Filtruj grupę według typu");
-      filter.add(new Option("Filtruj grupę…", ""));
-      const types = [...new Set(units.map((unit) => unit.unitClass ?? unit.role))];
-      for (const [index, type] of types.entries()) {
-        const name = RECRUITMENT_RECIPES[type as RecruitableUnitClass]?.label ?? type;
-        const count = units.filter((unit) => (unit.unitClass ?? unit.role) === type).length;
-        filter.add(new Option("Tylko " + name + " ×" + count, String(index + 1)));
-        filter.add(new Option("Usuń " + name + " ×" + count, String(-index - 1)));
-      }
-      filter.addEventListener("change", () => {
-        const choice = Number(filter.value);
-        if (!choice) return;
-        const type = types[Math.abs(choice) - 1];
-        replaceSelection(selection.filter((item) => (item.kind === "unit" && (item.unitClass ?? item.role) === type) === (choice > 0)));
-      });
-      contextContent.querySelector(".order-summary")!.prepend(filter);
-    }
-  } else {
-    const entity = selection[0]!;
-    if (entity.kind === "building" && inspectedBuildingId !== entity.id) {
-      inspectedBuildingId = entity.id;
-      inspectedBuildingSection = "";
-      inspectedMarketResource = "wood";
-      inspectedRecruit = "";
-    }
-    const health = Math.max(0, Math.min(100, (entity.health / Math.max(1, entity.maxHealth)) * 100));
-    const worksite = entity.kind === "building"
-      ? simulation.worksites.find((site) => site.id === entity.id)
-      : undefined;
-    const storage = entity.kind === "building"
-      ? simulation.logistics.storages.find((candidate) => candidate.id === entity.id)
-      : undefined;
-    const storageRows = storage
-      ? (Object.entries(storage.inventory) as [ResourceId, number][]).filter(([, amount]) => amount > 0)
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([resource, amount]) => '<option>' + RESOURCE_DEFINITIONS[resource].name + ' · ' + wholeStock(amount) + '</option>').join("")
-      : '';
-    const storageMarkup = storage
-      ? '<div class="storage-panel"><div class="selection-meta">MAGAZYN · WYKORZYSTANIE POL <b>' + storageUsedSlots(storage) + '/' + storage.capacitySlots +
-        ' · WOLNE ' + storageFreeSlots(storage) + '</b></div>' + (storageRows ? '<select aria-label="Zapasy magazynu">' + storageRows + '</select>' : '<span>Magazyn jest pusty</span>') +
-        '<button type="button" data-storage-expand="' + storage.id + '"' + (paused ? ' disabled' : '') + ' title="Koszt: ' + STORAGE_MODULE_COST.wood + ' drewna / ' + STORAGE_MODULE_COST.stone + ' kamienia">＋ ' + STORAGE_MODULE_CAPACITY + ' pól</button></div>'
-      : '';
-    const worksiteStatus = worksite?.waitingReason ? ' · ' + worksite.waitingReason : worksite?.productionType ? ' · POSTĘP ' + wholeProgress(((worksite.productionProgress ?? 0) / PRODUCTION_RECIPES[worksite.productionType].cycleSeconds) * 100) + '%' : '';
-    const variants = PRODUCTION_VARIANTS;
-    const availableVariants = worksite?.productionType ? variants[worksite.productionType] : undefined;
-    const variantNames: Partial<Record<ResourceId, string>> = { bow: "Łuk", crossbow: "Kusza", spear: "Włócznia", pike: "Pika", mace: "Buzdygan", sword: "Miecz" };
-    const variantMarkup = availableVariants
-      ? '<div class="selection-meta">PRODUKOWANE UZBROJENIE</div><div class="variant-controls">' + availableVariants.map((variant) =>
-        '<button type="button" data-production-variant="' + variant + '" data-worksite-id="' + worksite!.id + '" class="' + ((worksite!.outputVariant ?? PRODUCTION_RECIPES[worksite!.productionType!].output.resource) === variant ? 'active' : '') + '"' + (paused ? ' disabled' : '') + '>' + variantNames[variant] + '</button>'
-      ).join("") + '</div>'
-      : '';
-    const worksiteMarkup = worksite
-      ? '<div class="worksite-controls"><div class="selection-meta">PRACOWNICY <b>' + worksite.workerIds.length + '/' + worksite.requiredWorkers +
-        ' · ' + (worksite.enabled === false ? 'WSTRZYMANO' : 'AKTYWNY') + worksiteStatus + '</b></div>' + variantMarkup + '<button type="button" data-worksite-toggle="' + worksite.id + '"' +
-        (paused ? ' disabled' : '') + '>' + (worksite.enabled === false ? '▶ WZNÓW PRACĘ' : 'Ⅱ WSTRZYMAJ PRACĘ') + '</button></div>'
-      : '';
-    const marketResources: ResourceId[] = ["wood", "stone", "iron", "pitch", "wheat", "flour", "hops", "beer", "apples", "cheese", "meat", "bread", "bow", "crossbow", "spear", "pike", "mace", "sword", "leatherArmor", "plateArmor"];
-    const repairCost = buildingRepairCost(entity);
-    const repairMarkup = repairCost
-      ? '<div class="worksite-controls"><button type="button" data-building-repair' + (paused ? ' disabled' : '') +
-        '>NAPRAW · ' + [
-          repairCost.wood ? repairCost.wood + ' drewna' : '',
-          repairCost.stone ? repairCost.stone + ' kamienia' : '',
-          repairCost.gold ? repairCost.gold + ' zł' : ''
-        ].filter(Boolean).join(' / ') + '</button></div>'
-      : '';
-    const rationMarkup = storage?.type === "granary" && entity.team === "player"
-      ? '<div class="worksite-controls"><label>Racje żywnościowe <select data-granary-ration' +
-        (paused ? ' disabled' : '') + '>' + RATION_OPTIONS.map(([value, label]) =>
-          '<option value="' + value + '"' + (simulation.ration === value ? ' selected' : '') + '>' + label + '</option>'
-        ).join('') + '</select></label></div>'
-      : '';
-    const marketPicker = '<select data-market-picker aria-label="Towar">' + marketResources.map((resource) =>
-      '<option value="' + resource + '"' + (resource === inspectedMarketResource ? ' selected' : '') + '>' +
-      RESOURCE_DEFINITIONS[resource].name + '</option>').join("") + '</select>';
-    const marketMarkup = (automatic: boolean) => entity.team === "player" && entity.id.startsWith("market-")
-      ? '<div class="market-panel">' +
-        [inspectedMarketResource].map((resource) => {
-          const info = RESOURCE_DEFINITIONS[resource];
-          const owned = totalResource(simulation, resource);
-          const thresholds = marketThresholds[resource];
-          const thresholdInput = (direction: "buy" | "sell", label: string) =>
-            '<label>' + label + ' <input type="number" step="1" min="' + (direction === 'buy' ? 1 : 0) +
-            '" max="' + MARKET_TARGET_MAX + '" data-market-threshold="' + direction + '" data-market-resource="' + resource +
-            '" aria-label="' + info.name + ' · ' + label + '" value="' + (thresholds?.[direction] ?? '') +
-            '"' + (paused ? ' disabled' : '') + '></label>';
-          return '<div class="market-row"><span>' + marketPicker + '<small>Masz: <b data-market-stock="' + resource + '">' +
-            wholeStock(owned) + '</b> · ' + info.buyPrice + '/' + info.sellPrice + ' zł</small></span>' +
-            (automatic ? '</div><div class="market-thresholds">' +
-              thresholdInput("buy", "Kupuj do") + thresholdInput("sell", "Sprzedawaj powyżej") +
-              '</div>' : '<div>' +
-            '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>+1</button>' +
-            '<button type="button" data-market-direction="buy" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>+5</button>' +
-            '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="1"' + (paused ? ' disabled' : '') + '>−1</button>' +
-            '<button type="button" data-market-direction="sell" data-market-resource="' + resource + '" data-market-quantity="5"' + (paused ? ' disabled' : '') + '>−5</button></div></div>');
-        }).join("") + '</div>'
-      : '';
-    const recruitSource = recruitmentSource(entity.id) ?? "mercenary";
-    const recruitTypes = (Object.keys(RECRUITMENT_RECIPES) as RecruitableUnitClass[])
-      .filter((unitClass) => RECRUITMENT_RECIPES[unitClass].source === recruitSource);
-    const recruitType = recruitTypes.find((unitClass) => unitClass === inspectedRecruit) ?? recruitTypes[0]!;
-    const recruitPicker = '<select data-recruit-picker aria-label="Typ jednostki">' + recruitTypes.map((unitClass) =>
-      '<option value="' + unitClass + '"' + (unitClass === recruitType ? ' selected' : '') + '>' +
-      RECRUITMENT_RECIPES[unitClass].label + '</option>').join("") + '</select>';
-    const barracksMarkup = entity.team === "player" && recruitSource !== "mercenary"
-      ? '<div class="worksite-controls"><div class="selection-meta">' + (recruitSource === "cathedral" ? "KATEDRA · CZARNI MNISI" : entity.name.toUpperCase()+" · WERBUNEK") + '</div>' +
-        [recruitType].map((unitClass) => {
-          const recipe = RECRUITMENT_RECIPES[unitClass];
-          if (recipe.source !== recruitSource) return "";
-          const stocks = recipe.requirements.map((resource) => totalResource(simulation, resource));
-          const hasEquipment = stocks.every((amount) => amount >= 1);
-          const enabled = canRecruitUnit(unitClass, simulation.unemployed, stocks[0] ?? 1, gameOutcome, simulation.gold) &&
-            hasEquipment && simulation.villagers.some((villager) => villager.status === "idle") && (unitClass!=="knights"||!!availableStable()) && !paused;
-          const gear = recipe.requirements.map((resource, index) => RESOURCE_DEFINITIONS[resource].name + ": " + wholeStock(stocks[index] ?? 0)).join(" · ")+(unitClass==="knights"?" · Koń: "+(availableStable()?"✓":"brak"):"");
-          return '<div class="dialog-row"><span>' + recruitPicker + '<small>' + (gear ? gear + ' · ' : '') + recipe.goldCost + ' zł</small></span>' +
-            '<button type="button" data-recruit-unit="' + unitClass + '" data-recruit-building="' + entity.id + '"' + (enabled ? '' : ' disabled') + '>ZWERBUJ</button></div>';
-        }).join("") +
-        '<p class="dialog-note">Rekrutacja zużywa jednego bezrobotnego, złoto oraz wymagane wyposażenie.</p></div>'
-      : '';
-    const mercenaryMarkup = entity.id.startsWith("mercenary-camp-")
-      ? '<div class="worksite-controls"><div class="selection-meta">OBÓZ NAJEMNIKÓW · ZŁOTO</div>' +
-        [recruitType].map((unitClass) => {
-          const recipe = RECRUITMENT_RECIPES[unitClass];
-          if (recipe.source !== "mercenary") return "";
-          const mercenaryClass = unitClass as MercenaryUnitClass;
-          const enabled = canHireMercenary(mercenaryClass, simulation.gold, gameOutcome, simulation.unemployed) && simulation.villagers.some(v=>v.status==="idle") && !paused;
-          return '<div class="dialog-row"><span>' + recruitPicker + '</span>' +
-            '<button type="button" data-hire-mercenary="' + mercenaryClass + '" data-camp-id="' + entity.id + '"' + (enabled ? '' : ' disabled') + '>' + recipe.goldCost + ' ZŁ</button></div>';
-        }).join("") +
-        '<p class="dialog-note">Najemnicy zużywają po jednym bezrobotnym, ale nie wyposażenie.</p></div>'
-      : '';
-    const botEconomyMarkup = entity.id === "enemy-stockpile"
-      ? '<div class="selection-meta">ZAPASY BOTLORDA <b>' +
-        wholeStock(botEconomy.gold) + ' ZŁ · ' + wholeStock(botEconomy.wood) + ' DREWNA · ' +
-        wholeStock(botEconomy.stone) + ' KAMIENIA · ' + wholeStock(botEconomy.population) + ' LUDZI</b></div>'
-      : '';
-    const moatWorkMarkup = entity.fortificationKind === "moat-plan" || entity.fortificationKind === "moat"
-      ? '<div class="selection-meta">' + (entity.fortificationKind === "moat-plan" ? 'KOPANIE FOSY' : 'ZASYPUWANIE FOSY') +
-        ' <b>' + wholeProgress(entity.workProgress ?? 0) + '% · ' +
-        entities.filter((unit) => unit.moatWorkTargetId === entity.id).length + ' PRACUJĄCYCH</b></div>'
-      : '';
-    const gateMarkup = entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large" || entity.fortificationKind === "drawbridge"
-      ? '<div class="worksite-controls"><div class="selection-meta">BRAMA · KONTROLA PRZEJŚCIA</div><button type="button" data-gate-toggle="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
-        (entity.gateOpen ? 'ZAMKNIJ BRAMĘ' : 'OTWÓRZ BRAMĘ') + '</button><button type="button" data-gate-auto="' + entity.id + '"' + (paused ? ' disabled' : '') + '>' +
-        (entity.gateAutoClose === false ? 'WŁĄCZ AUTOZAMYKANIE' : 'WYŁĄCZ AUTOZAMYKANIE') + '</button><p class="dialog-note">' +
-        (entity.gateAutoClose === false ? 'Automatyczne zamykanie jest wyłączone.' : 'Brama zamknie się, gdy zbliży się wrogi oddział.') + '</p></div>'
-      : '';
-
-    const serviceMarkup = specialPanel(entity);
-    if (entity.kind === "building") {
-      const overview = '<div class="building-overview"><div class="selection-meta">❤ <b>' +
-        healthPercent(health) + '%</b> · ' + entity.role + '</div><p>' + entity.description + '</p></div>';
-      const sections = [
-        ["⚖ Handel", marketMarkup(false)], ["↻ Progi handlu", marketMarkup(true)], ["⚑ Werbunek", barracksMarkup || mercenaryMarkup],
-        ["⚒ Produkcja", worksiteMarkup], ["▤ Zapasy", storageMarkup || botEconomyMarkup],
-        ["♨ Racje", rationMarkup], ["▣ Brama", gateMarkup], ["▨ Fosa", moatWorkMarkup],
-        ["⚙ Funkcja", serviceMarkup], ["＋ Naprawa", repairMarkup], ["ⓘ Informacje", overview]
-      ].filter(([, markup]) => markup);
-      const current = sections.find(([label]) => label === inspectedBuildingSection) ?? sections[0]!;
-      inspectedBuildingSection = current[0]!;
-      contextTitle.textContent = entity.name;
-      contextSubtitle.textContent = entity.description;
-      buildingSection.replaceChildren(...sections.map(([label]) => new Option(label, label)));
-      buildingSection.value = inspectedBuildingSection;
-      buildingSection.hidden = sections.length < 2;
-      contextContent.classList.add("building-inspector");
-      contextContent.innerHTML = current[1]!;
-    }
-  }
-
-  const marketPicker = contextContent.querySelector<HTMLSelectElement>("[data-market-picker]");
-  marketPicker?.addEventListener("change", () => {
-    inspectedMarketResource = marketPicker.value as ResourceId;
-    renderSelectionPanel();
-    contextContent.querySelector<HTMLSelectElement>("[data-market-picker]")?.focus({ preventScroll: true });
-  });
-  const recruitPicker = contextContent.querySelector<HTMLSelectElement>("[data-recruit-picker]");
-  recruitPicker?.addEventListener("change", () => {
-    inspectedRecruit = recruitPicker.value;
-    renderSelectionPanel();
-    contextContent.querySelector<HTMLSelectElement>("[data-recruit-picker]")?.focus({ preventScroll: true });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-stance]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const stance = button.dataset.stance;
-      if (stance === "stand-ground" || stance === "defensive" || stance === "aggressive") setUnitStance(stance);
-    });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-command]").forEach((button) => {
-    button.addEventListener("click", () => runSelectionCommand(button.dataset.command ?? ""));
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-worksite-toggle]").forEach((button) => {
-    button.addEventListener("click", () => toggleWorksite(button.dataset.worksiteToggle ?? ""));
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-storage-expand]").forEach((button) => {
-    button.addEventListener("click", () => expandSelectedStorage(button.dataset.storageExpand ?? ""));
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-production-variant]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (paused) { setStatus("Gra jest wstrzymana — zmiana produkcji jest niedostępna."); return; }
-      const site = simulation.worksites.find((candidate) => candidate.id === button.dataset.worksiteId);
-      const variant = button.dataset.productionVariant as ResourceId | undefined;
-      if (!site || !variant || !["bow", "crossbow", "spear", "pike", "mace", "sword"].includes(variant)) return;
-      if (site.pendingOutput || site.pendingOutputs?.length || simulation.villagers.some((villager) => villager.worksiteId === site.id && villager.cargo?.length)) {
-        setStatus("Zakończ bieżącą dostawę przed zmianą rodzaju produkowanej broni."); return;
-      }
-      site.outputVariant = variant;
-      renderSelectionPanel();
-      setStatus("Zmieniono produkowany towar na: " + (variantNamesForMain[variant] ?? variant) + ".");
-    });
-  });
-  contextContent.querySelector("[data-special-action]")?.addEventListener("click",()=>{const entity=allSelected()[0];if(entity&&!paused)specialAction(entity);});
-  contextContent.querySelector("[data-building-repair]")?.addEventListener("click", () => {
-    const target = allSelected()[0];
-    if (target) repairBuilding(target);
-  });
-  const rationSelect = contextContent.querySelector<HTMLSelectElement>("[data-granary-ration]");
-  rationSelect?.addEventListener("change", () => {
-    if (!paused && gameOutcome === "playing") setRation(Number(rationSelect.value));
-  });
-  contextContent.querySelectorAll<HTMLInputElement>("[data-market-threshold]").forEach((input) => {
-    input.addEventListener("change", () => {
-      if (paused || gameOutcome !== "playing") return;
-      const resource = input.dataset.marketResource as ResourceId;
-      const direction = input.dataset.marketThreshold;
-      if (direction !== "buy" && direction !== "sell") return;
-      const next = { ...marketThresholds[resource] };
-      const target = input.value === "" ? undefined : input.valueAsNumber;
-      next[direction] = target;
-      if (!input.validity.valid || (next.buy !== undefined && next.sell !== undefined && next.buy > next.sell)) {
-        input.value = String(marketThresholds[resource]?.[direction] ?? "");
-        setStatus("Podaj całkowity próg w zakresie 0–" + MARKET_TARGET_MAX + ". Próg zakupu musi być dodatni i nie może przekraczać progu sprzedaży.");
-        return;
-      }
-      if (next.buy === undefined && next.sell === undefined) delete marketThresholds[resource];
-      else marketThresholds[resource] = next;
-      setStatus("Zapisano próg handlu dla towaru: " + RESOURCE_DEFINITIONS[resource].name + ".");
-    });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-market-direction]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (paused) { setStatus("Gra jest wstrzymana — handel jest niedostępny."); return; }
-      const resource = button.dataset.marketResource as ResourceId | undefined;
-      const direction = button.dataset.marketDirection;
-      const quantity = Number(button.dataset.marketQuantity);
-      if (!resource || (direction !== "buy" && direction !== "sell")) return;
-      const result = tradeAtMarket(simulation.logistics, simulation.gold, resource, quantity, direction);
-      simulation.gold = result.gold;
-      syncResourceCounters(simulation);
-      setResources();
-      renderSelectionPanel();
-      setStatus(result.message);
-    });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-gate-toggle]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (paused) return;
-      const gate = entities.find((candidate) => candidate.id === button.dataset.gateToggle);
-      if (!gate || !gate.fortificationKind) return;
-      if (gate.gateOpen && entities.some(unit=>unit.kind==="unit"&&unit.health>0&&worldToCell(world.grid,unit)?.col===gate.gridCol&&worldToCell(world.grid,unit)?.row===gate.gridRow)) {
-        setStatus("Poczekaj, aż jednostki opuszczą pole bramy."); return;
-      }
-      if (setFortificationGate(world.grid, gate, gate.gateOpen !== true)) {
-        renderMinimap();
-        updateSelection();
-        setStatus(gate.gateOpen ? "Brama otwarta — jednostki mogą przejść." : "Brama zamknięta — przejście zablokowane.");
-      }
-    });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-gate-auto]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (paused) return;
-      const gate = entities.find((candidate) => candidate.id === button.dataset.gateAuto);
-      if (!gate || (gate.fortificationKind !== "gate-small" && gate.fortificationKind !== "gate-large" && gate.fortificationKind !== "drawbridge")) return;
-      gate.gateAutoClose = gate.gateAutoClose === false;
-      updateSelection();
-      setStatus(gate.gateAutoClose ? "Automatyczne zamykanie bramy włączone." : "Automatyczne zamykanie bramy wyłączone.");
-    });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-recruit-unit]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const unitClass = button.dataset.recruitUnit as RecruitableUnitClass | undefined;
-      if (unitClass && Object.hasOwn(RECRUITMENT_RECIPES, unitClass)) recruitAtBarracks(unitClass, button.dataset.recruitBuilding);
-    });
-  });
-  contextContent.querySelectorAll<HTMLButtonElement>("[data-hire-mercenary]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const unitClass = button.dataset.hireMercenary as MercenaryUnitClass | undefined;
-      const campId = button.dataset.campId;
-      if (unitClass && campId && Object.hasOwn(RECRUITMENT_RECIPES, unitClass)) recruitAtMercenaryCamp(unitClass, campId);
-    });
-  });
-
+  contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderSessionInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;
 }
 
-function expandSelectedStorage(storageId: string): void {
-  if (paused) { setStatus("Gra jest wstrzymana — rozbudowa magazynu jest niedostępna."); return; }
-  const storage = simulation.logistics.storages.find((candidate) => candidate.id === storageId);
-  const storageEntity = entities.find((entity) => entity.id === storageId);
-  if (!storage || !storageEntity) return;
-  if (totalResource(simulation, "wood") < STORAGE_MODULE_COST.wood || totalResource(simulation, "stone") < STORAGE_MODULE_COST.stone) {
-    setStatus("Rozbudowa wymaga " + STORAGE_MODULE_COST.wood + " drewna i " + STORAGE_MODULE_COST.stone + " kamienia w Składzie.");
-    return;
-  }
-  const parentTile = worldToCell(world.grid, storage);
-  if (!parentTile) { setStatus("Nie można rozbudować magazynu poza siatką mapy."); return; }
-  const attachedModules = [...placedStructures.entries()]
-    .filter(([, record]) => record.storageModuleId === storageId)
-    .map(([id]) => entities.find((entity) => entity.id === id))
-    .filter((entity): entity is GameEntity => !!entity);
-  const anchors = [storageEntity, ...attachedModules];
-  const candidatePoints: { footprint: FootprintPlacement; distance: number }[] = [];
-  const moduleSize = buildingFootprintForId(storage.type + "-module");
-  for (const anchorEntity of anchors) {
-    const anchorCol = anchorEntity.footprintCol ?? worldToCell(world.grid, anchorEntity)?.col;
-    const anchorRow = anchorEntity.footprintRow ?? worldToCell(world.grid, anchorEntity)?.row;
-    const anchorWidth = anchorEntity.footprintWidth ?? buildingFootprintForId(anchorEntity.id).width;
-    const anchorHeight = anchorEntity.footprintHeight ?? buildingFootprintForId(anchorEntity.id).height;
-    if (anchorCol === undefined || anchorRow === undefined) continue;
-    const candidates: { col: number; row: number }[] = [];
-    for (let offset = 0; offset <= anchorWidth - moduleSize.width; offset += 1) {
-      candidates.push(
-        { col: anchorCol + offset, row: anchorRow - moduleSize.height },
-        { col: anchorCol + offset, row: anchorRow + anchorHeight }
-      );
-    }
-    for (let offset = 0; offset <= anchorHeight - moduleSize.height; offset += 1) {
-      candidates.push(
-        { col: anchorCol - moduleSize.width, row: anchorRow + offset },
-        { col: anchorCol + anchorWidth, row: anchorRow + offset }
-      );
-    }
-    for (const candidate of candidates) {
-      const footprint = resolveFootprintPlacement(world.grid, candidate.col, candidate.row, moduleSize);
-      if (!footprint || hasUnitInsideFootprint(footprint)) continue;
-      candidatePoints.push({
-        footprint,
-        distance: Math.hypot(footprint.center.x - anchorEntity.x, footprint.center.y - anchorEntity.y)
-      });
-    }
-  }
-  candidatePoints.sort((a, b) => a.distance - b.distance);
-  const candidate = candidatePoints[0];
-  const point = candidate?.footprint.center;
-  if (!point) { setStatus("Brak wolnego pola bezpośrednio obok magazynu. Oczyść teren przed rozbudową."); return; }
-  if (totalResource(simulation, "wood") < STORAGE_MODULE_COST.wood || totalResource(simulation, "stone") < STORAGE_MODULE_COST.stone) {
-    setStatus("Rozbudowa wymaga obu surowców w Składzie.");
-    return;
-  }
-  spendStoredResource(simulation, "wood", STORAGE_MODULE_COST.wood);
-  spendStoredResource(simulation, "stone", STORAGE_MODULE_COST.stone);
-  stage4BuildingCounter += 1;
-  const module = createStorageBuilding(world.layers.structures, storage.type, stage4BuildingCounter, point.x, point.y, true);
-  if (!candidate || !registerBuildingFootprint(module, candidate.footprint)) {
-    module.group.destroy({ children: true });
-    depositStoredResource(simulation, "stockpile", "wood", STORAGE_MODULE_COST.wood);
-    depositStoredResource(simulation, "stockpile", "stone", STORAGE_MODULE_COST.stone);
-    setResources();
-    setStatus("Nie udało się dołączyć modułu do wolnej krawędzi magazynu.");
-    return;
-  }
-  expandStorage(storage, STORAGE_MODULE_CAPACITY);
-  entities.push(module);
-  placedStructures.set(module.id, { wood: STORAGE_MODULE_COST.wood, stone: STORAGE_MODULE_COST.stone, gold: 0, storageModuleId: storage.id, storageModuleSlots: STORAGE_MODULE_CAPACITY });
-  undoStack.push(module.id);
-  setResources();
-  renderMinimap();
-  updateSelection();
-  setStatus("Dostawiono moduł magazynu. Pojemność " + storage.capacitySlots + " pól.");
-}
 
-function toggleWorksite(worksiteId: string): void {
-  if (paused) { setStatus("Gra jest wstrzymana — nie można zmieniać pracy budynku."); return; }
-  const site = simulation.worksites.find((candidate) => candidate.id === worksiteId);
-  if (!site) return;
-  const linkedOx = site.productionType === "quarry"
-    ? simulation.worksites.find((candidate) => candidate.oxTetherFor === site.id)
-    : undefined;
-  const hasCargo = simulation.villagers.some((villager) =>
-    (villager.worksiteId === worksiteId || villager.worksiteId === linkedOx?.id || villager.returnWorksiteId === worksiteId) && !!villager.cargo?.length
-  );
-  if (site.enabled !== false && hasCargo) { setStatus("Pracownik niesie towar — poczekaj na zakończenie dostawy."); return; }
-  const resume = site.enabled === false;
-  if (!setWorksiteEnabled(simulation, worksiteId, resume)) return;
-  if (linkedOx) setWorksiteEnabled(simulation, linkedOx.id, resume);
-  if (site.oxTetherFor) {
-    const quarry = simulation.worksites.find((candidate) => candidate.id === site.oxTetherFor);
-    if (quarry) setWorksiteEnabled(simulation, quarry.id, resume);
-  }
-  updateVillagerVisuals(0);
-  updateSelection();
-  setStatus(resume
-    ? "Wznowiono pracę budynku. Wolni chłopi zostaną przydzieleni automatycznie."
-    : "Wstrzymano pracę budynku. Pracownicy wracają do ogniska.");
-}
 
 function updateSelection(): void {
   selectionOverlay.setSelection(allSelected());
@@ -1439,83 +659,23 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
   setStatus(`Wybrano: ${entity.name}.`);
 }
 
-function setMoveOrder(unit:GameEntity,x:number,y:number,queued:boolean):boolean{return orderMove(unit,x,y,queued,leaveGarrison);}
 function issueFormationOrder(x: number, y: number, queued: boolean): void {
-  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"move",ids,x,y,queued});return;}
-  if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
-  const units = selectedUnits();
-  if (!units.length) { setStatus("Najpierw zaznacz własne jednostki."); return; }
-  const slots = formationDestinations(world.grid, units, {x,y});
-  for (const {unit,point} of slots) setMoveOrder(unit,point.x,point.y,queued);
-  setStatus(slots.length === units.length
-    ? (queued ? "Dodano rozkaz do kolejki: " : "Rozkaz marszu: ") + slots.length + " jednostek."
-    : "Wolne miejsca w formacji: " + slots.length + "/" + units.length + ".");
+  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"move",ids,x,y,queued});return;
 }
 
 function issueAttackOrder(target: GameEntity): void {
-  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack",ids,target:target.id});return;}
-  if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
-  const units = selectedUnits();
-  if (units.length === 0) {
-    setStatus("Zaznacz własne jednostki, aby wydać rozkaz ataku.");
-    return;
-  }
-  for(const unit of units)orderAttack(world.grid,unit,target,leaveGarrison);
-  setStatus(`Rozkaz ataku: ${units.length} jednostek atakuje ${target.name}.`);
+  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack",ids,target:target.id});return;
 }
 
 function issueAttackMove(x: number, y: number): void {
-  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack-move",ids,x,y});setMode("select");return;}
-  if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); setMode("select"); return; }
-  const units = selectedUnits();
-  if (units.length === 0) {
-    setStatus("Najpierw zaznacz własne jednostki.");
-    setMode("select");
-    return;
-  }
-  const slots = formationDestinations(world.grid, units, {x,y});
-  for(const {unit,point} of slots)orderAttackMove(unit,point,leaveGarrison);
-  setStatus("Atak w ruchu: " + slots.length + "/" + units.length + " jednostek.");
-  setMode("select");
-}
-
-function stopUnits(): void {
-  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"stop",ids});return;}
-  if (paused) { setStatus("Gra jest wstrzymana — rozkazy są niedostępne."); return; }
-  for(const unit of selectedUnits())orderStop(unit);
-  updateSelection();
-  setStatus("Rozkaz STOP: wybrane jednostki zatrzymały się.");
-}
-
-function setUnitStance(stance: "stand-ground" | "defensive" | "aggressive"): void {
-  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"stance",ids,stance});return;}
-  if (paused) { setStatus("Gra jest wstrzymana — zmiana postaw jest niedostępna."); return; }
-  const units = selectedUnits();
-  if (units.length === 0) { setStatus("Najpierw zaznacz własne jednostki."); return; }
-  for(const unit of units)orderStance(unit,stance);
-  const labels = {
-    "stand-ground": "Utrzymać pozycję",
-    defensive: "Postawa obronna",
-    aggressive: "Postawa agresywna"
-  };
-  updateSelection();
-  setStatus(labels[stance] + ": zmieniono postawę " + units.length + " jednostek.");
-}
-
-function holdUnits(): void {
-  setUnitStance("stand-ground");
-}
-
-function runSelectionCommand(command: string): void {
-  if (command === "stop") stopUnits();
-  else if (command === "hold") holdUnits();
-  else if (command === "attack-move") setMode("attack-move");
+  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack-move",ids,x,y});setMode("select");return;
 }
 
 
-const STAGE4_STORAGE_TYPES: Record<string, StorageType> = { stockpile: "stockpile", granary: "granary", armory: "armory" };
-const STAGE4_PRODUCTION_TYPES = Object.keys(PRODUCTION_RECIPES) as ProductionType[];
-const STAGE4_BUILDING_IDS = ["stockpile", "granary", "armory", "market", "ox-tether", ...STAGE4_PRODUCTION_TYPES];
+
+
+
+
 const FORTIFICATION_BUILDING_IDS = ["wall-high", "wall-low", "gate-small", "gate-large", "moat-plan", "bridge", "drawbridge"];
 const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
   "wall-high": "wall-high", "wall-low": "wall-low",
@@ -1523,377 +683,22 @@ const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
   bridge: "bridge", drawbridge:"drawbridge"
 };
 
-function stage4PlacementPoint(itemId:string,x:number,y:number){return resolveProductionPlacement(world.grid,entities,simulation,activeMap.hunting,itemId,x,y);}
-function placeStage4Building(itemId: string, x: number, y: number): void {
-  if (paused) { setStatus("Gra jest wstrzymana — budowanie jest niedostępne."); return; }
-  const cost = STAGE4_BUILD_COSTS[itemId];
-  const placement = stage4PlacementPoint(itemId, x, y);
-  if (!cost || !placement) {
-    setStatus("Nieprawidłowe miejsce. Sprawdź wymagany teren, złoże, oazę lub wolne miejsce obok innych budynków.");
-    return;
-  }
-  if (totalResource(simulation, "wood") < cost.wood || totalResource(simulation, "stone") < cost.stone || simulation.gold < cost.gold) {
-    setStatus("Brakuje surowców w Składzie lub złota w skarbcu.");
-    return;
-  }
-  if(!spendConstruction(simulation,cost))return;
-  stage4BuildingCounter += 1;
-  let building: GameEntity;
-  const storageType = STAGE4_STORAGE_TYPES[itemId];
-  const record: PlacedStructureCost = { wood: cost.wood, stone: cost.stone, gold: cost.gold };
-  building=storageType?createStorageBuilding(world.layers.structures,storageType,stage4BuildingCounter,placement.point.x,placement.point.y):createProductionBuilding(world.layers.structures,itemId as LogisticsBuildingType,stage4BuildingCounter,placement.point.x,placement.point.y);
-  entities.push(building);
-  if (!registerBuildingFootprint(building, placement.footprint)) {
-    const index = entities.indexOf(building);
-    if (index >= 0) entities.splice(index, 1);
-    building.group.destroy({ children: true });
-    if (cost.wood) depositStoredResource(simulation, "stockpile", "wood", cost.wood);
-    if (cost.stone) depositStoredResource(simulation, "stockpile", "stone", cost.stone);
-    simulation.gold += cost.gold;
-    if (storageType) removeStorage(simulation.logistics, building.id);
-    setResources();
-    setStatus("Nie udało się zarezerwować pól pod budynek; zwrócono surowce.");
-    return;
-  }
-  Object.assign(record,attachConstruction(simulation,building,itemId,placement.source));
-  placedStructures.set(building.id, record);
-  undoStack.push(building.id);
-  syncResourceCounters(simulation);
-  updateVillagerVisuals(0);
-  setResources();
-  replaceSelection([building]);
-  setMode("select");
-  renderMinimap();
-  const note = storageType
-    ? "Utworzono fizyczny magazyn. Pojemność początkowa: " + DEFAULT_STORAGE_CAPACITY + " pól."
-    : itemId === "market" ? "Ustaw progi automatycznego zakupu i sprzedaży w panelu targowiska." : "Załoga została przydzielona. Produkcja czeka na surowce i wolne miejsce w magazynie.";
-  setStatus(building.name + " wzniesiono. " + note);
-}
 
 
-function placeFortification(itemId: string, x: number, y: number): void {
-  if (paused || gameOutcome !== "playing") { setStatus("Fortyfikacje można stawiać wyłącznie w aktywnej rozgrywce."); return; }
-  const kind = FORTIFICATION_KIND_BY_ITEM[itemId];
-  if (!kind) return;
-  const tile = worldToCell(world.grid, { x, y });
-  const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  if (!tile || !point || !canPlaceFortification(world.grid, tile.col, tile.row, kind) ||
-      (kind === "moat-plan" && !isDiggableTerrain(tile.terrain)) ||
-      ((kind === "bridge" || kind === "drawbridge") && !isMoatBridgeSite(tile.col, tile.row))) {
-    setStatus(kind === "moat-plan"
-      ? "Plan fosy wymaga wolnego pola suchego gruntu."
-      : kind === "bridge"
-        ? "Most można położyć tylko na wykopanej fosie."
-        : "Fortyfikacja wymaga wolnego, przechodniego pola możliwego do zabudowy.");
-    return;
-  }
-  if (isFortificationSiteOccupied(kind, tile, point)) {
-    setStatus("To pole jest już zajęte.");
-    return;
-  }
-  const cost = FORTIFICATION_COSTS[kind];
-  if (totalResource(simulation, "wood") < cost.wood || totalResource(simulation, "stone") < cost.stone || simulation.gold < cost.gold) {
-    setStatus("Brakuje surowców w fizycznym Składzie.");
-    return;
-  }
-  if (cost.wood && !spendStoredResource(simulation, "wood", cost.wood)) return;
-  if (cost.stone && !spendStoredResource(simulation, "stone", cost.stone)) {
-    if (cost.wood) depositStoredResource(simulation, "stockpile", "wood", cost.wood);
-    setResources();
-    return;
-  }
-  simulation.gold -= cost.gold;
-  fortificationCounter += 1;
-  const id = kind === "moat" ? "moat-" + fortificationCounter : kind + "-" + fortificationCounter;
-  const fortified = createFortification(world.layers.structures, world.grid, id, kind, tile.col, tile.row);
-  if (!fortified) {
-    if (cost.wood) depositStoredResource(simulation, "stockpile", "wood", cost.wood);
-    if (cost.stone) depositStoredResource(simulation, "stockpile", "stone", cost.stone);
-    simulation.gold += cost.gold;
-    fortificationCounter -= 1;
-    setResources();
-    setStatus("Nie udało się utworzyć fortyfikacji; surowce zwrócono.");
-    return;
-  }
-  entities.push(fortified);
-  if (kind === "moat-plan" || kind === "moat") invalidateTerrainVisuals();
-  if (kind === "bridge" || kind === "drawbridge") {
-    const moat = entities.find((entity) => entity.fortificationKind === "moat" &&
-      entity.gridCol === tile.col && entity.gridRow === tile.row);
-    if (moat) finishMoatWork(moat.id);
-  }
-  placedStructures.set(id, { wood: cost.wood, stone: cost.stone, gold: cost.gold });
-  undoStack.push(id);
-  syncResourceCounters(simulation);
-  setResources();
-  replaceSelection([fortified]);
-  setMode("select");
-  renderMinimap();
-  setStatus(kind === "moat-plan"
-    ? "Wyznaczono pole fosy. Zaznacz włóczników, pałkarzy lub niewolników i kliknij plan, aby rozpocząć kopanie."
-    : kind === "bridge"
-      ? "Wzniesiono most. Ruch przez wykopaną fosę jest ponownie otwarty."
-      : fortified.name + " wzniesiono. Odcinek blokuje ruch na zajętym polu siatki.");
-}
 
 function wallAt(point:{x:number;y:number}):GameEntity|undefined {
   const tile=worldToCell(world.grid,point);
   return entities.find(e=>e.team==="player"&&e.health>0&&e.gridCol===tile?.col&&e.gridRow===tile?.row&&(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low"));
 }
-function canPlaceSpecial(type:string,point:{x:number;y:number}):boolean {
-  const spec=specialSpec(type), footprint=resolveStructureFootprint(type,point);
-  if(!spec||!footprint||hasUnitInsideFootprint(footprint))return false;
-  if(type==="stairs"&&!entities.some(e=>e.team==="player"&&e.health>0&&(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low")&&distance(e,footprint.center)<=world.grid.tileWidth*1.1))return false;
-  return totalResource(simulation,"wood")>=spec.wood&&totalResource(simulation,"stone")>=spec.stone&&simulation.gold>=spec.gold&&(type!=="tar-pit"||totalResource(simulation,"pitch")>=1);
-}
-function placeSpecialBuilding(type:SpecialBuildingType,point:{x:number;y:number}):void {
-  if(paused||gameOutcome!=="playing"||!canPlaceSpecial(type,point)){setStatus("Brak miejsca, surowców lub wymaganej sąsiedniej fortyfikacji.");return;}
-  const spec=specialSpec(type)!, footprint=resolveStructureFootprint(type,point)!;
-  const building=createSpecialBuilding(world.layers.structures,type,++specialBuildingCounter,footprint.center.x,footprint.center.y);
-  if(!registerBuildingFootprint(building,footprint)){building.group.destroy({children:true});return;}
-  const costs:[ResourceId,number][]=[["wood",spec.wood],["stone",spec.stone],["pitch",type==="tar-pit"?1:0]];
-  const spent:[ResourceId,number][]=[];
-  for(const [resource,amount] of costs){
-    if(!amount)continue;
-    if(!spendStoredResource(simulation,resource,amount)){
-      for(const [r,n] of spent)storeResource(simulation,"stockpile",r,n);
-      releaseBuildingFootprint(world.grid,building);building.group.destroy({children:true});setResources();return;
-    }
-    spent.push([resource,amount]);
-  }
-  simulation.gold-=spec.gold;
-  entities.push(building);placedStructures.set(building.id,{wood:spec.wood,stone:spec.stone,gold:spec.gold});
-  undoStack.push(building.id);syncResourceCounters(simulation);setResources();replaceSelection([building]);setMode("select");renderMinimap();
-  setStatus(building.name+" wzniesiono. "+spec.note);
-}
-function paintCrenellations(wall:GameEntity):void {
-  addGlyph(wall.group,{char:"▦",x:0,y:-4,size:14,color:"#e2ddcb",material:"building",weight:"bold",visualLift:8});
-}
-function placeCrenellations(point:{x:number;y:number}):void {
-  const wall=wallAt(point);
-  if(paused||gameOutcome!=="playing"||!wall||wall.crenellated||!spendStoredResource(simulation,"stone",5)){setStatus("Blanki wymagają własnego muru bez blanków i 5 kamienia.");return;}
-  wall.crenellated=true;wall.maxHealth+=100;wall.health+=100;paintCrenellations(wall);
-  const cost=placedStructures.get(wall.id);if(cost)cost.stone+=5;
-  setResources();replaceSelection([wall]);setMode("select");setStatus("Mur wzmocniono blankami.");
-}
-function placeWatchtower(x: number, y: number): void {
-  if (paused) { setStatus("Gra jest wstrzymana — budowanie jest niedostępne."); return; }
-  if (wood < WATCHTOWER_COST.wood || stone < WATCHTOWER_COST.stone) {
-    setStatus("Brakuje surowców: wieża wymaga 70 drewna i 30 kamienia.");
-    return;
-  }
-  if (x < 40 || y < 40 || x > WORLD_SIZE.width - 40 || y > WORLD_SIZE.height - 40) {
-    setStatus("Nie można budować poza granicami mapy.");
-    return;
-  }
-  const buildTile = worldToCell(world.grid, { x, y });
-  const buildPoint = buildTile ? worldPositionForCell(world.grid, buildTile.col, buildTile.row) : null;
-  const footprint = buildPoint ? resolveStructureFootprint("watchtower", buildPoint) : null;
-  if (!buildPoint || !footprint || hasUnitInsideFootprint(footprint)) {
-    setStatus("Teren lub obszar pod wieżę jest zajęty. Wybierz wolny fragment siatki.");
-    return;
-  }
 
-  if (totalResource(simulation, "wood") < WATCHTOWER_COST.wood || totalResource(simulation, "stone") < WATCHTOWER_COST.stone) {
-    setStatus("Surowce muszą znajdować się fizycznie w Składzie.");
-    return;
-  }
-  spendStoredResource(simulation, "wood", WATCHTOWER_COST.wood);
-  spendStoredResource(simulation, "stone", WATCHTOWER_COST.stone);
-  towerCounter += 1;
-  const tower = createWatchtower(world.layers.structures, footprint.center.x, footprint.center.y, towerCounter);
-  if (!registerBuildingFootprint(tower, footprint)) {
-    tower.group.destroy({ children: true });
-    depositStoredResource(simulation, "stockpile", "wood", WATCHTOWER_COST.wood);
-    depositStoredResource(simulation, "stockpile", "stone", WATCHTOWER_COST.stone);
-    setResources();
-    setStatus("Nie udało się zarezerwować pól pod wieżę; zwrócono surowce.");
-    return;
-  }
-  entities.push(tower);
-  placedStructures.set(tower.id, { ...WATCHTOWER_COST });
-  undoStack.push(tower.id);
-  setResources();
-  replaceSelection([tower]);
-  setMode("select");
-  setStatus("Wieża strażnicza wzniesiona.");
-}
 
-function placeTownBuilding(itemId: string, x: number, y: number): void {
-  if (paused) { setStatus("Gra jest wstrzymana — budowanie jest niedostępne."); return; }
-  const types: Record<string, TownBuildingType> = {
-    hovel: "hovel", chapel: "chapel", church: "church", cathedral: "cathedral", inn: "inn",
-    "good-things": "good", "bad-things": "bad", "mercenary-post": "mercenary-camp"
-  };
-  const type = types[itemId];
-  if (!type) { setStatus("Ta budowla nie jest jeszcze dostępna."); return; }
-  const cost = TOWN_BUILD_COSTS[type];
-  if (simulation.wood < cost.wood || simulation.gold < cost.gold) {
-    setStatus("Brakuje surowców: " + (cost.wood ? cost.wood + " drewna " : "") + (cost.gold ? cost.gold + " złota" : "") + ".");
-    return;
-  }
-  if (x < 40 || y < 40 || x > WORLD_SIZE.width - 40 || y > WORLD_SIZE.height - 40) {
-    setStatus("Nie można budować poza granicami mapy.");
-    return;
-  }
-  const tile = worldToCell(world.grid, { x, y });
-  const probe = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-  const footprint = probe ? resolveStructureFootprint(itemId, probe) : null;
-  if (!probe || !footprint || hasUnitInsideFootprint(footprint)) {
-    setStatus("Teren lub obszar pod budynek jest zajęty. Wybierz wolny fragment siatki.");
-    return;
-  }
-  const point = footprint.center;
-
-  townBuildingCounter += 1;
-  const building = createTownBuilding(world.layers.structures, type, townBuildingCounter, point.x, point.y);
-  if (!registerBuildingFootprint(building, footprint)) {
-    building.group.destroy({ children: true });
-    setStatus("Nie udało się zarezerwować pól pod budynek.");
-    return;
-  }
-  entities.push(building);
-  if (cost.wood && !spendStoredResource(simulation, "wood", cost.wood)) {
-    releaseBuildingFootprint(world.grid, building);
-    building.group.destroy({ children: true });
-    entities.splice(entities.indexOf(building), 1);
-    setStatus("Drewno musi znajdować się fizycznie w Składzie.");
-    return;
-  }
-  simulation.gold -= cost.gold;
-
-  const record: PlacedStructureCost = { wood: cost.wood, stone: 0, gold: cost.gold };
-  Object.assign(record,attachConstruction(simulation,building,type));
-  placedStructures.set(building.id, record);
-  undoStack.push(building.id);
-  syncPopulationCounters(simulation);
-  updateVillagerVisuals(0);
-  setResources();
-  replaceSelection([building]);
-  setMode("select");
-  renderMinimap();
-  const placementNote = type === "hovel"
-    ? "Pojemność mieszkalna +8."
-    : type === "good" || type === "bad"
-      ? "Współczynnik strachu: " + simulation.fear + "."
-      : type === "inn"
-        ? "Karczmarz obsadza gospodę. Dostawy piwa ze Składu zostaną uruchomione w etapie 4."
-        : type === "mercenary-camp"
-          ? "Obóz jest gotowy do wynajmowania pojedynczych żołnierzy za złoto."
-          : "Miejsce pracy dla kapłana utworzone.";
-  setStatus(building.name + " wzniesiono. " + placementNote);
-}
-
-function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean {
-  const cost = placedStructures.get(entity.id);
-  if (!cost) return false;
-  if(entity.fortificationKind==="moat"&&entities.some(e=>(e.fortificationKind==="bridge"||e.fortificationKind==="drawbridge")&&e.gridCol===entity.gridCol&&e.gridRow===entity.gridRow)){setStatus("Najpierw usuń most.");return false;}
-  const index = entities.findIndex((candidate) => candidate.id === entity.id);
-  if (index < 0) return false;
-  const storage = cost.storageId
-    ? simulation.logistics.storages.find((candidate) => candidate.id === cost.storageId)
-    : undefined;
-  if (storage && (Object.values(storage.inventory).some((amount) => (amount ?? 0) > 0) ||
-      simulation.villagers.some((villager) => villager.targetStorageId === storage.id && !!villager.cargo?.length))) {
-    setStatus("Nie można zburzyć magazynu, który zawiera towary lub jest celem aktywnej dostawy.");
-    return false;
-  }
-  if (cost.storageModuleId) {
-    const parentStorage = simulation.logistics.storages.find((candidate) => candidate.id === cost.storageModuleId);
-    const slots = cost.storageModuleSlots ?? STORAGE_MODULE_CAPACITY;
-    if (!parentStorage || storageUsedSlots(parentStorage) > parentStorage.capacitySlots - slots) {
-      setStatus("Nie można zdjąć modułu: towary zajmują jeszcze jego pola. Najpierw opróżnij magazyn.");
-      return false;
-    }
-  }
-  const worksite = cost.worksiteId ? simulation.worksites.find((site) => site.id === cost.worksiteId) : undefined;
-  if (worksite && (worksite.pendingOutput || worksite.pendingOutputs?.length || simulation.villagers.some((villager) =>
-    (villager.worksiteId === worksite.id || villager.returnWorksiteId === worksite.id) && !!villager.cargo?.length
-  ))) {
-    setStatus("Pracownik lub budynek ma niedostarczony towar. Poczekaj na zakończenie transportu.");
-    return false;
-  }
-  if (worksite?.productionType === "quarry" && simulation.worksites.some((site) => site.oxTetherFor === worksite.id)) {
-    setStatus("Najpierw usuń przypisane uwiązy wołów.");
-    return false;
-  }
-  const refundWood = Math.floor(cost.wood * refundRatio);
-  const refundStone = Math.floor(cost.stone * refundRatio);
-  const refundTargets: { resource: ResourceId; amount: number; storageId: string }[] = [];
-  for (const [resource, amount] of [["wood", refundWood], ["stone", refundStone]] as [ResourceId, number][]) {
-    if (amount <= 0) continue;
-    const destination = simulation.logistics.storages.find((candidate) =>
-      candidate.type === RESOURCE_DEFINITIONS[resource].storage && candidate.id !== cost.storageId && canStoreResource(candidate, resource, amount)
-    );
-    if (!destination) {
-      setStatus("Brak wolnego miejsca w magazynie na zwrot kosztów. Opróżnij lub rozbuduj magazyn.");
-      return false;
-    }
-    refundTargets.push({ resource, amount, storageId: destination.id });
-  }
-  for (const refund of refundTargets) depositStoredResource(simulation, refund.storageId, refund.resource, refund.amount);
-  releaseGarrisonOf(entity);
-  if (entity.fortificationKind) {
-    removeFortificationFromTile(world.grid, entity);
-    if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") invalidateTerrainVisuals();
-  }
-  else releaseBuildingFootprint(world.grid, entity);
-  entities.splice(index, 1);
-  selectedIds.delete(entity.id);
-  entity.group.destroy({ children: true });
-  simulation.gold += Math.floor(cost.gold * refundRatio);
-  detachConstruction(simulation,cost);
-  if (cost.storageModuleId) {
-    const parentStorage = simulation.logistics.storages.find((candidate) => candidate.id === cost.storageModuleId);
-    if (parentStorage) {
-      parentStorage.capacitySlots -= cost.storageModuleSlots ?? STORAGE_MODULE_CAPACITY;
-      parentStorage.moduleCount = Math.max(0, parentStorage.moduleCount - 1);
-    }
-  }
-  placedStructures.delete(entity.id);
-  const stackIndex = undoStack.lastIndexOf(entity.id);
-  if (stackIndex >= 0) undoStack.splice(stackIndex, 1);
-  syncPopulationCounters(simulation);
-  syncResourceCounters(simulation);
-  updateVillagerVisuals(0);
-  setResources();
-  updateSelection();
-  renderMinimap();
-  return true;
-}
 
 function undoLastBuild(): void {
-  if(networkRuntime){void sendNetwork({type:"undo-build"});return;}
-  if (paused) { setStatus("Gra jest wstrzymana — cofanie budowy jest niedostępne."); return; }
-  const id = undoStack[undoStack.length - 1];
-  if (!id) { setStatus("Nie ma budowy do cofnięcia."); return; }
-  const entity = entities.find((candidate) => candidate.id === id);
-  if (!entity) {
-    undoStack.pop();
-    setStatus("Ostatnia budowla nie istnieje — nie można jej cofnąć.");
-    return;
-  }
-  if (!removePlacedStructure(entity, 1)) return;
-  setMode("select");
-  setStatus("Cofnięto ostatnią budowę. Zwrócono 100% kosztów.");
+  void sendNetwork({type:"undo-build"});return;
 }
 
 function demolishAt(x: number, y: number): void {
-  if(networkRuntime){const e=findEntityAt(x,y);if(e?.team==="player"&&e.kind==="building")void sendNetwork({type:"demolish",building:e.id});return;}
-  if (paused) { setStatus("Gra jest wstrzymana — burzenie jest niedostępne."); return; }
-  const entity = findEntityAt(x, y);
-  if (!entity || entity.kind !== "building" || entity.team !== "player") {
-    setStatus("Wskaż własną budowlę, aby ją zburzyć.");
-    return;
-  }
-  if (!placedStructures.has(entity.id)) {
-    setStatus("Koszt tej budowli nie jest zapisany w prototypie — nie zostanie usunięta bez znanej kwoty zwrotu.");
-    return;
-  }
-  if (removePlacedStructure(entity, 0.5)) {
-    setMode("select");
-    setStatus("Zburzono " + entity.name + ". Zwrócono 50% kosztów surowcowych.");
-  }
+  const e=findEntityAt(x,y);if(e?.team==="player"&&e.kind==="building")void sendNetwork({type:"demolish",building:e.id});return;
 }
 
 function handleLeftClick(clientX: number, clientY: number, additive: boolean, toggle: boolean): void {
@@ -1903,15 +708,8 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
-    if(networkRuntime){if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendNetwork({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;}
-    if (selectedBuildItemId === "watchtower") placeWatchtower(point.x, point.y);
-    else if (selectedBuildItemId === "crenellations") placeCrenellations(point);
-    else if (specialBuildingType(selectedBuildItemId ?? "")) placeSpecialBuilding(specialBuildingType(selectedBuildItemId ?? "")!, point);
-    else if (FORTIFICATION_BUILDING_IDS.includes(selectedBuildItemId ?? "")) placeFortification(selectedBuildItemId ?? "", point.x, point.y);
-    else if (STAGE4_BUILDING_IDS.includes(selectedBuildItemId ?? "")) placeStage4Building(selectedBuildItemId ?? "", point.x, point.y);
-    else placeTownBuilding(selectedBuildItemId ?? "", point.x, point.y);
-    return;
-  }
+    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendNetwork({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;
+}
   if (mode === "demolish") {
     demolishAt(point.x, point.y);
     return;
@@ -2137,7 +935,7 @@ function centerCamera(): void {
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
     applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
-  if(networkState){const keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep");if(keep)centerCameraOnPoint(keep);}else if(activeMap.id===1)centerCameraOnPoint(activeMap.start.keep);else worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
+  const keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep");if(keep)centerCameraOnPoint(keep);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
   minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
@@ -2263,107 +1061,15 @@ function closeDialog(): void {
 }
 
 function renderReports(): void {
-  if(networkState){openDialog("RAPORTY","GOSPODARKA",sessionReports(networkState));return;}
-  const modifiers = getPopularityModifiers(simulation);
-  const ration = simulation.food <= 0 ? 0 : simulation.ration;
-  const monthlyFoodPerVillager: Record<number, number> = { 0: 0, 0.5: 0.1, 1: 0.2, 1.5: 0.32, 2: 0.4 };
-  const requestedFood = simulation.population * monthlyFoodPerVillager[ration];
-  const foodConsumed = Math.min(simulation.food, requestedFood);
-  const foodShortage = requestedFood > simulation.food + 0.0001;
-  const taxRule = TAX_RULES[simulation.tax];
-  const bribe = simulation.tax.startsWith("bribe-");
-  const bribeCost = bribe && simulation.bribeCostPerVillager !== null
-    ? simulation.population * simulation.bribeCostPerVillager : 0;
-  const bribePaid = bribe && simulation.bribeCostPerVillager !== null && simulation.gold >= bribeCost;
-  const goldDelta = bribe ? (bribePaid ? -bribeCost : 0) : simulation.population * taxRule.goldPerVillager;
-  const projected = Math.max(0, Math.min(100, simulation.popularity + modifiers.total));
-  const army = entities.filter((entity) => entity.kind === "unit" && entity.team === "player");
-  const armyByType = new Map<string, number>();
-  for (const unit of army) {
-    const type = unit.unitClass ?? unit.role;
-    armyByType.set(type, (armyByType.get(type) ?? 0) + 1);
-  }
-  const armyRows = [...armyByType.entries()].map(([type, count]) =>
-    '<div class="dialog-row"><span>' + type + '</span><b>' + count + '</b></div>'
-  ).join("") || '<p class="dialog-note">Brak jednostek w armii.</p>';
-  const storageRows = simulation.logistics.storages.map((storage) => {
-    const contents = (Object.entries(storage.inventory) as [ResourceId, number][])
-      .filter(([, amount]) => amount > 0)
-      .map(([resource, amount]) => RESOURCE_DEFINITIONS[resource].name + " " + wholeStock(amount))
-      .join(" · ") || "pusty";
-    return '<div class="dialog-row"><span>' + storage.id + ' · ' + storage.type + '</span><b>' + storageUsedSlots(storage) + '/' + storage.capacitySlots + ' pól · ' + contents + '</b></div>';
-  }).join("");
-  const productionRows = simulation.worksites.filter((site) => site.productionType).map((site) => {
-    const recipe = PRODUCTION_RECIPES[site.productionType!];
-    const status = site.enabled === false ? "wstrzymano" : site.waitingReason ?? wholeProgress(((site.productionProgress ?? 0) / recipe.cycleSeconds) * 100) + "% cyklu";
-    return '<div class="dialog-row"><span>' + recipe.name + ' · ' + site.workerIds.length + '/' + recipe.workers + ' prac.</span><b>' + status + '</b></div>';
-  }).join("") || '<p class="dialog-note">Brak uruchomionych łańcuchów produkcji.</p>';
-  const formatModifier = signedWhole;
-  const rows = [
-    ["Racje żywnościowe", modifiers.ration],
-    ["Różnorodność żywności", modifiers.variety],
-    [bribe ? "Łapówki" : "Podatki", modifiers.tax],
-    ["Piwo · obsługa przez gospody", modifiers.beer],
-    ["Religia · bonus stały", modifiers.religionPassive],
-    ["Błogosławieństwa kapłanów", modifiers.blessings],
-    ["Współczynnik strachu", modifiers.fear]
-  ].map(([label, value]) => '<div class="dialog-row"><span>' + label + '</span><b>' + formatModifier(Number(value)) + '</b></div>').join("");
-  const employed = simulation.villagers.filter((villager) => villager.status === "working" || villager.status === "walking-to-work").length;
-  const priests = simulation.villagers.filter((villager) => villager.role === "priest" && villager.status !== "leaving").length;
-  const activeSites = simulation.worksites.filter((site) => site.workerIds.length >= site.requiredWorkers).length;
-  const goodCount = simulation.fearObjects.filter((object) => object.kind === "good").length;
-  const badCount = simulation.fearObjects.filter((object) => object.kind === "bad").length;
-  const rationNames: Record<number, string> = { 0: "Brak", 0.5: "Połowa", 1: "Normalne", 1.5: "Dodatkowe", 2: "Podwójne" };
-  const historyRows = simulation.monthlyHistory.slice(-12).map((report) =>
-    '<div class="dialog-row"><span>M' + (report.month - 1) + ' · ' + report.population + ' mieszk. · ' +
-      report.unemployed + ' bezrob.</span><b>Popularność ' + signedWhole(report.popularityChange) + ' · Żywność −' + wholeNumber(report.foodConsumed) +
-      ' · Podatki ' + signedWhole(report.taxes) +
-      (report.bribeCost ? ' · Łapówka −' + wholeNumber(report.bribeCost) : '') + '</b></div>'
-  ).join("");
-  const historyMarkup = historyRows
-    ? historyRows
-    : '<p class="dialog-note">Brak rozliczonych miesięcy. Historia będzie wypełniać się po kolejnych 30 sekundach symulacji (z uwzględnieniem prędkości gry).</p>';
-  openDialog("KSIĘGA RAPORTÓW", "BILANS BIEŻĄCY · PROGNOZA I OSTATNIE 12 MIESIĘCY",
-    '<div class="dialog-grid">' +
-      '<div class="dialog-stat"><small>OBECNA POPULARNOŚĆ</small><b>' + wholeNumber(simulation.popularity) + '/100</b></div>' +
-      '<div class="dialog-stat"><small>PROGNOZA PO NASTĘPNYM TICKU</small><b>' + wholeNumber(projected) + '/100</b></div>' +
-      '<div class="dialog-stat"><small>MIESZKAŃCY / MIEJSCA</small><b>' + simulation.population + '/' + simulation.housing + '</b></div>' +
-      '<div class="dialog-stat"><small>BEZROBOTNI PRZY OGNISKU</small><b>' + simulation.unemployed + '/24</b></div>' +
-      '<div class="dialog-stat"><small>PRACUJĄCY / MIEJSCA PRACY</small><b>' + employed + ' / ' + simulation.worksites.reduce((sum, site) => sum + site.requiredWorkers, 0) + '</b></div>' +
-      '<div class="dialog-stat"><small>KAPŁANI / BŁOGOSŁAWIEŃSTWA</small><b>' + priests + ' / ' + Math.round(simulation.blessedShare * 100) + '%</b></div>' +
-      '<div class="dialog-stat"><small>ŻYWNOŚĆ · RACJE ' + (rationNames[ration] ?? "brak") + '</small><b>' + wholeNumber(foodConsumed) + (foodShortage ? ' · NIEDOBÓR' : '') + '</b></div>' +
-      '<div class="dialog-stat"><small>ZŁOTO · BILANS Z PODATKÓW</small><b>' + signedWhole(goldDelta) + '</b></div>' +
-    '</div><h3>Składniki popularności</h3>' + rows +
-    '<h3>Praca i strach</h3>' +
-    '<div class="dialog-row"><span>Obsadzone miejsca pracy</span><b>' + activeSites + '/' + simulation.worksites.length + '</b></div>' +
-    '<div class="dialog-row"><span>Dobre rzeczy / złe rzeczy</span><b>' + goodCount + ' / ' + badCount + '</b></div>' +
-    '<div class="dialog-row"><span>Poziom strachu</span><b>' + formatModifier(simulation.fear) + '/5</b></div>' +
-    '<div class="dialog-row"><span>Wydajność pracy</span><b>' + Math.round(getFearWorkMultiplier(simulation.fear) * 100) + '%</b></div>' +
-    '<div class="dialog-row"><span>Mnożnik obrażeń własnego wojska</span><b>' + Math.round(getFearDamageMultiplier(simulation.fear) * 100) + '%</b></div>' +
-    '<h3>Magazyny i towary · fizyczne pola</h3>' + storageRows +
-    '<h3>Produkcja i logistyka</h3>' + productionRows +
-    '<h3>Stan armii · według typów</h3>' + armyRows +
-    '<h3>Historia · ostatnie 12 rozliczeń</h3>' + historyMarkup +
-    '<p class="dialog-note">Towary zajmują ograniczone pola magazynów. Pracownicy przewożą je pieszo; produkcja czeka, gdy brakuje wejścia lub wolnego pola w magazynie docelowym. Przyrost ludności zatrzymuje się przy popularności poniżej 50, braku miejsca albo 24 bezrobotnych przy ognisku. Żołnierze nie zajmują miejsc mieszkalnych i nie zużywają racji. Koszt łapówek pozostaje nieaktywny, dopóki nie zostanie skonfigurowany.</p>');
+  openDialog("RAPORTY","GOSPODARKA",sessionReports(networkState));return;
 }
 
 function openRanking(): void {
-  if(networkState){openDialog("TABELA WYNIKÓW","SIŁA WOJSK I WŁADCY",sessionRanking(networkState));return;}
-  const ownArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "player").length;
-  const enemyArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "enemy").length;
-  const playerLord = entities.some((entity) => entity.lordSide === "player" && entity.health > 0);
-  const enemyLord = entities.some((entity) => entity.lordSide === "enemy" && entity.health > 0);
-  openDialog("TABELA WYNIKÓW", "ORDER OF MERIT · SIŁA WOJSK I WŁADCY",
-    '<div class="dialog-row"><span>CASTELLUM · gracz</span><b>Złoto ' + wholeStock(simulation.gold) +
-    ' · Armia ' + ownArmy + ' · Popularność ' + wholeNumber(simulation.popularity) + ' · Lord ' + (playerLord ? 'ŻYJE' : 'POLEGŁ') + '</b></div>' +
-    '<div class="dialog-row"><span>WROGI LORD · NAJEŹDŹCY</span><b>Armia ' + enemyArmy + ' · Lord ' + (enemyLord ? 'ŻYJE' : 'POLEGŁ') + '</b></div>' +
-    '<p class="dialog-note">Zestawienie pokazuje bieżący stan sił i władców. Przeciwnik nie posiada jeszcze własnego skarbca, populacji ani gospodarki, więc tych wskaźników nie symulujemy.</p>');
+  openDialog("TABELA WYNIKÓW","SIŁA WOJSK I WŁADCY",sessionRanking(networkState));return;
 }
 
 function openDiplomacy(): void {
-  if(networkState){openDialog("DYPLOMACJA","FRAKCJE",sessionDiplomacy(networkState));return;}
-  openDialog("DYPLOMACJA I SOJUSZNICY", "ROZKAZY DLA SPRZYMIERZONYCH LORDÓW",
-    '<div class="empty-context"><span>♬</span><b>Brak sojuszników</b><p>W tej rozgrywce nie ma jeszcze sprzymierzonych Lordów AI. Rozkazy ataku, obrony i transfery zasobów zostaną aktywowane po wdrożeniu dyplomacji oraz ekonomii botów.</p></div>');
+  openDialog("DYPLOMACJA","FRAKCJE",sessionDiplomacy(networkState));return;
 }
 
 function applyEffulgenceSettings(next: unknown): void {
@@ -2405,9 +1111,7 @@ function updateEffulgenceControl(control: HTMLElement): boolean {
 
 function setRation(value: number): void {
   if (![0, 0.5, 1, 1.5, 2].includes(value)) return;
-  if(networkRuntime){void sendNetwork({type:"set-ration",ration:value as typeof simulation.ration});return;}
-  simulation.ration = value as typeof simulation.ration;
-  setStatus("Zmieniono poziom racji. Nowy bilans będzie rozliczony w kolejnym miesiącu.");
+  void sendNetwork({type:"set-ration",ration:value as typeof hudState.ration});return;
 }
 
 function openOptions(): void {
@@ -2421,13 +1125,13 @@ function openOptions(): void {
     ["extortionate", "Złodziejskie podatki · −12"], ["cruel", "Okrutne podatki · −16"]
   ];
   const rationOptions = RATION_OPTIONS.map(([value, label]) =>
-    '<option value="' + value + '"' + (simulation.ration === value ? " selected" : "") + '>' + label + '</option>'
+    '<option value="' + value + '"' + (hudState.ration === value ? " selected" : "") + '>' + label + '</option>'
   ).join("");
   const taxOptions = taxValues.map(([value, label]) =>
-    '<option value="' + value + '"' + (simulation.tax === value ? " selected" : "") + '>' + label + '</option>'
+    '<option value="' + value + '"' + (hudState.tax === value ? " selected" : "") + '>' + label + '</option>'
   ).join("");
   openDialog("OPCJE", "USTAWIENIA ROZGRYWKI I STEROWANIA",
-    '<div class="dialog-grid">'+(remote?'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b>Zegar serwera</b></div>':'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + wholeNumber(simulation.speed) + '</b><div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>') +
+    '<div class="dialog-grid">'+(remote?'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b>Zegar serwera</b></div>':'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + wholeNumber(hudState.speed) + '</b><div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>') +
     '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "2D z góry" : "Izometryczny") +
     '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / izometria</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Tab / prawy górny róg na ekranie dotykowym.</small></div></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
@@ -2466,7 +1170,7 @@ function runDialogAction(action: string): void {
   else if (action === "load") { loadGame(); return; }
   else if(action==="menu"){if(window.confirm("Wrócić do menu? Niezapisane postępy zostaną utracone."))window.location.reload();return;}
   const speedLabel = document.querySelector<HTMLElement>("#option-speed");
-  if (speedLabel) speedLabel.textContent = wholeNumber(simulation.speed);
+  if (speedLabel) speedLabel.textContent = wholeNumber(hudState.speed);
 }
 
 
@@ -2485,8 +1189,8 @@ function invalidateTerrainVisuals():void {
 function renderMinimap(terrainChanged = false): void {
   if (terrainChanged) invalidateTerrainVisuals();
   world.surface.refresh(entities);
-  minimapRenderer.render(world.grid, entities.filter(e=>e.group.visible), simulation.villagers, selectedIds,
-    currentMinimapCamera(), minimapViewportSize(), CAMPFIRE);
+  minimapRenderer.render(world.grid, entities.filter(e=>e.group.visible), networkState.civilians, selectedIds,
+    currentMinimapCamera(), minimapViewportSize(), networkState.players[networkState.self]?.economy?.report?.campfire??{x:0,y:0});
 }
 
 function moveCameraFromMinimap(clientX: number, clientY: number): void {
@@ -2560,10 +1264,6 @@ mobileDock.addEventListener("click", (event) => {
   }
 });
 mobileSheetClose.addEventListener("click", () => setMobilePanel(null));
-buildingSection.addEventListener("change", () => {
-  inspectedBuildingSection = buildingSection.value;
-  renderSelectionPanel();
-});
 showPlanned.addEventListener("change", () => {
   buildPage = 0;
   renderBuildCategory();
@@ -2631,51 +1331,36 @@ dialogContent.addEventListener("change", (event) => {
     setRation(Number(control.value));
   } else if (control.matches("[data-option-tax]")) {
     if (control.value in TAX_RULES) {
-      if(networkRuntime){void sendNetwork({type:"set-tax",tax:control.value as typeof simulation.tax});return;}
-      simulation.tax = control.value as typeof simulation.tax;
-      setStatus("Zmieniono politykę podatkową. Bilans będzie rozliczony w kolejnym miesiącu.");
-    }
+      void sendNetwork({type:"set-tax",tax:control.value as typeof hudState.tax});return;
+}
   }
 });
 
 
 function togglePause(): void {
-  if(networkRuntime){
+
     if(!networkRuntime.pause){setStatus("Czas meczu kontroluje serwer.");return;}
     acceptNetwork(networkRuntime.pause(!paused));
     const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.innerHTML=paused?"<span>▶</span><small>WZNÓW</small>":"<span>Ⅱ</span><small>PAUZA</small>";button.classList.toggle("paused",paused);}
     updateSelection();setStatus(paused?"Symulacja zatrzymana.":"Symulacja wznowiona.");return;
-  }
-  if (gameOutcome !== "playing") {
-    setStatus("Rozgrywka została zakończona. Rozpocznij nową grę, aby kontynuować.");
-    return;
-  }
-  paused = !paused;
-  const button = document.querySelector<HTMLButtonElement>("#pause-button");
-  if (button) {
-    button.innerHTML = paused ? "<span>▶</span><small>WZNÓW</small>" : "<span>Ⅱ</span><small>PAUZA</small>";
-    button.classList.toggle("paused", paused);
-  }
-  if (paused) setMode("select");
-  updateSelection();
-  setStatus(paused ? "Symulacja zatrzymana. Kamera i minimapa pozostają aktywne." : "Symulacja wznowiona.");
+
 }
 document.querySelector<HTMLButtonElement>("#pause-button")?.addEventListener("click", togglePause);
 
-function changeSessionSpeed(delta:number):void{if(networkRuntime?.speed)simulation.speed=networkRuntime.speed(simulation.speed+delta);else if(!networkRuntime)setGameSpeed(simulation,simulation.speed+delta);updateSpeedLabel();}
+function changeSessionSpeed(delta:number):void{if(networkRuntime?.speed)hudState.speed=networkRuntime.speed(hudState.speed+delta);updateSpeedLabel();}
 function updateSpeedLabel(): void {
   const label = document.querySelector<HTMLElement>("#speed-value");
-  if (label) label.textContent = wholeNumber(simulation.speed);
+  if (label) label.textContent = wholeNumber(hudState.speed);
   const optionSpeed = document.querySelector<HTMLElement>("#option-speed");
-  if (optionSpeed) optionSpeed.textContent = wholeNumber(simulation.speed);
+  if (optionSpeed) optionSpeed.textContent = wholeNumber(hudState.speed);
 }
 document.querySelector<HTMLButtonElement>("#speed-down")?.addEventListener("click", () => {
   changeSessionSpeed(-5);
-  setStatus(`Prędkość symulacji: ${wholeNumber(simulation.speed)}.`);
+  setStatus(`Prędkość symulacji: ${wholeNumber(hudState.speed)}.`);
 });
 document.querySelector<HTMLButtonElement>("#speed-up")?.addEventListener("click", () => {
   changeSessionSpeed(5);
-  setStatus(`Prędkość symulacji: ${wholeNumber(simulation.speed)}.`);
+  setStatus(`Prędkość symulacji: ${wholeNumber(hudState.speed)}.`);
 });
 
 
@@ -2692,531 +1377,15 @@ function restoreCamera(bookmark: CameraState): void {
   renderMinimap();
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
-function isCameraState(value: unknown): value is CameraState {
-  return isRecord(value) &&
-    typeof value.x === "number" && Number.isFinite(value.x) &&
-    typeof value.y === "number" && Number.isFinite(value.y) &&
-    typeof value.zoom === "number" && Number.isFinite(value.zoom) && value.zoom >= MIN_CAMERA_ZOOM && value.zoom <= 2 &&
-    typeof value.rotation === "number" && Number.isInteger(value.rotation) && value.rotation >= 0 && value.rotation <= 3 &&
-    (value.center===undefined||(isRecord(value.center)&&typeof value.center.x==="number"&&Number.isFinite(value.center.x)&&typeof value.center.y==="number"&&Number.isFinite(value.center.y)));
-}
 
-function safeSavedPoint(value: unknown): { x: number; y: number } | undefined {
-  if (!isRecord(value) || typeof value.x !== "number" || typeof value.y !== "number" ||
-      !Number.isFinite(value.x) || !Number.isFinite(value.y)) return undefined;
-  if (value.x < 0 || value.y < 0 || value.x > WORLD_SIZE.width || value.y > WORLD_SIZE.height) return undefined;
-  return { x: value.x, y: value.y };
-}
 
 function saveGame(): void {
-  if(networkRuntime){if(!networkRuntime.save){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}try{networkRuntime.save();closeDialog();setStatus("Zapisano stan wspólnego silnika.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;}
-  try {
-    syncResourceCounters(simulation);
-    const savedEntities: SavedEntity[] = entities.map((entity) => {
-      const { group: _group, combatThinkCooldown: _think, combatRouteCooldown: _retry, combatRouteGoal: _goal, combatBlockedTargetId: _blockedTarget, combatBlockedCooldown: _blockedCooldown, movementRetry: _moveRetry, movementFailures: _moveFailures, ...saved } = entity;
-      return saved;
-    });
-    const snapshot: GameSave = {
-      version: 4,
-      mapId: activeMap.id,
-      savedAt: new Date().toISOString(),
-      simulation: { ...simulation },
-      entities: savedEntities,
-      fires: serializeFireSystem(fireSystem),
-      marketThresholds,
-      botBaseInitialized: true,
-      botEconomy: { ...botEconomy },
-      selectedIds: [...selectedIds],
-      controlGroups: [...controlGroups.entries()].map(([number, ids]) => [number, [...ids]]),
-      placedStructures: [...placedStructures.entries()].map(([id, cost]) => [id, { ...cost }]),
-      undoStack: [...undoStack],
-      towerCounter,
-      townBuildingCounter,
-      stage4BuildingCounter,
-      recruitedUnitCounter,
-      fortificationCounter,
-      gameOutcome,
-      camera: captureCamera(),
-      cameraBookmarks: [...cameraBookmarks.entries()].map(([number, bookmark]) => [number, { ...bookmark }]),
-      lastCameraBeforeJump: lastCameraBeforeJump ? { ...lastCameraBeforeJump } : null,
-      flattenLatched,
-      hudVisible
-    };
-    localStorage.setItem(mapSaveKey(activeMap.id), JSON.stringify(snapshot));
-    closeDialog();
-    setStatus("Zapisano rozgrywkę lokalnie w tej przeglądarce.");
-  } catch (error) {
-    closeDialog();
-    setStatus("Nie udało się zapisać gry. Przeglądarka może blokować lokalne zapisy.");
-    console.error("DOMINIUM save failed", error);
-  }
+  if(!networkRuntime.save){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}try{networkRuntime.save();closeDialog();setStatus("Zapisano stan wspólnego silnika.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;
 }
 
 function loadGame(): void {
-  if(networkRuntime){if(!networkRuntime.load){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}if(networkBusy){setStatus("Najpierw zakończ oczekujące rozkazy.");return;}try{const snapshot=networkRuntime.load();networkEpoch++;networkState=undefined;networkFinished=false;networkPanelKey="";selectedIds.clear();replicatedWorld!.reset(snapshot.scenario?createScenarioGrid(snapshot.scenario):undefined);acceptNetwork(snapshot);centerCamera();closeDialog();setStatus("Wczytano wspólną sesję.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;}
-  let parsed: unknown;
-  try {
-    const raw = localStorage.getItem(mapSaveKey(activeMap.id));
-    if (!raw) {
-      closeDialog();
-      setStatus(activeMap.id===1&&localStorage.getItem("dominium.save.map1.v1")
-        ? "Stary zapis mapy 01 jest zachowany. Poprawiona mapa ma własny zapis ze względu na zmiany terenu."
-        : "Nie znaleziono zapisu tej rozgrywki w tej przeglądarce.");
-      return;
-    }
-    parsed = JSON.parse(raw);
-  } catch (error) {
-    closeDialog(); setStatus("Zapis jest uszkodzony lub niedostępny.");
-    console.error("DOMINIUM save read failed", error);
-    return;
-  }
-
-  if (!isRecord(parsed) || (parsed.mapId ?? 0) !== activeMap.id || (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4) || !isRecord(parsed.simulation) ||
-      !Array.isArray(parsed.entities) || !isCameraState(parsed.camera) ||
-      typeof parsed.flattenLatched !== "boolean" || typeof parsed.hudVisible !== "boolean") {
-    closeDialog(); setStatus("Nieprawidłowy lub nieobsługiwany format zapisu.");
-    return;
-  }
-
-  const savedSimulation = parsed.simulation;
-  const defaultSimulation = createSimulation();
-  const defaults = defaultSimulation as unknown as Record<string, unknown>;
-  for (const field of [
-    "month", "speed", "monthProgress", "gold", "food", "wood", "stone", "popularity",
-    "population", "housing", "unemployed", "ration", "tax", "bribeCostPerVillager", "foodTypes",
-    "taverns", "beerBarrels", "churches", "cathedrals", "blessedShare", "fear",
-    "spawnProgress", "elapsedSeconds", "nextVillagerId", "monthlyHistory"
-  ]) {
-    if (savedSimulation[field] === undefined) savedSimulation[field] = defaults[field];
-  }
-  const historyCandidate = Array.isArray(savedSimulation.monthlyHistory) ? savedSimulation.monthlyHistory.slice(-12) : [];
-  savedSimulation.monthlyHistory = historyCandidate.filter((entry: unknown) =>
-    isRecord(entry) && Number.isInteger(entry.month) && Number.isFinite(entry.foodConsumed) &&
-    Number.isFinite(entry.taxes) && Number.isFinite(entry.bribeCost) &&
-    Number.isFinite(entry.popularityChange) && Number.isFinite(entry.spawnedVillagers) &&
-    Number.isFinite(entry.leftVillagers) && Number.isFinite(entry.unemployed) &&
-    Number.isFinite(entry.population) && Array.isArray(entry.messages) &&
-    isRecord(entry.modifiers) && Object.values(entry.modifiers).every((value) => typeof value === "number" && Number.isFinite(value))
-  );
-  const numericFields = [
-    "month", "speed", "monthProgress", "gold", "food", "wood", "stone", "popularity",
-    "population", "housing", "unemployed", "foodTypes", "taverns", "beerBarrels",
-    "churches", "cathedrals", "blessedShare", "fear", "spawnProgress", "elapsedSeconds", "nextVillagerId"
-  ];
-  if (!numericFields.every((field) => typeof savedSimulation[field] === "number" && Number.isFinite(savedSimulation[field])) ||
-      ![0, 0.5, 1, 1.5, 2].includes(Number(savedSimulation.ration)) ||
-      typeof savedSimulation.tax !== "string" || !(savedSimulation.tax in TAX_RULES) ||
-      (savedSimulation.bribeCostPerVillager !== null &&
-        (typeof savedSimulation.bribeCostPerVillager !== "number" || !Number.isFinite(savedSimulation.bribeCostPerVillager)))) {
-    closeDialog(); setStatus("Zapis zawiera nieprawidłowe dane gospodarki.");
-    return;
-  }
-  if (Number(savedSimulation.speed) < 20 || Number(savedSimulation.speed) > 90 ||
-      Number(savedSimulation.popularity) < 0 || Number(savedSimulation.popularity) > 100 ||
-      Number(savedSimulation.month) < 1 || Number(savedSimulation.monthProgress) < 0 ||
-      Number(savedSimulation.monthProgress) >= 30) {
-    closeDialog(); setStatus("Zapis zawiera wartości poza dozwolonym zakresem.");
-    return;
-  }
-
-  const legacyCivilianSave = !Array.isArray(savedSimulation.villagers);
-  const legacyLogistics = createSimulation().logistics;
-  if (!savedSimulation.logistics || typeof savedSimulation.logistics !== "object") {
-    const stockpile = legacyLogistics.storages.find((storage) => storage.id === "stockpile")!;
-    const granary = legacyLogistics.storages.find((storage) => storage.id === "storehouse")!;
-    stockpile.inventory = {};
-    granary.inventory = {};
-    if (Number(savedSimulation.wood) > 0) stockpile.inventory.wood = Number(savedSimulation.wood);
-    if (Number(savedSimulation.stone) > 0) stockpile.inventory.stone = Number(savedSimulation.stone);
-    if (Number(savedSimulation.beerBarrels) > 0) stockpile.inventory.beer = Number(savedSimulation.beerBarrels);
-    if (Number(savedSimulation.food) > 0) granary.inventory.apples = Number(savedSimulation.food);
-  }
-  let restoredLogistics;
-  try {
-    restoredLogistics = normalizeLogistics(savedSimulation.logistics, legacyLogistics);
-  } catch {
-    closeDialog(); setStatus("Zapis zawiera magazyn z przekroczoną pojemnością lub nieprawidłowym towarem.");
-    return;
-  }
-
-  const allowedBaseIds = new Set(["keep", "barracks", "mill", "storehouse", "stockpile", "guard", "archers", "riders", "raiders", "lord", "enemy-lord"]);
-  const savedRecords = parsed.entities.filter((entry): entry is Record<string, unknown> =>
-    isRecord(entry) && typeof entry.id === "string" &&
-    (allowedBaseIds.has(entry.id) || /^(guard|archers|riders|raiders)-u\d+$/.test(entry.id) ||
-      /^bot-(raiders|slaves)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks|engineers|laddermen|miners|dogs)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge|drawbridge)-\d+$/.test(entry.id) || (/^special-.+-\d+$/.test(entry.id) && !!specialBuildingType(entry.id)) || /^bot-watchtower-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
-      /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
-      /^(stockpile|granary|armory)-\d+$/.test(entry.id) || /^(stockpile|granary|armory)-module-\d+$/.test(entry.id) ||
-      /^(woodcutter|quarry|iron-mine|pitch-worker|apple-orchard|hunter|dairy-farm|wheat-farm|hop-farm|mill|bakery|brewery|bowyer|poleturner|blacksmith|tanner|armourer|ox-tether|market)-\d+$/.test(entry.id)) &&
-    typeof entry.x === "number" && Number.isFinite(entry.x) &&
-    typeof entry.y === "number" && Number.isFinite(entry.y) &&
-    typeof entry.health === "number" && Number.isFinite(entry.health)
-  );
-
-  savedRecords.splice(0, savedRecords.length, ...expandLegacyUnitRecords(savedRecords));
-  if (!savedRecords.some((entry) => entry.id === "stockpile")) {
-    savedRecords.push({ id: "stockpile", ...activeMap.start.stockpile, health: 100 });
-  }
-  // Version-1 saves from before the Lord system are upgraded in place.
-  if (parsed.gameOutcome === undefined) {
-    if (!savedRecords.some((entry) => entry.id === "lord")) savedRecords.push({ id: "lord", ...activeMap.start.lord, health: 100 });
-    if (!savedRecords.some((entry) => entry.id === "enemy-lord")) savedRecords.push({ id: "enemy-lord", ...activeMap.start.enemyLord, health: 100 });
-  }
-  if (savedRecords.length === 0 || savedRecords.length > 1000) {
-    closeDialog(); setStatus("Zapis nie zawiera prawidłowych obiektów rozgrywki.");
-    return;
-  }
-
-  if (Array.isArray(savedSimulation.villagers)) {
-    if (savedSimulation.villagers.length > 200 || !savedSimulation.villagers.every((entry) =>
-      isRecord(entry) && typeof entry.id === "string" && typeof entry.x === "number" && Number.isFinite(entry.x) &&
-      typeof entry.y === "number" && Number.isFinite(entry.y) &&
-      ["idle", "walking-to-work", "working", "returning-to-campfire", "leaving", "fetching-input", "hauling-output", "returning-to-work", "waiting-at-storage", "waiting-for-route"].includes(String(entry.status)) &&
-      ["laborer", "priest"].includes(String(entry.role)) && typeof entry.blessedUntil === "number" &&
-      Array.isArray(entry.movementQueue) &&
-      (entry.cargo === undefined || (Array.isArray(entry.cargo) && entry.cargo.every((item) =>
-        isRecord(item) && typeof item.resource === "string" && item.resource in RESOURCE_DEFINITIONS &&
-        typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount >= 0))) &&
-      (entry.targetStorageId === undefined || typeof entry.targetStorageId === "string") &&
-      (entry.returnWorksiteId === undefined || typeof entry.returnWorksiteId === "string"))) {
-      closeDialog(); setStatus("Zapis zawiera nieprawidłową listę mieszkańców."); return;
-    }
-  }
-  if (Array.isArray(savedSimulation.worksites) && !savedSimulation.worksites.every((entry) =>
-    isRecord(entry) && typeof entry.id === "string" && typeof entry.x === "number" && Number.isFinite(entry.x) &&
-    typeof entry.y === "number" && Number.isFinite(entry.y) && Number.isFinite(entry.requiredWorkers) &&
-    Array.isArray(entry.workerIds) && entry.workerIds.every((id) => typeof id === "string") &&
-    (entry.enabled === undefined || typeof entry.enabled === "boolean") &&
-    (entry.productionType === undefined || (typeof entry.productionType === "string" && entry.productionType in PRODUCTION_RECIPES)) &&
-    (entry.outputVariant === undefined || (typeof entry.outputVariant === "string" && entry.outputVariant in RESOURCE_DEFINITIONS)) &&
-    (entry.productionProgress === undefined || (typeof entry.productionProgress === "number" && Number.isFinite(entry.productionProgress) && entry.productionProgress >= 0)) &&
-    (entry.inputBuffer === undefined || (isRecord(entry.inputBuffer) && Object.entries(entry.inputBuffer).every(([resource, amount]) => resource in RESOURCE_DEFINITIONS && typeof amount === "number" && Number.isFinite(amount) && amount >= 0))) &&
-    (entry.pendingOutputs === undefined || (Array.isArray(entry.pendingOutputs) && entry.pendingOutputs.every((item) => isRecord(item) && typeof item.resource === "string" && item.resource in RESOURCE_DEFINITIONS && typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount >= 0))) &&
-    (entry.oxTetherFor === undefined || typeof entry.oxTetherFor === "string"))) {
-    closeDialog(); setStatus("Zapis zawiera nieprawidłowe miejsca pracy."); return;
-  }
-  if (Array.isArray(savedSimulation.fearObjects) && !savedSimulation.fearObjects.every((entry) =>
-    isRecord(entry) && typeof entry.id === "string" && (entry.kind === "good" || entry.kind === "bad") &&
-    typeof entry.x === "number" && typeof entry.y === "number")) {
-    closeDialog(); setStatus("Zapis zawiera nieprawidłowe obiekty strachu."); return;
-  }
-
-  // The save has passed all validation; only now discard transient combat shots.
-  clearCombatProjectiles();
-  // Detach GPU batches before disposing the previous world containers.
-  effulgence.setLayers(null);
-  // Recreate the deterministic world, then apply the saved state to its entities.
-  for (const glyph of villagerViews.values()) glyph.destroy();
-  villagerViews.clear();
-  world.surface.destroy();
-  for (const child of worldRoot.removeChildren()) child.destroy({ children: true });
-  fireVisuals.clear();
-  const freshWorld = createWorld(worldRoot);
-  buildPreviewLayer = new Container();
-  buildPreviewLayer.zIndex = 1000;
-  worldRoot.addChild(buildPreviewLayer);
-  buildPreviewRing = null;
-  buildPreviewGlyph = null;
-  buildPreviewLayer.visible = false;
-  lastBuildPreviewClient = null;
-  world.layers = freshWorld.layers;
-  effulgence.setLayers(world.layers, buildPreviewLayer);
-  world.grid = freshWorld.grid;
-  world.surface = freshWorld.surface;
-  tacticalOverlayEnabled=false;
-  tacticalOverlayGlyphs=[];
-  world.surface.setAppearance(effulgenceSettings.terrainTexture,false);
-  world.setFlattened = freshWorld.setFlattened;
-  world.updateEntityVisualElevation = freshWorld.updateEntityVisualElevation;
-  createCampfireVisuals();
-  selectionOverlay.setSelection([]);
-  selectedIds.clear();
-  placedStructures.clear();
-  undoStack.length = 0;
-  controlGroups.clear();
-  cameraBookmarks.clear();
-  towerCounter = 0;
-  townBuildingCounter = 0;
-  stage4BuildingCounter = 0;
-  specialBuildingCounter=0;
-  recruitedUnitCounter = 0;
-  botRaidCounter = 0;
-  botEconomy = restoreBotLordEconomyState(parsed.botEconomy, Number(savedSimulation.elapsedSeconds) || 0);
-  fortificationCounter = 0;
-
-  const baseById = new Map(freshWorld.entities.map((entity) => [entity.id, entity]));
-  const restoredEntities: GameEntity[] = [];
-  for (const record of [...savedRecords].sort((a,b)=>Number(/^(bridge|drawbridge)-/.test(String(a.id)))-Number(/^(bridge|drawbridge)-/.test(String(b.id))))) {
-    const id = String(record.id);
-    let entity = baseById.get(id);
-    const botRaiderMatch = id.match(/^bot-(raiders|slaves)-(\d+)(?:-u\d+)?$/);
-    if (!entity && botRaiderMatch) {
-      entity = createCombatUnit(
-        freshWorld.layers.actors,
-        id,
-        botRaiderMatch[1]!,
-        Number(record.x),
-        Number(record.y),
-        "enemy"
-      );
-      entity.stance = "aggressive";
-      botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
-    }
-    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights|black-monks|engineers|laddermen|miners|dogs)-(\d+)(?:-u\d+)?$/) ??
-      id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-(\d+)(?:-u\d+)?$/);
-    if (!entity && recruitedMatch) {
-      entity = createCombatUnit(
-        freshWorld.layers.actors,
-        id,
-        recruitedMatch[1]!,
-        Number(record.x),
-        Number(record.y),
-        "player"
-      );
-      recruitedUnitCounter = Math.max(recruitedUnitCounter, Number(recruitedMatch[2]));
-    }
-    const fortificationMatch = id.match(/^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat|bridge|drawbridge)-(\d+)$/);
-    if (!entity && fortificationMatch) {
-      const legacyGrid = parsed.version < 3;
-      const savedCell = legacyGrid ? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) }) : null;
-      const col = !legacyGrid && typeof record.gridCol === "number" ? Math.trunc(record.gridCol) : savedCell?.col ?? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.col;
-      const row = !legacyGrid && typeof record.gridRow === "number" ? Math.trunc(record.gridRow) : savedCell?.row ?? worldToCell(freshWorld.grid, { x: Number(record.x), y: Number(record.y) })?.row;
-      if (col !== undefined && row !== undefined) {
-        const restoredFortificationKind: FortificationKind =
-          fortificationMatch[1] === "moat-plan" && record.fortificationKind === "moat"
-            ? "moat"
-            : fortificationMatch[1] as FortificationKind;
-        entity = createFortification(
-          freshWorld.layers.structures, freshWorld.grid, id,
-          restoredFortificationKind, col, row
-        ) ?? undefined;
-        if (entity && typeof record.gateOpen === "boolean" && (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large" || entity.fortificationKind === "drawbridge")) {
-          setFortificationGate(freshWorld.grid, entity, record.gateOpen);
-        }
-        fortificationCounter = Math.max(fortificationCounter, Number(fortificationMatch[2]));
-      }
-    }
-    const botTowerMatch = id.match(/^bot-watchtower-(\d+)$/);
-    if (!entity && botTowerMatch) {
-      const suffix = Number(botTowerMatch[1]);
-      entity = createWatchtower(freshWorld.layers.structures, Number(record.x), Number(record.y), suffix, "enemy");
-      botEconomy.towerCount = Math.max(botEconomy.towerCount, suffix);
-    }
-    if (!entity && id.startsWith("watchtower-")) {
-      const suffix = Number(id.slice("watchtower-".length));
-      entity = createWatchtower(freshWorld.layers.structures, Number(record.x), Number(record.y), suffix);
-      towerCounter = Math.max(towerCounter, suffix);
-    }
-    if (!entity && (/^hovel-\d+$/.test(id) || /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(id) || /^fear-(good|bad)-\d+$/.test(id))) {
-      const match = id.match(/^(fear-(?:good|bad)|hovel|chapel|church|cathedral|inn|mercenary-camp)-(\d+)$/);
-      if (match) {
-        const prefix = match[1]!;
-        const suffix = Number(match[2]);
-        const type: TownBuildingType = prefix === "fear-good" ? "good" : prefix === "fear-bad" ? "bad" : prefix as TownBuildingType;
-        entity = createTownBuilding(freshWorld.layers.structures, type, suffix, Number(record.x), Number(record.y));
-        townBuildingCounter = Math.max(townBuildingCounter, suffix);
-      }
-    }
-    const specialType = /^special-.+-\d+$/.test(id)?specialBuildingType(id):undefined;
-    if(!entity&&specialType){const suffix=Number(id.split("-").at(-1));entity=createSpecialBuilding(freshWorld.layers.structures,specialType,suffix,Number(record.x),Number(record.y));specialBuildingCounter=Math.max(specialBuildingCounter,suffix);}
-    if (!entity) {
-      const moduleMatch = id.match(/^(stockpile|granary|armory)-module-(\d+)$/);
-      const storageMatch = id.match(/^(stockpile|granary|armory)-(\d+)$/);
-      const logisticsMatch = id.match(/^(woodcutter|quarry|iron-mine|pitch-worker|apple-orchard|hunter|dairy-farm|wheat-farm|hop-farm|mill|bakery|brewery|bowyer|poleturner|blacksmith|tanner|armourer|ox-tether|market)-(\d+)$/);
-      if (moduleMatch) entity = createStorageBuilding(freshWorld.layers.structures, moduleMatch[1] as StorageType, Number(moduleMatch[2]), Number(record.x), Number(record.y), true);
-      else if (storageMatch) entity = createStorageBuilding(freshWorld.layers.structures, storageMatch[1] as StorageType, Number(storageMatch[2]), Number(record.x), Number(record.y));
-      else if (logisticsMatch) entity = createProductionBuilding(freshWorld.layers.structures, logisticsMatch[1] as LogisticsBuildingType, Number(logisticsMatch[2]), Number(record.x), Number(record.y));
-      if (logisticsMatch || storageMatch || moduleMatch) {
-        const suffix = Number((moduleMatch ?? storageMatch ?? logisticsMatch)?.[2] ?? 0);
-        stage4BuildingCounter = Math.max(stage4BuildingCounter, suffix);
-      }
-    }
-    if (!entity) continue;
-    entity.x = Number(record.x);
-    entity.y = Number(record.y);
-    if (parsed.version >= 3 && typeof record.footprintCol === "number" && Number.isInteger(record.footprintCol)) entity.footprintCol = record.footprintCol;
-    if (parsed.version >= 3 && typeof record.footprintRow === "number" && Number.isInteger(record.footprintRow)) entity.footprintRow = record.footprintRow;
-    if (typeof record.footprintWidth === "number" && Number.isInteger(record.footprintWidth)) entity.footprintWidth = record.footprintWidth;
-    if (typeof record.footprintHeight === "number" && Number.isInteger(record.footprintHeight)) entity.footprintHeight = record.footprintHeight;
-    if (typeof record.maxHealth === "number" && Number.isFinite(record.maxHealth)) entity.maxHealth = Math.max(1, record.maxHealth);
-    if(record.crenellated===true&&(entity.fortificationKind==="wall-high"||entity.fortificationKind==="wall-low")){entity.crenellated=true;paintCrenellations(entity);}
-    if(typeof record.specialStock==="number"&&Number.isFinite(record.specialStock))entity.specialStock=Math.max(0,Math.min(specialSpec(entity.id)?.capacity??0,Math.floor(record.specialStock)));
-    if(typeof record.specialProgress==="number"&&Number.isFinite(record.specialProgress))entity.specialProgress=Math.max(0,Math.min(30,record.specialProgress));
-    if(typeof record.garrisonId==="string")entity.garrisonId=record.garrisonId;
-    if(typeof record.garrisonTargetId==="string")entity.garrisonTargetId=record.garrisonTargetId;
-    if (typeof record.workProgress === "number" && Number.isFinite(record.workProgress)) entity.workProgress = Math.max(0, Math.min(100, record.workProgress));
-    if (typeof record.moatWorkTargetId === "string") entity.moatWorkTargetId = record.moatWorkTargetId;
-    if (record.moatWorkMode === "dig" || record.moatWorkMode === "fill") entity.moatWorkMode = record.moatWorkMode;
-    entity.health = Math.max(0, Math.min(entity.maxHealth, Number(record.health)));
-    entity.group.position.set(entity.x, entity.y);
-    world.updateEntityVisualElevation(entity);
-    entity.group.zIndex = entity.x + entity.y + (entity.kind === "building" ? 12.5 : 0);
-    if (entity.kind === "unit") {
-      Object.assign(entity, unitCombatState(entity.unitClass, { health: entity.health, maxHealth: entity.maxHealth }));
-    }
-    if (typeof record.attackCooldown === "number" && Number.isFinite(record.attackCooldown)) entity.attackCooldown = Math.max(0, record.attackCooldown);
-    if (typeof record.attackTargetId === "string") entity.attackTargetId = record.attackTargetId;
-    entity.attackMoveTarget = safeSavedPoint(record.attackMoveTarget);
-    entity.moveTarget = safeSavedPoint(record.moveTarget);
-    entity.movementQueue = Array.isArray(record.movementQueue)
-      ? record.movementQueue.map(safeSavedPoint).filter((point): point is { x: number; y: number } => point !== undefined)
-      : [];
-    entity.movementOrders = Array.isArray(record.movementOrders)
-      ? record.movementOrders.map(safeSavedPoint).filter((point): point is {x:number;y:number} => point !== undefined).slice(0,200)
-      : undefined;
-    entity.holdPosition = record.holdPosition === true;
-    entity.stance = record.stance === "stand-ground" || record.stance === "defensive" || record.stance === "aggressive"
-      ? record.stance : undefined;
-    entity.stanceReturnTarget = safeSavedPoint(record.stanceReturnTarget);
-    entity.automaticAttack = typeof record.automaticAttack === "boolean" ? record.automaticAttack : !!(entity.attackTargetId && (entity.stanceReturnTarget || entity.holdPosition));
-    if (entity.automaticAttack && entity.attackTargetId) entity.stanceReturnTarget ??= { x: entity.x, y: entity.y };
-    if (record.lordSide === "player" || record.lordSide === "enemy") entity.lordSide = record.lordSide;
-    if (entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large" || entity.fortificationKind === "drawbridge") {
-      if (typeof record.gateAutoClose === "boolean") entity.gateAutoClose = record.gateAutoClose;
-      if (typeof record.gateOpen === "boolean") setFortificationGate(freshWorld.grid, entity, record.gateOpen);
-    }
-    restoredEntities.push(entity);
-  }
-
-  const restoredIds = new Set(restoredEntities.map((entity) => entity.id));
-  for (const entity of freshWorld.entities) {
-    if (restoredIds.has(entity.id)) continue;
-    const isEnemyBase = entity.id === "enemy-keep" || entity.id === "enemy-stockpile" || entity.id === "enemy-barracks";
-    if (parsed.botBaseInitialized !== true && isEnemyBase) {
-      restoredEntities.push(entity);
-      restoredIds.add(entity.id);
-      continue;
-    }
-    entity.group.destroy({ children: true });
-  }
-  freshWorld.entities.splice(0, freshWorld.entities.length, ...restoredEntities);
-  world.entities = freshWorld.entities;
-  entities = world.entities;
-  rebuildBuildingFootprints(freshWorld.grid, entities);
-  for (const unit of entities) {
-    if (unit.kind !== "unit") continue;
-    if(unit.garrisonId&&!entities.some(e=>e.id===unit.garrisonId&&e.health>0&&garrisonCapacity(e)>0))unit.garrisonId=undefined;
-    if(!unit.garrisonId)repairInvalidPosition(freshWorld.grid, unit);else{unit.holdPosition=true;unit.group.zIndex=unit.x+unit.y+40;}
-    if (!unit.attackTargetId && !unit.attackMoveTarget && !unit.moatWorkTargetId && !unit.stanceReturnTarget && !unit.movementOrders?.length && unit.moveTarget) {
-      // A legacy save contains waypoints rather than a persistent final order.
-      unit.movementOrders = [unit.movementQueue?.at(-1) ?? unit.moveTarget];
-    }
-    if (unit.movementOrders?.length) installRoute(unit, []);
-    freshWorld.updateEntityVisualElevation(unit);
-  }
-  for (const structure of entities) addRestoredBuildingFootprintOutline(structure, freshWorld.grid);
-  fireSystem = createFireSystemState();
-  restoreFireSystem(fireSystem, freshWorld.grid, parsed.fires);
-  syncFireVisuals();
-
-  Object.assign(simulation, savedSimulation);
-  marketThresholds = normalizeMarketThresholds(parsed.marketThresholds);
-  simulation.logistics = restoredLogistics;
-  if (legacyCivilianSave) {
-    const defaults = createSimulation();
-    simulation.villagers = defaults.villagers;
-    simulation.worksites = defaults.worksites;
-    simulation.fearObjects = [];
-    simulation.spawnProgress = 0;
-    simulation.elapsedSeconds = 0;
-    simulation.nextVillagerId = defaults.nextVillagerId;
-    syncPopulationCounters(simulation);
-  }
-  if (!Array.isArray(simulation.worksites)) simulation.worksites = [];
-  const legacyMill = simulation.worksites.find((site) => site.id === "mill");
-  if (legacyMill && !legacyMill.productionType) {
-    legacyMill.productionType = "mill";
-    legacyMill.productionProgress = 0;
-    legacyMill.inputBuffer = {};
-  }
-  if (!Array.isArray(simulation.fearObjects)) simulation.fearObjects = [];
-  if (!Array.isArray(simulation.villagers)) simulation.villagers = createSimulation().villagers;
-  if (legacyCivilianSave) assignAvailableWorkers(simulation);
-  syncPopulationCounters(simulation);
-  syncResourceCounters(simulation);
-  towerCounter = Math.max(towerCounter, typeof parsed.towerCounter === "number" ? parsed.towerCounter : 0);
-  townBuildingCounter = Math.max(townBuildingCounter, typeof parsed.townBuildingCounter === "number" ? parsed.townBuildingCounter : 0);
-  stage4BuildingCounter = Math.max(stage4BuildingCounter, typeof parsed.stage4BuildingCounter === "number" ? parsed.stage4BuildingCounter : 0);
-  recruitedUnitCounter = Math.max(recruitedUnitCounter, typeof parsed.recruitedUnitCounter === "number" && Number.isFinite(parsed.recruitedUnitCounter) ? parsed.recruitedUnitCounter : 0);
-  fortificationCounter = Math.max(fortificationCounter, typeof parsed.fortificationCounter === "number" && Number.isFinite(parsed.fortificationCounter) ? parsed.fortificationCounter : 0);
-  gameOutcome = parsed.gameOutcome === "victory" || parsed.gameOutcome === "defeat" || parsed.gameOutcome === "draw" ? parsed.gameOutcome : "playing";
-
-  if (Array.isArray(parsed.placedStructures)) {
-    for (const entry of parsed.placedStructures) {
-      if (!Array.isArray(entry) || typeof entry[0] !== "string" || !restoredIds.has(entry[0]) || !isRecord(entry[1])) continue;
-      const { wood: savedWood, stone: savedStone, gold: savedGold, housing: savedHousing, worksiteId, fearObjectId,
-        storageId, storageModuleId, storageModuleSlots } = entry[1];
-      if (typeof savedWood === "number" && Number.isFinite(savedWood) &&
-          typeof savedStone === "number" && Number.isFinite(savedStone)) {
-        placedStructures.set(entry[0], {
-          wood: Math.max(0, savedWood), stone: Math.max(0, savedStone),
-          gold: typeof savedGold === "number" && Number.isFinite(savedGold) ? Math.max(0, savedGold) : 0,
-          ...(typeof savedHousing === "number" ? { housing: savedHousing } : {}),
-          ...(typeof worksiteId === "string" ? { worksiteId } : {}),
-          ...(typeof fearObjectId === "string" ? { fearObjectId } : {}),
-          ...(typeof storageId === "string" ? { storageId } : {}),
-          ...(typeof storageModuleId === "string" ? { storageModuleId } : {}),
-          ...(typeof storageModuleSlots === "number" && Number.isFinite(storageModuleSlots) ? { storageModuleSlots } : {})
-        });
-      }
-    }
-  }
-  if (Array.isArray(parsed.undoStack)) {
-    for (const id of parsed.undoStack) if (typeof id === "string" && placedStructures.has(id)) undoStack.push(id);
-  }
-  if (Array.isArray(parsed.controlGroups)) {
-    for (const entry of parsed.controlGroups) {
-      if (!Array.isArray(entry) || typeof entry[0] !== "number" || !Number.isInteger(entry[0]) ||
-          entry[0] < 0 || entry[0] > 9 || !Array.isArray(entry[1])) continue;
-      const ids = entry[1].filter((id): id is string =>
-        typeof id === "string" && restoredEntities.some((entity) => entity.id === id && entity.kind === "unit" && entity.team === "player")
-      );
-      if (ids.length) controlGroups.set(entry[0], ids);
-    }
-  }
-  if (Array.isArray(parsed.selectedIds)) {
-    for (const id of parsed.selectedIds) if (typeof id === "string" && restoredIds.has(id)) selectedIds.add(id);
-  }
-  if (Array.isArray(parsed.cameraBookmarks)) {
-    for (const entry of parsed.cameraBookmarks) {
-      if (Array.isArray(entry) && typeof entry[0] === "number" && Number.isInteger(entry[0]) &&
-          entry[0] >= 0 && entry[0] <= 9 && isCameraState(entry[1])) cameraBookmarks.set(entry[0], entry[1]);
-    }
-  }
-  lastCameraBeforeJump = isCameraState(parsed.lastCameraBeforeJump) ? parsed.lastCameraBeforeJump : null;
-  flattenLatched = parsed.flattenLatched;
-  temporaryFlatten = false;
-  hudVisible = parsed.hudVisible;
-  applyHudVisibility();
-  paused = gameOutcome !== "playing";
-  const pauseButton = document.querySelector<HTMLButtonElement>("#pause-button");
-  if (pauseButton) {
-    pauseButton.innerHTML = "<span>Ⅱ</span><small>PAUZA</small>";
-    pauseButton.classList.remove("paused");
-  }
-
-  applyFlattenState();
-  restoreCamera(parsed.camera);
-  setMode("select");
-  setResources();
-  updateSpeedLabel();
-  const monthLabel = document.querySelector<HTMLElement>("#month-value");
-  const populationLabel = document.querySelector<HTMLElement>("#population-value");
-  const popularityLabel = document.querySelector<HTMLElement>("#popularity-value");
-  if (monthLabel) monthLabel.textContent = "M" + simulation.month;
-  if (populationLabel) populationLabel.textContent = simulation.population + "/" + simulation.housing;
-  if (popularityLabel) popularityLabel.textContent = wholeNumber(simulation.popularity);
-  updateSelection();
-  updateVillagerVisuals(0);
-  renderMinimap(true);
-  closeDialog();
-  setStatus("Wczytano zapis z " + displaySaveDate(parsed.savedAt) + ".");
+  if(!networkRuntime.load){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}if(networkBusy){setStatus("Najpierw zakończ oczekujące rozkazy.");return;}try{const snapshot=networkRuntime.load();networkEpoch++;networkState=snapshot;networkFinished=false;controlGroups.clear();networkPanelKey="";selectedIds.clear();replicatedWorld!.reset(snapshot.scenario?createScenarioGrid(snapshot.scenario):undefined);acceptNetwork(snapshot);centerCamera();closeDialog();setStatus("Wczytano wspólną sesję.");}catch(error){setStatus(error instanceof Error?error.message:"Błąd zapisu.");}return;
 }
 
 function saveCameraBookmark(number: number): void {
@@ -3299,13 +1468,13 @@ window.addEventListener("keydown", (event) => {
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
   if (key === "z" && !event.repeat) zoomAt(zoom < 0.9 ? 1.15 : 0.62);
-  if ((!networkRuntime||networkRuntime.mode==="local") && (key === "+" || key === "=" || key === "add") && !event.repeat) {
+  if ((networkRuntime.mode==="local") && (key === "+" || key === "=" || key === "add") && !event.repeat) {
     changeSessionSpeed(5);
-    setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
+    setStatus("Prędkość symulacji: " + wholeNumber(hudState.speed) + ".");
   }
-  if ((!networkRuntime||networkRuntime.mode==="local") && (key === "-" || key === "subtract") && !event.repeat) {
+  if ((networkRuntime.mode==="local") && (key === "-" || key === "subtract") && !event.repeat) {
     changeSessionSpeed(-5);
-    setStatus("Prędkość symulacji: " + wholeNumber(simulation.speed) + ".");
+    setStatus("Prędkość symulacji: " + wholeNumber(hudState.speed) + ".");
   }
   if (["h", "g", "m", "b", "n", "i", "s"].includes(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
     jumpToBuilding(key);
@@ -3355,51 +1524,11 @@ canvas.addEventListener("wheel", (event) => {
 }, { passive: false });
 
 
-function assignMoatWork(unit:GameEntity,target:GameEntity,mode:"dig"|"fill"):boolean{return assignMoatWorkCore(world.grid,entities,unit,target,mode);}
 function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
- if(networkRuntime){void sendNetwork({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;}
-  if (paused || gameOutcome !== "playing") {
-    setStatus("Pracą przy fosie można sterować tylko podczas aktywnej rozgrywki.");
-    return;
-  }
-  let assigned = 0;
-  for (const unit of units) if (assignMoatWork(unit, target, mode)) assigned += 1;
-  if (assigned) {
-    target.workProgress ??= 0;
-    setStatus(mode === "dig"
-      ? "Jednostki kopią wyznaczoną fosę. Postęp: " + wholeProgress(target.workProgress) + "%."
-      : "Jednostki zasypują fosę.");
-  } else {
-    setStatus(mode === "dig"
-      ? "Do kopania fosy potrzebni są włócznicy, łucznicy, pikinierzy, pałkarze, inżynierowie lub niewolnicy oraz wolne sąsiednie pole."
-      : "Brak wolnego pola roboczego obok fosy.");
-  }
+ void sendNetwork({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;
 }
 
-function finishMoatWork(targetId:string):void{finishMoatWorkCore(entities,targetId);}
-function clearCombatProjectiles(): void {
-  for (const projectile of combatProjectiles) projectile.glyph.destroy({ children: true });
-  combatProjectiles.length = 0;
-}
 
-function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: number): void {
-  const projectile=createBattleProjectile(unit,target,damage,entities);
-  const crossbow=unit.unitClass==="crossbowmen",sling=unit.unitClass==="slingers",incendiary=projectile.incendiary;
-  const glyph = addGlyph(world.layers.effects, {
-    char: incendiary ? "✶" : sling ? "·" : crossbow ? "➶" : "➳",
-    x: unit.x,
-    y: unit.y,
-    size: crossbow ? 19 : 16,
-    color: incendiary ? "#ff8c43" : unit.team === "enemy" ? "#a63832" : crossbow ? "#d3b36c" : "#e0dfd0",
-    alpha: 1,
-    weight: "bold",
-    material: "vfx",
-    emissive: 0.35,
-    emissiveColor: unit.team === "enemy" ? "#a63832" : "#d3b36c"
-  });
-  glyph.rotation = Math.atan2(target.y - unit.y, target.x - unit.x);
-  combatProjectiles.push({...projectile,glyph});
-}
 
 function syncFireVisuals(): void {
   if (fireSystem.cells.size === 0 && fireVisuals.size === 0) return;
@@ -3436,31 +1565,8 @@ function syncFireVisuals(): void {
   }
 }
 
-function refreshGarrisonVisual(unit:GameEntity,building?:GameEntity):void{world.updateEntityVisualElevation(unit);unit.group.zIndex=building?building.x+building.y+40:unit.x+unit.y;}
-function leaveGarrison(unit:GameEntity):void{leaveGarrisonCore(world.grid,entities,unit,refreshGarrisonVisual);}
-function releaseGarrisonOf(building:GameEntity):void{releaseGarrisonCore(world.grid,entities,building,refreshGarrisonVisual);}
 function issueGarrison(units:GameEntity[],building:GameEntity):boolean{
- if(networkRuntime){void sendNetwork({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;}
- setStatus(issueGarrisonCore(world.grid,entities,units,building,refreshGarrisonVisual));return true;
-}
-function specialPanel(entity:GameEntity):string {
-  const type=specialBuildingType(entity.id), spec=specialSpec(entity.id);
-  if(entity.team!=="player")return "";
-  if(type==="stables")return '<div class="selection-meta">KONIE <b>'+Math.floor(entity.specialStock??0)+'/4</b> · następny co 30 s</div>';
-  if(type==="dog-kennel")return '<div class="worksite-controls"><div class="selection-meta">PSY <b>'+Math.floor(entity.specialStock??0)+'/4</b></div><button data-special-action type="button" '+((entity.specialStock??0)>0?'':'disabled')+'>UWOLNIJ PSY</button></div>';
-  if(type==="oil-cauldron")return '<div class="worksite-controls"><div class="selection-meta">SMOŁA <b>'+wholeStock(totalResource(simulation,"pitch"))+'</b></div><button data-special-action type="button">WYLEJ OLEJ</button></div>';
-  if(type==="tar-pit")return '<div class="selection-meta">SMOŁA · wymaga łucznika przy koksowniku</div><button data-special-action type="button">PODPAL</button>';
-  const cap=garrisonCapacity(entity);
-  if(cap)return '<div class="selection-meta">ZAŁOGA <b>'+entities.filter(e=>e.garrisonId===entity.id).length+'/'+cap+'</b> · '+(entity.crenellated?'BLANKI':'OBRONA')+'</div><button type="button" data-special-action>WYPROWADŹ ZAŁOGĘ</button>';
-  if(spec&&["apothecary","well","water-pot","braizer","wolf-pit","stairs"].includes(type??""))return '<div class="selection-meta">'+spec.name.toUpperCase()+' · '+(spec.range?'ZASIĘG '+Math.round(spec.range/world.grid.tileWidth)+' PÓL':'AKTYWNA')+'</div><p>'+spec.note+'</p>';
-  return "";
-}
-function specialAction(entity:GameEntity):void{
- if(networkRuntime){void sendNetwork({type:"special",building:entity.id});return;}
- setStatus(activateSpecial(world.grid,entities,fireSystem,entity,{
-  launch:launchRangedProjectile,moved:refreshGarrisonVisual,spendPitch:()=>spendStoredResource(simulation,"pitch",1),
-  spawnDog:(building)=>{const spawn=recruitmentSpawnPoint(building.id);if(!spawn)return;const dog=createCombatUnit(world.layers.actors,"recruit-dogs-"+(++recruitedUnitCounter),"dogs",spawn.x,spawn.y,building.team);entities.push(dog);return dog;}
- }));setResources();renderSelectionPanel();
+ void sendNetwork({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;
 }
 function panCamera(deltaSeconds: number): void {
   const speed = 520 * deltaSeconds;
@@ -3508,9 +1614,9 @@ updateSelection();
 const initialMonth = document.querySelector<HTMLElement>("#month-value");
 const initialPopulation = document.querySelector<HTMLElement>("#population-value");
 const initialPopularity = document.querySelector<HTMLElement>("#popularity-value");
-if (initialMonth) initialMonth.textContent = `M${simulation.month}`;
-if (initialPopulation) initialPopulation.textContent = `${simulation.population}/${simulation.housing}`;
-if (initialPopularity) initialPopularity.textContent = wholeNumber(simulation.popularity);
+if (initialMonth) initialMonth.textContent = `M${hudState.month}`;
+if (initialPopulation) initialPopulation.textContent = `${hudState.population}/${hudState.housing}`;
+if (initialPopularity) initialPopularity.textContent = wholeNumber(hudState.popularity);
 renderBuildCategory();
 renderMinimap();
 updateScribe();
@@ -3518,22 +1624,32 @@ const viewportObserver=new ResizeObserver(resizeGameViewport);
 viewportObserver.observe(viewport);
 window.addEventListener("resize",resizeGameViewport);
 
-/** The original renderer/UI consumes server snapshots instead of running the local simulation. */
+/** The original renderer/UI consumes server snapshots instead of running the local hudState. */
 let networkBusy=false,networkPolling=false,networkEpoch=0,networkPanelKey="",networkFinished=false;
 let commandTail:Promise<void>=Promise.resolve(),pendingCommands=0;
+let campfireGlyph:GlyphDisplay|undefined,campfireLabel:GlyphDisplay|undefined;
+function renderCampfire(snapshot:MatchSnapshot):void{
+ const p=snapshot.players[snapshot.self],report=p?.economy?.report;
+ if(!report||p?.eliminated){campfireGlyph?.destroy();campfireLabel?.destroy();campfireGlyph=campfireLabel=undefined;return;}
+ const {x,y}=report.campfire;
+ if(!campfireGlyph)campfireGlyph=addGlyph(world.layers.details,{char:"♨",x,y,size:35,color:"#d1b16e",material:"vfx",emissive:1.35,emissiveColor:"#c77943",animated:true});
+ if(!campfireLabel)campfireLabel=addGlyph(world.layers.details,{char:"",x,y:y-44,size:13,color:"#9aa36d",weight:"bold"});
+ campfireGlyph.position.set(x,y);campfireLabel.position.set(x,y-44);
+ campfireLabel.text=report.unemployed+" · "+Math.floor(report.spawnProgress*100)+"%";
+}
 function acceptNetwork(snapshot:MatchSnapshot):void{
- if(networkState&&snapshot.tick<networkState.tick&&snapshot.phase!=="finished")return;
+ if(snapshot.tick<networkState.tick&&snapshot.phase!=="finished")return;
  networkState=snapshot;const p=snapshot.players[snapshot.self]!;
  restoreFireSystem(fireSystem,world.grid,snapshot.fires??[]);syncFireVisuals();
  const changed=replicatedWorld!.apply(snapshot);
- simulation.gold=p.stock.gold;simulation.wood=p.stock.wood;simulation.stone=p.stock.stone;simulation.food=foodTotal(p.stock);
- simulation.population=p.population;simulation.housing=p.housing;simulation.unemployed=p.population-p.employed;simulation.elapsedSeconds=snapshot.elapsed;
- simulation.month=p.month;simulation.popularity=p.popularity;if(p.economy){simulation.tax=p.economy.tax;simulation.ration=p.economy.ration;}
- renderCivilianViews(snapshot.civilians??[]);
+ hudState.gold=p.stock.gold;hudState.wood=p.stock.wood;hudState.stone=p.stock.stone;hudState.food=foodTotal(p.stock);
+ hudState.population=p.population;hudState.housing=p.housing;hudState.unemployed=p.population-p.employed;
+ hudState.month=p.month;hudState.popularity=p.popularity;if(p.economy){hudState.tax=p.economy.tax;hudState.ration=p.economy.ration;}
+ renderCivilianViews(snapshot.civilians??[]);renderCampfire(snapshot);
  paused=snapshot.paused||snapshot.phase==="finished"||!!p.eliminated;
  setResources();
  const month=document.querySelector<HTMLElement>("#month-value"),population=document.querySelector<HTMLElement>("#population-value");
- if(month)month.textContent="M"+simulation.month;
+ if(month)month.textContent="M"+hudState.month;
  const popularity=document.querySelector<HTMLElement>("#popularity-value");if(popularity)popularity.textContent=wholeNumber(p.popularity);if(population)population.textContent=p.population+"/"+p.housing;
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
  if(changed){selectionOverlay.setSelection(allSelected());invalidateTerrainVisuals();renderMinimap();}
@@ -3552,7 +1668,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  if((snapshot.phase==="finished"||p.eliminated)&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendNetwork(command:MatchCommand):Promise<void>{
- if(!networkRuntime||networkRuntime.closed||paused)return;
+ if(networkRuntime.closed||paused)return;
  if(pendingCommands>=64){setStatus("Kolejka rozkazów jest pełna.");return;}
  pendingCommands++;networkBusy=true;networkEpoch++;
  const runtime=networkRuntime;
@@ -3565,7 +1681,7 @@ async function sendNetwork(command:MatchCommand):Promise<void>{
  commandTail=task;await task;
 }
 function initializeNetwork():void{
- if(!networkRuntime||!networkState)return;
+
  document.querySelector<HTMLElement>(".map-location b")!.textContent=(networkState.scenario?.id==="imported-map-one"?"A piece of Heaven":"Zamek graniczny")+(networkRuntime.mode==="remote"?" · PvP":networkState.players.length===1?" · Rozbudowa":" · AI");
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
  for(const id of networkRuntime.mode==="remote"?["pause-button","speed-down","speed-up"]:[]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
@@ -3581,4 +1697,4 @@ function initializeNetwork():void{
  },networkRuntime.mode==="local"?100:300);
 }
 
-if(networkRuntime)initializeNetwork();
+initializeNetwork();

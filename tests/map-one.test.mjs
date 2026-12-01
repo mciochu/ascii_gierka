@@ -61,8 +61,9 @@ test("main menu precedes lazy engine initialization, and only selected map is lo
  assert.match(menu,/await import\("\.\/main"\)/);
  assert.match(main,/initializeMapOne\(\)/);
  assert.match(world,/activeMap.id===1\?createMapOneGrid\(\):createWorldGrid\(\)/);
- assert.match(main,/mapId: activeMap.id/);
- assert.match(main,/mapSaveKey\(activeMap.id\)/);
+ const runtime=readFileSync(new URL("../src/runtime/local-runtime.ts",import.meta.url),"utf8");
+ assert.match(runtime,/scenario.id\+"\."\+scenario.size/);
+ assert.match(menu,/id:id===1\?"imported-map-one"/);
 });
 
 test("rock, cliff, stone and gravel have different terrain semantics and minimap colors",async()=>{

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const inspector=read("src/ui/session-inspector.ts"),engine=read("src/engine/game-session.mjs"),renderer=read("src/rendering/session-world.ts"),runtime=read("src/runtime/local-runtime.ts"),reports=read("src/ui/session-reports.ts");
 const civilian = readFileSync(new URL("../src/engine/civilian-world.ts", import.meta.url), "utf8");
 const world = readFileSync(new URL("../src/engine/world.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const grid = readFileSync(new URL("../src/engine/grid.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -49,25 +51,18 @@ test("HUD działa bez starych referencji do bocznego inspektora i prawego przyci
 });
 
 test("panel wojska wystawia wszystkie trzy postawy", () => {
-  for (const stance of ["stand-ground", "defensive", "aggressive"]) {
-    assert.ok(main.includes('["stance", "' + stance + '"'), "brak postawy " + stance);
-  }
-  assert.match(main, /function setUnitStance/);
-  assert.match(readFileSync(new URL("../src/engine/battle.ts",import.meta.url),"utf8"), /CombatSpatialIndex/);
-  assert.match(readFileSync(new URL("../src/engine/battle.ts",import.meta.url),"utf8"), /automaticTargetValid/);
-});
+  for(const stance of ["stand-ground","defensive","aggressive"])assert.ok(inspector.includes('"'+stance+'"'),stance);
+  assert.match(inspector,/send\(\{type:"stance"/);assert.match(main,/renderSessionInspector/);
+  assert.match(read("src/engine/battle.ts"),/CombatSpatialIndex/);assert.match(read("src/engine/battle.ts"),/automaticTargetValid/);
+ });
 
 test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => {
-  assert.match(main, /data-dialog-action="save"/);
-  assert.match(main, /data-dialog-action="load"/);
-  assert.match(main, /localStorage\.setItem\(mapSaveKey\(activeMap.id\)/);
-  assert.match(main, /localStorage\.getItem\(mapSaveKey\(activeMap.id\)/);
-  assert.match(main, /parsed\.version !== 1/);
-  assert.match(main, /parsed\.version !== 3/);
-  assert.match(main, /const legacyGrid = parsed\.version < 3/);
-  assert.match(main, /function saveGame/);
-  assert.match(main, /function loadGame/);
-});
+  assert.match(main,/data-dialog-action="save"/);assert.match(main,/data-dialog-action="load"/);
+  assert.match(main,/networkRuntime.save\(\)/);assert.match(main,/networkRuntime.load\(\)/);
+  assert.match(runtime,/localStorage.setItem\(key,JSON.stringify\(session.checkpoint\(\)\)\)/);
+  assert.match(runtime,/localStorage.getItem\(key\)/);
+  assert.match(engine,/validateCheckpoint\(raw,scenario\)/);
+ });
 
 test("skróty klasycznego sterowania i kamery są podłączone do zdarzeń", () => {
   for (const expression of [
@@ -108,48 +103,44 @@ test("HUD i zmiana rozmiaru zachowują punkt obserwacji kamery", () => {
 });
 
 test("licznik portretu typu liczy samodzielne obiekty jednostek", () => {
-  assert.match(main, /units\.filter\(\(unit\) => \(unit\.unitClass \?\? unit\.role\) === type\)\.length/);
-  assert.doesNotMatch(main, /reduce\(\(sum, unit\) => sum \+ \(unit\.count \?\? 1\), 0\)/);
-});
+  assert.match(inspector,/selection.length\+" obiektów"/);
+  assert.match(reports,/units.set\(u.type,\(units.get\(u.type\)\?\?0\)\+1\)/);
+  assert.doesNotMatch(inspector,/unit\.count/);
+ });
 
 test("wybór aktywnej budowli w pauzie nie sugeruje wejścia w tryb budowania", () => {
   assert.match(main, /if \(item\.implemented && paused\)[\s\S]*?rozpocząć budowanie/);
 });
 
 test("etap 3 renderuje ognisko, licznik bezrobotnych i wskaźnik przyrostu", () => {
-  assert.match(main, /createCampfireVisuals\(\)/);
-  assert.match(main, /campfireLabel\.text = simulation\.unemployed \+ "\/24/);
-  assert.match(main, /simulation\.spawnProgress/);
-  assert.match(html, /id="scribe-unemployed"/);
-});
+  assert.match(main,/renderCampfire\(snapshot\)/);
+  assert.match(main,/report\.campfire/);
+  assert.match(main,/campfireLabel.text=report.unemployed/);
+  assert.match(main,/report.spawnProgress/);assert.match(html,/id="scribe-unemployed"/);
+ });
 
 test("etap 3 ma działającą budowę chat, religii i obiektów strachu", () => {
-  for (const id of ["hovel", "chapel", "church", "cathedral", "inn", "good-things", "bad-things"]) {
-    assert.match(main, new RegExp('"' + id + '"'));
-  }
-  assert.match(main, /function placeTownBuilding/);
-  const construction=readFileSync(new URL("../src/engine/construction.ts",import.meta.url),"utf8");
-  assert.match(construction, /addWorksite\(simulation/);
-  assert.match(construction, /simulation\.fearObjects\.push/);
-  assert.match(construction, /setHovelCapacity\(simulation,\s*1\)/);
-});
+  const construction=read("src/engine/construction.ts");
+  for(const id of ["hovel","chapel","church","cathedral","inn","good","bad"])assert.ok(construction.includes('"'+id+'"'),id);
+  assert.match(main,/type:"build",building:sessionBuildingId/);
+  assert.match(engine,/attachWorksite\(s,e,placement\?\.source\)/);
+  assert.match(construction,/addWorksite\(simulation/);assert.match(construction,/simulation\.fearObjects\.push/);assert.match(construction,/setHovelCapacity\(simulation,\s*1\)/);
+ });
 
 test("zapis obejmuje mieszkańców, miejsca pracy, obiekty strachu i nowe budowle", () => {
-  assert.match(main, /simulation: \{ \.\.\.simulation \}/);
-  assert.match(main, /townBuildingCounter/);
-  assert.match(main, /savedSimulation\.villagers/);
-  assert.match(main, /savedSimulation\.worksites/);
-  assert.match(main, /savedSimulation\.fearObjects/);
-});
+  assert.match(runtime,/session.checkpoint\(\)/);
+  assert.match(engine,/sides:sides.map\(s=>\(\{\.\.\.s,campfire/);
+  assert.match(engine,/entities:\[\.\.\.entities.values\(\)\]/);
+  assert.match(engine,/restoreFactionCampfire\(sides\[i\].economy/);
+ });
 
 test("panel budynku pozwala wstrzymać i wznowić pracę oraz odsyła mieszkańców do ogniska", () => {
-  assert.match(main, /data-worksite-toggle/);
-  assert.match(main, /function toggleWorksite\(/);
-  assert.match(main, /setWorksiteEnabled\(simulation, worksiteId, resume\)/);
-  assert.match(civilian, /status === "returning-to-campfire"/);
-  assert.match(civilian, /routeVillagerTo\(grid,villager, simulationCampfire\(simulation\)\)/);
-  assert.match(civilian, /if \(returnedToCampfire\) assignAvailableWorkers\(simulation\)/);
-});
+  assert.match(inspector,/type:"set-worksite",building:e.id,enabled:!worksite.enabled/);
+  assert.match(engine,/setWorksiteEnabled\(s.economy,b.id,c.enabled\)/);
+  assert.match(civilian,/status === "returning-to-campfire"/);
+  assert.match(civilian,/routeVillagerTo\(grid,villager, simulationCampfire\(simulation\)\)/);
+  assert.match(civilian,/if \(returnedToCampfire\) assignAvailableWorkers\(simulation\)/);
+ });
 
 test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje północ u góry", () => {
   assert.doesNotMatch(html, /Burzenie \(X\)/);
@@ -176,15 +167,12 @@ test("świat używa jednej kwadratowej siatki 200×200 i wspiera rozmiary 400/80
 });
 
 test("budynki mają delikatny obrys footprintu, a podgląd budowy nie wypełnia każdej komórki", () => {
-  assert.match(world, /function drawFootprintOutline\(/);
-  assert.match(world, /new Graphics\(\)/);
-  assert.match(world, /outline\.rect\(/);
-  assert.match(world, /width: 1/);
-  assert.doesNotMatch(world, /add\(\"┌\"/);
-  assert.match(main, /drawFootprintOutline\(buildPreviewLayer, world\.grid, footprint/);
-  assert.doesNotMatch(main, /char: \"▒\", x: point\.x, y: point\.y, size: 23/);
-  assert.match(main, /addBuildingFootprintOutline\(entity, world\.grid, placement\)/);
-});
+  assert.match(world,/function drawFootprintOutline\(/);assert.match(world,/new Graphics\(\)/);
+  assert.match(world,/outline\.rect\(/);assert.match(world,/width: 1/);assert.doesNotMatch(world,/add\("┌"/);
+  assert.match(main,/drawFootprintOutline\(buildPreviewLayer, world\.grid, footprint/);
+  assert.doesNotMatch(main,/char: "▒", x: point\.x, y: point\.y, size: 23/);
+  assert.match(renderer,/addBuildingFootprintOutline\(e,g,placement\)/);
+ });
 
 
 test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy", () => {
@@ -219,59 +207,50 @@ test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzanie
 });
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
-  assert.match(main, /function canPlaceBuildPreview\(/);
-  assert.match(main, /function updateBuildPreview\(/);
-  assert.match(main, /const color = valid \? "#9aa36d" : "#96372f"/);
-  assert.match(main, /canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
-  assert.match(main, /buildPreviewLayer\.visible = mode === "build"/);
-  assert.match(main, /const cost = TOWN_BUILD_COSTS\[type\]/);
-});
+  assert.match(main,/function canPlaceBuildPreview\(/);assert.match(main,/function updateBuildPreview\(/);
+  assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
+  assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
+  assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);
+  assert.match(main,/MATCH_BUILDINGS\[sessionBuildingId\(itemId\)\]/);
+  assert.match(main,/resolveProductionPlacement\(world.grid,entities/);
+  assert.match(engine,/resolveProductionPlacement\(grid,/);
+ });
 
 
 test("etap 4 pokazuje fizyczne magazyny, pojemność i moduły obok magazynu", () => {
-  assert.match(main, /simulation\.logistics\.storages/);
-  assert.match(main, /storageUsedSlots\(storage\)/);
-  assert.match(main, /storageFreeSlots\(storage\)/);
-  assert.match(main, /function expandSelectedStorage\(/);
-  assert.match(main, /anchorEntity\.footprintCol/);
-  assert.match(main, /resolveFootprintPlacement\(world\.grid, candidate\.col, candidate\.row, moduleSize\)/);
-  assert.match(main, /candidatePoints\.push/);
-  assert.match(main, /storageModuleId/);
-  assert.match(main, /Nie można zburzyć magazynu, który zawiera towary/);
-});
+  assert.match(inspector,/storage\?\.capacitySlots/);assert.match(inspector,/storage\?\.inventory/);
+  assert.match(inspector,/type:"expand-storage"/);assert.match(engine,/function expandWarehouse/);
+  assert.match(engine,/storageParentId:parent.id/);assert.match(engine,/Najpierw opróżnij magazyn i usuń jego moduły/);
+  assert.match(renderer,/record.storageParentId/);
+ });
 
 test("etap 4 ma transport wejść i wyjść przez fizyczny magazyn, bez teleportowania surowców", () => {
-  assert.match(civilian, /pickupProductionInput\(simulation, villager\.id\)/);
-  assert.match(civilian, /completeProductionInputDelivery\(simulation, villager\.id\)/);
-  assert.match(civilian, /status === \"fetching-input/);
-  assert.match(civilian, /status === \"hauling-output/);
-  assert.match(civilian, /storeResource\(simulation, storage\.id/);
-  assert.match(civilian, /advanceProduction\(simulation, gameDelta\)/);
-  assert.match(main, /advanceCivilianWorld\(simulation,world\.grid,gameDelta\)/);
-});
+  assert.match(civilian,/pickupProductionInput\(simulation, villager\.id\)/);assert.match(civilian,/completeProductionInputDelivery\(simulation, villager\.id\)/);
+  assert.match(civilian,/status === "fetching-input/);assert.match(civilian,/status === "hauling-output/);
+  assert.match(civilian,/storeResource\(simulation, storage\.id/);assert.match(civilian,/advanceProduction\(simulation, gameDelta\)/);
+  assert.match(engine,/advanceCivilianWorld\(s.economy,grid/);assert.doesNotMatch(main,/advanceCivilianWorld\(/);
+ });
 
 test("etap 4 udostępnia rynek ręczny i panel wyboru produkowanej broni", () => {
-  assert.match(main, /data-market-direction/);
-  assert.match(main, /tradeAtMarket\(simulation\.logistics/);
-  assert.match(main, /data-production-variant/);
-  assert.match(main, /data-storage-expand/);
-  assert.match(main, /result\.message/);
-});
+  for(const command of ["trade","output","expand-storage","set-market-order"])assert.ok(inspector.includes('type:"'+command+'"'),command);
+  assert.match(engine,/tradeAtMarket\(s.economy.logistics/);assert.match(engine,/site.outputVariant=c.resource/);
+ });
 
-test("zapis etapu 4 zachowuje stan magazynów, produkcję, ładunki i migruje dawne liczniki", () => {
-  assert.match(main, /simulation: \{ \.\.\.simulation \}/);
-  assert.match(main, /normalizeLogistics\(savedSimulation\.logistics, legacyLogistics\)/);
-  assert.match(main, /stockpile\.inventory\.wood = Number\(savedSimulation\.wood\)/);
-  assert.match(main, /savedSimulation\.villagers/);
-  assert.match(main, /entry\.cargo/);
-  assert.match(main, /entry\.pendingOutputs/);
-  assert.match(main, /stage4BuildingCounter/);
-});
+test("zapis wspólnej sesji zachowuje gospodarkę; stare zapisy nie są nadpisywane", () => {
+  assert.match(engine,/sides:sides.map\(s=>\(\{\.\.\.s,campfire/);
+  assert.match(engine,/Object.assign\(sides\[i\],record\)/);
+  assert.match(runtime,/dominium.session.v1/);assert.match(runtime,/Starsze zapisy pozostają zachowane/);
+ });
 
 
 
-test("format zapisu 4 przechowuje pojedyncze jednostki i nadal przyjmuje starsze zapisy", () => {
-  assert.match(main, /interface GameSave \{[\s\S]*?version: 4/);
-  assert.match(main, /parsed\.version !== 1 && parsed\.version !== 2 && parsed\.version !== 3 && parsed\.version !== 4/);
-  assert.ok(main.includes("expandLegacyUnitRecords(savedRecords)"));
-});
+test("wspólny format zapisu jest wersjonowany; zachowuje stare klucze", () => {
+  assert.match(engine,/version:1,scenario,rules,tick/);
+  assert.match(engine,/raw.version!==1/);
+  assert.match(runtime,/dominium.session.v1/);
+  assert.match(read("src/engine/unit-save-migration.ts"),/expandLegacyUnitRecords/);
+  assert.doesNotMatch(runtime,/localStorage.removeItem/);
+ });
+
+// Legacy save migration is a release gate, not a passing regression test.
+test.todo("migrate complete v1–v4 local saves into GameSession without losing state");

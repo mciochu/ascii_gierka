@@ -79,9 +79,10 @@ test("mounted troops cannot garrison; archers on walls gain range and cannot be 
   assert.equal(canStrike(grid,enemy,{...archer,garrisonId:"wall-1"}),false);
   assert.ok(canStrike(grid,archer,enemy));assert.ok(withinRadius(p,p,1));
 });
-test("placement routes and persistence cover the new structures, upgrades and bridge",()=>{
-  const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
-  for(const s of ["placeSpecialBuilding","placeCrenellations","specialAction","record.crenellated","record.garrisonId","record.specialStock","availableStable","drawbridge"])assert.ok(main.includes(s),s);
-  assert.match(readFileSync(new URL("../src/engine/battle.ts",import.meta.url),"utf8"),/advanceSpecialBuildings/);
-  assert.match(readFileSync(new URL("../src/engine/game-core.ts",import.meta.url),"utf8"),/advanceGarrisons/);
-});
+test("placement routes and persistence cover the new structures, upgrades and bridge", () => {
+ const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+ const engine=read("src/engine/game-session.mjs"),view=read("src/rendering/session-world.ts");
+ for(const item of ["crenellations","drawbridge","special","garrison","checkpoint"])assert.ok(engine.includes(item),item);
+ for(const field of ["crenellated","garrisonId","specialStock"])assert.ok(view.includes("record."+field),field);
+ assert.match(read("src/engine/battle.ts"),/advanceSpecialBuildings/);assert.match(read("src/engine/game-core.ts"),/advanceGarrisons/);
+ });

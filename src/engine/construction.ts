@@ -77,7 +77,7 @@ export function findProductionSource(grid:WorldGrid,hunting:readonly WorldPoint[
   return worldPositionForCell(grid, tile.col, tile.row);
 }
 
-export function resolveProductionPlacement(grid:WorldGrid,entities:readonly EntityState[],simulation:SimulationState,hunting:readonly WorldPoint[],itemId: string, x: number, y: number): { point: { x: number; y: number }; source?: { x: number; y: number }; footprint: FootprintPlacement } | null {
+export function resolveProductionPlacement(grid:WorldGrid,entities:readonly EntityState[],simulation:{worksites:readonly {productionType?:ProductionType;x:number;y:number}[]},hunting:readonly WorldPoint[],itemId: string, x: number, y: number): { point: { x: number; y: number }; source?: { x: number; y: number }; footprint: FootprintPlacement } | null {
   if (x < 40 || y < 40 || x > grid.columns*grid.tileWidth - 40 || y > grid.rows*grid.tileHeight - 40) return null;
   const tile = worldToCell(grid, { x, y });
   const probe = tile ? worldPositionForCell(grid, tile.col, tile.row) : null;

@@ -23,7 +23,8 @@ test("the entire building catalog and recruitable roster are represented by shar
  const server=readFileSync(new URL("../src/engine/game-session.mjs",import.meta.url),"utf8");
  assert.match(server,/advanceWorldFrame\(/);
  assert.doesNotMatch(browser,/advanceWorldFrame\(/);
- for(const source of [browser,server])for(const name of ["advanceCivilianWorld","attachConstruction","orderMove","orderAttack","activateSpecial"])assert.ok(source.includes(name),name);
+ for(const name of ["advanceCivilianWorld","attachConstruction","orderMove","orderAttack","activateSpecial"]){assert.ok(server.includes(name),name);assert.ok(!browser.includes(name),name);}
+ assert.match(browser,/runtime.command\(command\)/);
  assert.ok(readFileSync(new URL("../bin/match.mjs",import.meta.url),"utf8").length<250);
 });
 test("shared world frame moves units, applies ranged projectile damage and handles moat work",()=>{

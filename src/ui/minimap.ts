@@ -4,7 +4,7 @@ import {
   minimapTerrainPixels, minimapFootprint, type MinimapTransform
 } from "../engine/minimap";
 import type { GameEntity } from "../engine/world";
-import type { Villager } from "../engine/simulation";
+import type { MatchCivilian } from "../engine/game-definitions";
 
 const FACTION = { player: "#f8e7ae", enemy: "#ff665d", neutral: "#9da8ad" } as const;
 const MAX_BUFFER_SIDE = 512;
@@ -76,7 +76,7 @@ export class MinimapRenderer {
     ctx.closePath();
   }
 
-  render(grid: WorldGrid, entities: readonly GameEntity[], villagers: readonly Villager[], selected: ReadonlySet<string>,
+  render(grid: WorldGrid, entities: readonly GameEntity[], villagers: readonly Pick<MatchCivilian,"x"|"y"|"status">[], selected: ReadonlySet<string>,
     camera: MapCameraTransform, viewport: { width: number; height: number }, campfire: WorldPoint): void {
     if (!this.prepare(grid,!!camera.flat)) return;
     const transform = this.transform!;
@@ -118,7 +118,7 @@ export class MinimapRenderer {
         const min = 2.3 * this.pixelRatio;
         ctx.fillStyle = entity.fortificationKind === "bridge" ? "#c19a64" : FACTION[entity.team==="player"||entity.team==="neutral"?entity.team:"enemy"];
         ctx.fillRect(center.x - min / 2, center.y - min / 2, min, min);
-        if (entity.id === "keep" || entity.id === "enemy-keep") {
+        if (entity.structureType === "keep" || entity.id === "keep" || entity.id === "enemy-keep") {
           ctx.strokeStyle = ctx.fillStyle;
           ctx.lineWidth = this.pixelRatio;
           ctx.strokeRect(center.x - 3 * this.pixelRatio, center.y - 3 * this.pixelRatio, 6 * this.pixelRatio, 6 * this.pixelRatio);

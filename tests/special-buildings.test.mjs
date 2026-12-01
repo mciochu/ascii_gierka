@@ -80,7 +80,7 @@ test("mounted troops cannot garrison; archers on walls gain range and cannot be 
 test("placement routes and persistence cover the new structures, upgrades and bridge", () => {
  const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
  const engine=read("src/engine/game-session.mjs"),view=read("src/rendering/session-world.ts");
- for(const item of ["crenellations","drawbridge","special","garrison","checkpoint"])assert.ok(engine.includes(item),item);
+ for(const item of ["crenellations","drawbridge","special","garrison","checkpoint"])assert.ok((engine+read("src/engine/construction.ts")).includes(item),item);
  for(const field of ["crenellated","garrisonId","specialStock"])assert.ok(view.includes("record."+field),field);
  assert.match(read("src/engine/battle.ts"),/advanceSpecialBuildings/);assert.match(read("src/engine/game-core.ts"),/advanceGarrisons/);
  });

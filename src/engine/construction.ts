@@ -1,10 +1,13 @@
 /** Physical construction and registration rules shared by every game controller. */
 import type {GameEntity} from "./world.ts";
-type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind">;
-import {tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
+type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType">;
+import {isDiggableTerrain,tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
 import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,type SimulationState} from "./simulation.ts";
+import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,type Stock} from "./game-definitions.ts";
+import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
+export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
 export interface ConstructionRecord {wood:number;stone:number;gold:number;housing?:number;worksiteId?:string;fearObjectId?:string;storageId?:string;storageModuleId?:string;storageModuleSlots?:number}
 export function attachConstruction(simulation:SimulationState,building:EntityState,type:string,source?:WorldPoint):Partial<ConstructionRecord>{
@@ -19,12 +22,14 @@ export function attachConstruction(simulation:SimulationState,building:EntitySta
   addWorksite(simulation,{id:building.id,kind:"production",requiredWorkers:1,workerIds:[],x:building.x,y:building.y,oxTetherFor:quarry.id});record.worksiteId=building.id;
  }else if(Object.hasOwn(PRODUCTION_RECIPES,type)){
   const productionType=type as ProductionType,recipe=PRODUCTION_RECIPES[productionType];
-  addWorksite(simulation,{id:building.id,kind:"production",requiredWorkers:recipe.workers,workerIds:[],enabled:true,x:building.x,y:building.y,productionType,productionProgress:0,inputBuffer:{},sourceX:source?.x,sourceY:source?.y});record.worksiteId=building.id;
+  addWorksite(simulation,{id:building.id,kind:"production",requiredWorkers:recipe.workers,workerIds:[],enabled:true,x:building.x,y:building.y,productionType,productionProgress:0,inputBuffer:{},sourceRequired:["forest","deer"].includes(recipe.source),sourceX:source?.x,sourceY:source?.y});record.worksiteId=building.id;
  }else if(type==="hovel"){setHovelCapacity(simulation,1);record.housing=8;}
  else if(type==="chapel"||type==="church"||type==="cathedral"){
   addWorksite(simulation,{id:building.id,kind:"religion",requiredWorkers:1,workerIds:[],x:building.x,y:building.y,buildingType:type});record.worksiteId=building.id;
  }else if(type==="inn"){
   addWorksite(simulation,{id:building.id,kind:"inn",requiredWorkers:1,workerIds:[],x:building.x,y:building.y});record.worksiteId=building.id;
+ }else if(type==="well"||type==="water-pot"||type==="apothecary"){
+  addWorksite(simulation,{id:building.id,kind:"service",requiredWorkers:1,workerIds:[],x:building.x,y:building.y,serviceType:type});record.worksiteId=building.id;
  }else if(type==="good"||type==="bad"){
   simulation.fearObjects.push({id:building.id,kind:type,x:building.x,y:building.y});simulation.fear=calculateFearFactor(simulation.fearObjects,simulation.population);record.fearObjectId=building.id;
  }
@@ -110,6 +115,54 @@ export function resolveProductionPlacement(grid:WorldGrid,entities:readonly Enti
     grid, tile.col, tile.row, buildingFootprintForId(itemId), allowedTerrain
   );
   if (!footprint || unitInsideFootprint(grid,entities,footprint)) return null;
+  if(itemId==="ox-tether"&&!simulation.worksites.some(site=>site.productionType==="quarry"&&Math.hypot(site.x-footprint.center.x,site.y-footprint.center.y)<=150))return null;
   return { point: footprint.center, source, footprint };
 }
 
+
+export type BuildValidation={ok:false;reason:string}|{ok:true;point:WorldPoint;footprint?:FootprintPlacement;source?:WorldPoint;upgradeId?:string};
+export function validateBuild(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;maxBuildings?:number;territory?:number},hunting:readonly WorldPoint[],type:string,x:number,y:number):BuildValidation{
+ const no=(reason:string):BuildValidation=>({ok:false,reason});
+ if(own.paused)return no("Gra jest wstrzymana.");
+ if(!Number.isFinite(x)||!Number.isFinite(y))return no("Nieprawidłowe współrzędne.");
+ const tile=worldToCell(grid,{x,y}),point=tile&&worldPositionForCell(grid,tile.col,tile.row);
+ if(!tile||!point)return no("Cel poza mapą.");
+ const live=entities.filter(e=>e.health>0),buildings=live.filter(e=>e.kind==="building"&&e.team===own.team);
+ const keep=buildings.find(e=>e.structureType==="keep");
+ if(!keep||Math.hypot(keep.x-point.x,keep.y-point.y)>(own.territory??BUILD_TERRITORY))return no("Buduj w obrębie 26 pól od własnego donżonu.");
+ const onTile=(e:EntityState)=>e.gridCol===tile.col&&e.gridRow===tile.row;
+ if(type==="crenellations"){
+  const wall=buildings.find(e=>onTile(e)&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&!e.crenellated);
+  return wall&&own.stock.stone>=5?{ok:true,point,upgradeId:wall.id}:no("Blanki wymagają własnego muru i 5 kamienia.");
+ }
+ if(!Object.hasOwn(MATCH_BUILDINGS,type)||type==="keep"||type==="moat"||type.endsWith("-module"))return no("Nieprawidłowa budowla.");
+ const rule=MATCH_BUILDINGS[type]!;
+ if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");
+ if(own.stock.wood<rule.wood||own.stock.stone<rule.stone||own.stock.gold<rule.gold||type==="tar-pit"&&own.stock.pitch<1)return no("Brak surowców.");
+ if((FORTIFICATION_BUILDING_IDS as readonly string[]).includes(type)){
+  const bridge=type==="bridge"||type==="drawbridge";
+  if(!canPlaceFortification(grid,tile.col,tile.row,type as FortificationKind)||type==="moat-plan"&&!isDiggableTerrain(tile.terrain))return no("Niedostępny teren.");
+  if(bridge&&!live.some(e=>onTile(e)&&e.fortificationKind==="moat"))return no("Most wymaga wykopanej fosy.");
+  if(live.some(e=>e.kind==="unit"&&Math.hypot(e.x-point.x,e.y-point.y)<38||e.fortificationKind&&onTile(e)&&!(bridge&&e.fortificationKind==="moat")))return no("Pole zajęte.");
+  return {ok:true,point};
+ }
+ if(type==="stairs"&&!buildings.some(e=>["wall-high","wall-low"].includes(e.fortificationKind??"")&&Math.hypot(e.x-point.x,e.y-point.y)<=grid.tileWidth*1.1))return no("Schody wymagają sąsiadującego własnego muru.");
+ if(rule.production||rule.storage||type==="market"||type==="ox-tether"){
+  const placement=resolveProductionPlacement(grid,live,own,hunting,type,point.x,point.y);
+  return placement?{ok:true,...placement,point}:no("Nieprawidłowy teren, zajęte pole lub brak źródła surowców.");
+ }
+ const footprint=resolveFootprintPlacement(grid,tile.col,tile.row,rule,buildingAllowedTerrainForId(type));
+ return footprint&&!unitInsideFootprint(grid,live,footprint)?{ok:true,point,footprint}:no("Pole zajęte lub niedostępne.");
+}
+
+/** Contiguous 4-connected line, capped at the command queue capacity. */
+export function wallLine(grid:WorldGrid,start:WorldPoint,end:WorldPoint,max=64):WorldPoint[]{
+ if(![start?.x,start?.y,end?.x,end?.y].every(Number.isFinite))return [];
+ const a=worldToCell(grid,start),b=worldToCell(grid,end);if(!a||!b)return [];
+ let x=a.col,y=a.row;const dx=Math.abs(b.col-x),dy=Math.abs(b.row-y),sx=Math.sign(b.col-x),sy=Math.sign(b.row-y);
+ let ix=0,iy=0;const points:WorldPoint[]=[];
+ while(points.length<max){const p=worldPositionForCell(grid,x,y);if(!p)break;points.push(p);if(x===b.col&&y===b.row)break;
+  if(ix<dx&&(iy>=dy||(1+2*ix)*dy<=(1+2*iy)*dx)){x+=sx;ix++;}else{y+=sy;iy++;}
+ }
+ return points;
+}

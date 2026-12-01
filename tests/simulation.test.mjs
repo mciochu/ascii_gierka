@@ -91,9 +91,13 @@ test('gospoda daje bonus tylko po obsadzeniu karczmarzem i zużywa 0.144 beczki'
   const innKeeper = state.villagers.find((villager) => villager.worksiteId === 'inn-1');
   innKeeper.status = 'working';
   depositStoredResource(state, 'stockpile', 'beer', 1);
+  assert.equal(getPopularityModifiers(state).beer,0,"warehouse stock is not an inn delivery");
+  const inn=state.worksites.find(w=>w.id==='inn-1');
+  inn.inputBuffer={beer:1};
   const report = settleMonth(state);
   assert.equal(report.modifiers.beer, 8);
-  assert.ok(Math.abs(state.beerBarrels - 0.856) < 1e-9);
+  assert.ok(Math.abs(inn.inputBuffer.beer - 0.856) < 1e-9);
+  assert.equal(state.beerBarrels,1);
   const unstaffed = createSimulation();
   unstaffed.worksites.push({ id: 'inn-1', kind: 'inn', requiredWorkers: 1, workerIds: [], x: 1400, y: 1000 });
   depositStoredResource(unstaffed, 'stockpile', 'beer', 1);

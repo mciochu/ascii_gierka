@@ -13,26 +13,27 @@ export interface SpecialActions {
  moved?(unit:GameEntity,building?:GameEntity):void;
 }
 /** Active defense actions. Both controllers use identical checks and damage. */
-export function activateSpecial(grid:WorldGrid,entities:GameEntity[],fireSystem:FireSystemState,entity:GameEntity,actions:SpecialActions):string{
+export function activateSpecial(grid:WorldGrid,entities:GameEntity[],fireSystem:FireSystemState,entity:GameEntity,actions:SpecialActions):{ok:boolean;message:string}{
+ const ok=(message:string)=>({ok:true,message}),no=(message:string)=>({ok:false,message});
  const type=specialBuildingType(structureType(entity));
- if(garrisonCapacity(entity)>0){releaseGarrisonCore(grid,entities,entity,actions.moved);return "Załoga opuściła fortyfikację.";}
+ if(garrisonCapacity(entity)>0){releaseGarrisonCore(grid,entities,entity,actions.moved);return ok("Załoga opuściła fortyfikację.");}
  if(type==="tar-pit"){
   const archer=entities.find(e=>e.kind==="unit"&&e.team===entity.team&&e.health>0&&["archers","arab-archers","horse-archers"].includes(e.unitClass??"")&&canStrike(grid,e,entity)&&entities.some(b=>specialBuildingType(structureType(b))==="braizer"&&b.team===e.team&&b.health>0&&withinRadius(b,e,75))&&(e.attackCooldown??0)<=0);
-  if(!archer)return "Wymagany gotowy łucznik przy koksowniku w zasięgu dołu.";
-  actions.launch(archer,entity,0);archer.attackCooldown=unitAttackInterval(archer.unitClass);return "Wystrzelono ognistą strzałę w dół ze smołą.";
+  if(!archer)return no("Wymagany gotowy łucznik przy koksowniku w zasięgu dołu.");
+  actions.launch(archer,entity,0);archer.attackCooldown=unitAttackInterval(archer.unitClass);return ok("Wystrzelono ognistą strzałę w dół ze smołą.");
  }
- const spec=specialSpec(structureType(entity));if(!spec)return "Brak aktywnej funkcji.";
+ const spec=specialSpec(structureType(entity));if(!spec)return no("Brak aktywnej funkcji.");
  const enemies=entities.filter(e=>e.kind==="unit"&&e.team!==entity.team&&e.team!=="neutral"&&e.health>0&&withinRadius(e,entity,spec.range??0));
- if(!enemies.length)return "Brak przeciwnika w zasięgu.";
+ if(!enemies.length)return no("Brak przeciwnika w zasięgu.");
  if(type==="dog-kennel"){
-  if((entity.specialStock??0)<=0)return "Brak psów w klatce.";
-  const dog=actions.spawnDog(entity,enemies[0]!);if(!dog)return "Brak wolnego miejsca przy klatce.";
-  dog.attackTargetId=enemies[0]!.id;dog.stance="aggressive";dog.specialProgress=20;entity.specialProgress=0;entity.specialStock!--;return "Uwolniono psa bojowego.";
+  if((entity.specialStock??0)<=0)return no("Brak psów w klatce.");
+  const dog=actions.spawnDog(entity,enemies[0]!);if(!dog)return no("Brak wolnego miejsca przy klatce.");
+  dog.attackTargetId=enemies[0]!.id;dog.stance="aggressive";dog.specialProgress=20;entity.specialProgress=0;entity.specialStock!--;return ok("Uwolniono psa bojowego.");
  }
  if(type==="oil-cauldron"){
-  if((entity.attackCooldown??0)>0||!entities.some(e=>e.unitClass==="engineers"&&e.team===entity.team&&e.health>0&&withinRadius(e,entity,75))||!actions.spendPitch())return "Wymagany inżynier, smoła i gotowy kocioł.";
+  if((entity.attackCooldown??0)>0||!entities.some(e=>e.unitClass==="engineers"&&e.team===entity.team&&e.health>0&&withinRadius(e,entity,75))||!actions.spendPitch())return no("Wymagany inżynier, smoła i gotowy kocioł.");
   for(const enemy of enemies){enemy.health-=spec.damage??60;const tile=worldToCell(grid,enemy);if(tile)igniteFire(fireSystem,tile.col,tile.row,55);}
-  entity.attackCooldown=spec.interval??4;return "Wylano płonący olej.";
+  entity.attackCooldown=spec.interval??4;return ok("Wylano płonący olej.");
  }
- return "Brak aktywnej funkcji.";
+ return no("Brak aktywnej funkcji.");
 }

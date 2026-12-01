@@ -211,9 +211,9 @@ test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawien
   assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
   assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
   assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);
-  assert.match(main,/MATCH_BUILDINGS\[sessionBuildingId\(itemId\)\]/);
-  assert.match(main,/resolveProductionPlacement\(world.grid,entities/);
-  assert.match(engine,/resolveProductionPlacement\(grid,/);
+  assert.match(main,/validateBuild\(world.grid,entities/);
+  assert.match(engine,/validateBuild\(grid,/);
+  assert.match(read("src/engine/construction.ts"),/resolveProductionPlacement\(grid,live,own,hunting/);
  });
 
 

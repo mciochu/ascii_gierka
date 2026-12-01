@@ -1,4 +1,4 @@
-import {unitInsideFootprint,resolveProductionPlacement} from "./engine/construction";
+import {validateBuild} from "./engine/construction";
 import {garrisonCapacity} from "./engine/battle";
 import {takeGameRuntime} from "./runtime/game-runtime";
 import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG} from "./maps/session-scenarios";
@@ -29,7 +29,6 @@ import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { distance } from "./engine/unit-ai";
 import {
   createWorld, drawFootprintOutline,
   type GameEntity} from "./engine/world";
@@ -37,10 +36,6 @@ import {
   TAX_RULES,type TaxLevel,type RationLevel
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
-import {
-  canPlaceFortification,
-  type FortificationKind
-} from "./engine/fortifications";
 import {
   ISO_PROJECTION,
   viewportToWorld,
@@ -50,9 +45,6 @@ import {
   worldToViewport
 } from "./engine/grid";
 import {
-  buildingAllowedTerrainForId,
-  buildingFootprintForId,
-  resolveFootprintPlacement,
   type FootprintPlacement
 } from "./engine/placement";
 
@@ -240,37 +232,14 @@ function allSelected(): GameEntity[] {
 }
 
 
-function isFortificationSiteOccupied(
-  kind: FortificationKind,
-  tile: { col: number; row: number },
-  point: { x: number; y: number }
-): boolean {
-  return entities.some((entity) => {
-    if (!entity.fortificationKind) {
-      return entity.kind === "unit" && Math.hypot(entity.x - point.x, entity.y - point.y) < 38;
-    }
-    if (entity.gridCol !== tile.col || entity.gridRow !== tile.row) return false;
-    return !((kind === "bridge" || kind === "drawbridge") && entity.fortificationKind === "moat");
-  });
-}
-
 function selectedUnits(): GameEntity[] {
   return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player" && entity.unitClass!=="dogs");
 }
-
-function resolveStructureFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
-  const tile = worldToCell(world.grid, point);
-  if (!tile) return null;
-  return resolveFootprintPlacement(
-    world.grid, tile.col, tile.row, buildingFootprintForId(itemId), buildingAllowedTerrainForId(itemId)
-  );
+function previewValidation(itemId:string,point:{x:number;y:number}){
+ const p=sessionState.players[sessionState.self]!;
+ return validateBuild(world.grid,entities,{team:"player",stock:p.stock,worksites:p.economy?.worksites??[],paused:sessionState.paused},scenarioHunting(scenario),sessionBuildingId(itemId),point.x,point.y);
 }
-
-function hasUnitInsideFootprint(placement:FootprintPlacement):boolean{return unitInsideFootprint(world.grid,entities,placement);}
-
-function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
-  if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&sessionState.players[sessionState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=sessionState.players[sessionState.self]!,keep=sessionState.entities.find(e=>e.side===sessionState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||sessionState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return (itemId!=="bridge"&&itemId!=="drawbridge"||entities.some(e=>e.fortificationKind==="moat"&&e.gridCol===t.col&&e.gridRow===t.row))&&canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);if(itemId==="tar-pit"&&p.stock.pitch<1)return false;if(itemId==="stairs"&&!entities.some(e=>e.team==="player"&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&distance(e,point)<=world.grid.tileWidth*1.1))return false;const fp=buildPreviewFootprint(itemId,point);return !!fp&&!hasUnitInsideFootprint(fp);
-}
+function canPlaceBuildPreview(itemId:string,point:{x:number;y:number}):boolean{return previewValidation(itemId,point).ok;}
 
 function syncBuildPreviewFootprint(
   footprint: FootprintPlacement | null,
@@ -291,14 +260,8 @@ function syncBuildPreviewFootprint(
   }
 }
 
-function buildPreviewFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
-  if (FORTIFICATION_BUILDING_IDS.includes(itemId) || itemId==="crenellations") return null;
-  const id=sessionBuildingId(itemId),rule=MATCH_BUILDINGS[id];
-  if(rule&&(rule.production||rule.storage||id==="market"||id==="ox-tether")){
-   const own=sessionState.players[sessionState.self]!;
-   return resolveProductionPlacement(world.grid,entities,{worksites:own.economy?.worksites??[]},scenarioHunting(sessionState.scenario??DEFAULT_SCENARIO),id,point.x,point.y)?.footprint??null;
-  }
-  return resolveStructureFootprint(id,point);
+function buildPreviewFootprint(itemId:string,point:{x:number;y:number}):FootprintPlacement|null{
+ const result=previewValidation(itemId,point);return result.ok?result.footprint??null:null;
 }
 
 function updateBuildPreview(clientX: number, clientY: number): void {
@@ -675,23 +638,6 @@ function issueAttackMove(x: number, y: number): void {
 
 
 
-const FORTIFICATION_BUILDING_IDS = ["wall-high", "wall-low", "gate-small", "gate-large", "moat-plan", "bridge", "drawbridge"];
-const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
-  "wall-high": "wall-high", "wall-low": "wall-low",
-  "gate-small": "gate-small", "gate-large": "gate-large", "moat-plan": "moat-plan",
-  bridge: "bridge", drawbridge:"drawbridge"
-};
-
-
-
-
-function wallAt(point:{x:number;y:number}):GameEntity|undefined {
-  const tile=worldToCell(world.grid,point);
-  return entities.find(e=>e.team==="player"&&e.health>0&&e.gridCol===tile?.col&&e.gridRow===tile?.row&&(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low"));
-}
-
-
-
 function undoLastBuild(): void {
   void sendCommand({type:"undo-build"});return;
 }
@@ -707,7 +653,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
-    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;
+    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y},additive);return;
 }
   if (mode === "demolish") {
     demolishAt(point.x, point.y);
@@ -868,6 +814,9 @@ function finishPointer(event: PointerEvent): void {
   if (session.kind === "pan") {
     canvas.style.cursor = mode === "select" ? "default" : mode === "attack-move" ? "crosshair" : mode === "build" ? "copy" : "not-allowed";
     return;
+  }
+  if(mode==="build"&&selectedBuildItemId&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)&&Math.hypot(event.clientX-session.startX,event.clientY-session.startY)>5){
+    const building=selectedBuildItemId as "wall-high"|"wall-low"|"moat-plan";void sendCommand({type:"build-line",building,start:screenToWorld(session.startX,session.startY),end:screenToWorld(event.clientX,event.clientY)});return;
   }
   if (session.moved && mode === "select") {
     const bounds=canvas.getBoundingClientRect();
@@ -1658,7 +1607,7 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
  const key=JSON.stringify([selection.map(e=>{
    const r=replicatedWorld!.records.get(e.id),rule=r&&MATCH_BUILDINGS[r.type];
    const available=rule?.source?Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).map(([id,u])=>p.population-p.employed>0&&p.stock.gold>=u.goldCost&&[...u.requirements,...(id==="knights"?["horse"]:[])].every(k=>p.stock[k as Resource]>=1)):null;
-   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
+   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor((r?.progress??0)),r?.specialStock,p.economy?.worksites.find(w=>w.id===e.id)?.inputBuffer,p.economy?.worksites.find(w=>w.id===e.id)?.pendingOutputs,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
  }),paused]);
  if(selection.length&&key!==sessionPanelKey&&!contextContent.contains(document.activeElement)){sessionPanelKey=key;updateSelection();}
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
@@ -1666,14 +1615,14 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
  if(snapshot.paused&&gameRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
  if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
-async function sendCommand(command:MatchCommand):Promise<void>{
+async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>{
  if(gameRuntime.closed||paused)return;
  if(pendingCommands>=64){setStatus("Kolejka rozkazów jest pełna.");return;}
  pendingCommands++;sessionBusy=true;sessionEpoch++;
  const runtime=gameRuntime;
  const task=commandTail.then(async()=>{
   if(runtime.closed)return;
-  try{applySessionSnapshot(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
+  try{applySessionSnapshot(await runtime.command(command));setStatus(command.type==="build-line"?"Wzniesiono dostępny odcinek.":command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if((command.type==="build"||command.type==="build-line")&&!repeatBuild)setMode("select");}
   catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
   // The shared command queue waits for the authoritative acknowledgement.
  }).finally(()=>{pendingCommands--;sessionBusy=pendingCommands>0;});

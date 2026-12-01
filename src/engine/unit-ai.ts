@@ -6,7 +6,7 @@ export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers","catapult","trebuchet"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "garrisonId" | "siegeBuildRemaining">;
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "siegeBuildRemaining">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
@@ -101,8 +101,8 @@ export class CombatSpatialIndex<T extends CombatUnit> {
   /** Assassins are concealed from hostile troops until an observer approaches.
    * Query nearby buckets only; no global per-soldier detection scan. */
   visibleTo(grid: WorldGrid, target: CombatUnit, observerTeam: CombatUnit["team"]): boolean {
-    if(target.unitClass!=="assassins" || target.team===observerTeam || observerTeam==="neutral") return true;
-    const radius=grid.tileWidth*4, radius2=radius*radius;
+    if((target.unitClass!=="assassins"&&target.structureType!=="wolf-pit") || target.team===observerTeam || observerTeam==="neutral") return true;
+    const radius=grid.tileWidth*(target.structureType==="wolf-pit"?1.5:4), radius2=radius*radius;
     const detects=(observer:T):boolean=>observer.team===observerTeam&&observer.health>0&&
       (observer.x-target.x)**2+(observer.y-target.y)**2<=radius2;
     for(let y=Math.floor((target.y-radius)/this.cellSize);y<=Math.floor((target.y+radius)/this.cellSize);y++)

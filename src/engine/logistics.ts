@@ -283,3 +283,12 @@ export function runMarketOrders(logistics: LogisticsState, gold: number, thresho
   }
   return gold;
 }
+
+/** A mixed batch must fit in aggregate, not just each item in isolation. */
+export function canStoreBatch(storage:StorageBuilding,batch:readonly {resource:ResourceId;amount:number}[]):boolean{
+ const probe={...storage,inventory:{...storage.inventory}};
+ return batch.every(item=>depositResource(probe,item.resource,item.amount)+1e-8>=item.amount);
+}
+export function findStorageForBatch(logistics:LogisticsState,batch:readonly {resource:ResourceId;amount:number}[],origin:{x:number;y:number}):StorageBuilding|undefined{
+ return logistics.storages.filter(s=>canStoreBatch(s,batch)).sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y)||a.id.localeCompare(b.id))[0];
+}

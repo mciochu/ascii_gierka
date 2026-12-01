@@ -2,7 +2,7 @@ import { productionBatch } from "./economy-rules.ts";
 import { activeMap } from "../maps/active-map.ts";
 /** Deterministic economy, civilian population, religion and fear systems for DOMINIUM. */
 import {
-  addStorage, canStoreResource, consumeFood, createInitialLogistics, depositResource,
+  addStorage, consumeFood, findStorageForBatch, createInitialLogistics, depositResource,
   findStorageWithResource, getFoodTotal, getFoodTypes, getResourceTotal,
   PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, withdrawResource,
   type LogisticsState, type ResourceId, type StorageBuilding, type ProductionType
@@ -55,11 +55,12 @@ function updateFromRust<T>(operation: string, state: SimulationState, args: Reco
 
 export type RationLevel = 0 | 0.5 | 1 | 1.5 | 2;
 export type TaxLevel = "bribe-generous" | "bribe-large" | "bribe-small" | "none" | "low" | "medium" | "high" | "heavy" | "extortionate" | "cruel";
-export type WorksiteKind = "production" | "religion" | "inn";
+export type WorksiteKind = "production" | "religion" | "inn" | "service";
+export const INN_MONTHLY_BEER=0.144;
 export type ReligiousBuilding = "chapel" | "church" | "cathedral";
 export type FearObjectKind = "good" | "bad";
 export type VillagerStatus = "idle" | "walking-to-work" | "working" | "returning-to-campfire" | "leaving" |
-  "fetching-input" | "hauling-output" | "returning-to-work" | "waiting-at-storage" | "waiting-for-route";
+  "fetching-input" | "hauling-output" | "returning-to-work" | "waiting-at-storage" | "waiting-for-route" | "collecting-output" | "gathering" | "servicing";
 export type VillagerRole = "laborer" | "priest";
 
 export interface Villager {
@@ -79,7 +80,10 @@ export interface Villager {
   blessingTargetId?: string;
   blessingReadyAt?: number;
   cargo?: { resource: ResourceId; amount: number }[];
-  logisticsTask?: "fetch-input" | "deliver-output";
+  logisticsTask?: "fetch-input" | "deliver-output" | "collect-output";
+  gatherReady?: boolean;
+  serviceTarget?: {x:number;y:number;id?:string;col?:number;row?:number};
+  serviceReadyAt?:number;
   targetStorageId?: string;
   returnWorksiteId?: string;
 }
@@ -101,10 +105,13 @@ export interface Worksite {
   pendingOutputs?: { resource: ResourceId; amount: number }[];
   productionCycles?: number;
   outputVariant?: ResourceId;
+  activeOutputVariant?: ResourceId;
   waitingReason?: string;
+  sourceRequired?: boolean;
   sourceX?: number;
   sourceY?: number;
   oxTetherFor?: string;
+  serviceType?: "well"|"water-pot"|"apothecary";
 }
 
 export interface FearObject {
@@ -382,17 +389,17 @@ export function pickupProductionInput(state: SimulationState, villagerId: string
   if (!villager || villager.status !== "fetching-input" || villager.logisticsTask !== "fetch-input" || villager.cargo?.length) return false;
   const site = state.worksites.find((candidate) => candidate.id === villager.returnWorksiteId);
   const recipe = site?.productionType ? PRODUCTION_RECIPES[site.productionType] : undefined;
-  const input = recipe?.input;
+  const input = site?.kind==="inn"?{resource:"beer" as const,amount:1}:recipe?.input;
   const source = state.logistics.storages.find((storage) => storage.id === villager.targetStorageId);
   if (!site || !input || !source || source.type !== RESOURCE_DEFINITIONS[input.resource].storage) return false;
   const taken = withdrawResource(source, input.resource, input.amount);
   if (taken < input.amount) {
     if (taken > 0) depositResource(source, input.resource, taken);
     site.waitingReason = "Brak surowca wejściowego: " + RESOURCE_DEFINITIONS[input.resource].name;
-    villager.status = "working";
+    villager.status = "returning-to-work";
     villager.logisticsTask = undefined;
     villager.targetStorageId = undefined;
-    villager.returnWorksiteId = undefined;
+    villager.returnWorksiteId = site.id;
     syncResourceCounters(state);
     return false;
   }
@@ -421,85 +428,79 @@ export function completeProductionInputDelivery(state: SimulationState, villager
 }
 
 /** Progresses only while all required workers are at their building and physical stock exists. */
+/** Assign a physical collection task; the ox does not acquire cargo at a remote tether. */
+function dispatchOutput(state:SimulationState,site:Worksite,carrier:Villager,batch:{resource:ResourceId;amount:number}[],ox:boolean):boolean{
+ const target=findStorageForBatch(state.logistics,batch,site);
+ if(!target){site.waitingReason="Magazyn docelowy jest pełny lub niedostępny";return false;}
+ carrier.returnWorksiteId=site.id;carrier.targetStorageId=target.id;carrier.moveTarget=undefined;carrier.movementQueue=[];
+ if(ox){carrier.status="collecting-output";carrier.logisticsTask="collect-output";site.waitingReason="Wół odbiera bloki kamienia";}
+ else{carrier.cargo=batch.map(item=>({...item}));carrier.logisticsTask="deliver-output";carrier.status="hauling-output";site.pendingOutputs=undefined;site.pendingOutput=undefined;site.waitingReason="Transport produktu";}
+ carrier.gatherReady=false;
+ return true;
+}
+export function collectProductionOutput(state:SimulationState,villagerId:string):boolean{
+ const v=state.villagers.find(v=>v.id===villagerId);
+ if(!v||v.status!=="collecting-output"||v.logisticsTask!=="collect-output")return false;
+ const site=state.worksites.find(w=>w.id===v.returnWorksiteId);
+ const batch=site?.pendingOutputs??(site?.pendingOutput?[site.pendingOutput]:[]);
+ const target=site&&findStorageForBatch(state.logistics,batch,site);
+ if(!site||site.enabled===false||!batch.length||!target){
+  v.status="returning-to-work";v.logisticsTask=undefined;v.returnWorksiteId=v.worksiteId;v.targetStorageId=undefined;return false;
+ }
+ v.cargo=batch.map(item=>({...item}));v.logisticsTask="deliver-output";v.status="hauling-output";v.targetStorageId=target.id;
+ site.pendingOutputs=undefined;site.pendingOutput=undefined;site.waitingReason="Transport produktu";return true;
+}
+
+/** All required workers, a valid physical source, inputs, and capacity govern output. */
 export function advanceProduction(state: SimulationState, deltaSeconds: number): void {
-  const delta = Math.max(0, deltaSeconds);
-  if (delta <= 0) return;
-  for (const site of state.worksites) {
-    if (!site.productionType || site.enabled === false) continue;
-    const recipe = PRODUCTION_RECIPES[site.productionType];
-    const workers = site.workerIds.map((id) => state.villagers.find((villager) => villager.id === id)).filter((v): v is Villager => !!v);
-    if (workers.length < recipe.workers || workers.some((worker) => worker.status !== "working")) continue;
-    const oxCarrier = recipe.requiresOx
-      ? state.worksites.filter((candidate) => candidate.oxTetherFor === site.id && candidate.enabled !== false)
-        .flatMap((oxSite) => oxSite.workerIds.map((id) => state.villagers.find((villager) => villager.id === id)))
-        .find((villager): villager is Villager => !!villager && villager.status === "working")
-      : undefined;
-    if (recipe.requiresOx && !oxCarrier) {
-      site.waitingReason = "Brak czynnego wołu przypisanego do kamieniołomu";
-      continue;
-    }
-    const carrier = oxCarrier ?? workers[0]!;
-    const pending = site.pendingOutputs ?? (site.pendingOutput ? [site.pendingOutput] : []);
-    if (pending.length) {
-      const target = state.logistics.storages.find((storage) => pending.every((item) => canStoreResource(storage, item.resource, item.amount)));
-      if (!target) { site.waitingReason = "Magazyn docelowy jest pełny"; continue; }
-      carrier.cargo = pending.map((item) => ({ ...item }));
-      carrier.returnWorksiteId = site.id;
-      carrier.logisticsTask = "deliver-output";
-      carrier.targetStorageId = target.id;
-      carrier.status = "hauling-output";
-      site.pendingOutput = undefined;
-      site.pendingOutputs = undefined;
-      site.waitingReason = undefined;
-      continue;
-    }
-    if (recipe.input) {
-      const buffered = site.inputBuffer?.[recipe.input.resource] ?? 0;
-      const progress = site.productionProgress ?? 0;
-      if (progress <= 0 && buffered < recipe.input.amount) {
-        if (carrier.status !== "working") continue;
-        const source = findStorageWithResource(state.logistics, recipe.input.resource, recipe.input.amount, site);
-        if (!source) {
-          site.waitingReason = "Brak surowca wejściowego: " + RESOURCE_DEFINITIONS[recipe.input.resource].name;
-          continue;
-        }
-        // Dispatch first. Inventory is withdrawn only when the worker reaches the source store.
-        carrier.cargo = undefined;
-        carrier.returnWorksiteId = site.id;
-        carrier.logisticsTask = "fetch-input";
-        carrier.targetStorageId = source.id;
-        carrier.status = "fetching-input";
-        site.waitingReason = undefined;
-        continue;
-      }
-      if (progress <= 0 && buffered >= recipe.input.amount) {
-        const remainingInput = buffered - recipe.input.amount;
-        site.inputBuffer ??= {};
-        if (remainingInput <= 0.000001) delete site.inputBuffer[recipe.input.resource];
-        else site.inputBuffer[recipe.input.resource] = remainingInput;
-      }
-    }
-    site.waitingReason = undefined;
-    site.productionProgress = (site.productionProgress ?? 0) + delta * getFearWorkMultiplier(state.fear);
-    if (site.productionProgress >= recipe.cycleSeconds) {
-      site.productionProgress = 0;
-      site.productionCycles = (site.productionCycles ?? 0) + 1;
-      const outputs = productionBatch(site.productionType, site.productionCycles, site.outputVariant);
-      site.pendingOutputs = outputs;
-      site.pendingOutput = undefined;
-      const target = state.logistics.storages.find((storage) => outputs.every((item) => canStoreResource(storage, item.resource, item.amount)));
-      if (!target) {
-        site.waitingReason = "Magazyn docelowy jest pełny";
-      } else {
-        carrier.cargo = outputs.map((item) => ({ ...item }));
-        carrier.returnWorksiteId = site.id;
-        carrier.logisticsTask = "deliver-output";
-        carrier.targetStorageId = target.id;
-        carrier.status = "hauling-output";
-        site.pendingOutputs = undefined;
-      }
-    }
+ const delta=Math.max(0,deltaSeconds);if(delta<=0)return;
+ const villagers=new Map(state.villagers.map(v=>[v.id,v]));
+ for(const site of state.worksites){
+  if(site.kind==="inn"){
+   if(site.enabled===false){site.waitingReason="Wstrzymano";continue;}
+   const keeper=villagers.get(site.workerIds[0]??"");if(!keeper){site.waitingReason="Brak karczmarza";continue;}
+   if(keeper.status!=="working"){site.waitingReason="Oczekiwanie na karczmarza";continue;}
+   if((site.inputBuffer?.beer??0)>=INN_MONTHLY_BEER){site.waitingReason="Obsługuje mieszkańców";continue;}
+   const source=findStorageWithResource(state.logistics,"beer",1,site);
+   if(!source){site.waitingReason="Brak piwa";continue;}
+   keeper.returnWorksiteId=site.id;keeper.logisticsTask="fetch-input";keeper.targetStorageId=source.id;keeper.status="fetching-input";keeper.moveTarget=undefined;keeper.movementQueue=[];site.waitingReason="Dostawa piwa";continue;
   }
+  if(!site.productionType)continue;
+  if(site.enabled===false){site.waitingReason="Wstrzymano";continue;}
+  const recipe=PRODUCTION_RECIPES[site.productionType];
+  const workers=site.workerIds.map(id=>villagers.get(id)).filter((v):v is Villager=>!!v);
+  if(workers.length<recipe.workers){site.waitingReason="Brak pracowników";continue;}
+  if(workers.some(w=>w.status!=="working")){site.waitingReason=workers.some(w=>w.status==="waiting-for-route")?"Brak dostępnej drogi":workers.some(w=>w.status==="fetching-input")?"Pobieranie surowca":workers.some(w=>w.cargo?.length)?"Transport produktu":"Oczekiwanie na pracownika";continue;}
+  const oxCarrier=recipe.requiresOx?state.worksites.filter(w=>w.oxTetherFor===site.id&&w.enabled!==false).flatMap(w=>w.workerIds.map(id=>villagers.get(id))).find((v):v is Villager=>!!v&&v.status==="working"):undefined;
+  const pending=site.pendingOutputs??(site.pendingOutput?[site.pendingOutput]:[]);
+  if(recipe.requiresOx&&!oxCarrier){site.waitingReason="Brak czynnego wołu przypisanego do kamieniołomu";continue;}
+  const carrier=oxCarrier??workers[0]!;
+  if(pending.length){
+   if(recipe.requiresOx&&state.villagers.some(v=>v.returnWorksiteId===site.id&&v.logisticsTask==="collect-output")){site.waitingReason="Wół odbiera bloki kamienia";continue;}
+   dispatchOutput(state,site,carrier,pending,!!oxCarrier);continue;
+  }
+  if(recipe.input){
+   const buffered=site.inputBuffer?.[recipe.input.resource]??0,progress=site.productionProgress??0;
+   if(progress<=0&&buffered<recipe.input.amount){
+    const source=findStorageWithResource(state.logistics,recipe.input.resource,recipe.input.amount,site);
+    if(!source){site.waitingReason="Brak surowca wejściowego: "+RESOURCE_DEFINITIONS[recipe.input.resource].name;continue;}
+    carrier.cargo=undefined;carrier.returnWorksiteId=site.id;carrier.logisticsTask="fetch-input";carrier.targetStorageId=source.id;carrier.status="fetching-input";carrier.moveTarget=undefined;carrier.movementQueue=[];site.waitingReason="Pobieranie surowca";continue;
+   }
+   if(progress<=0){site.inputBuffer??={};const remaining=buffered-recipe.input.amount;if(remaining<=1e-6)delete site.inputBuffer[recipe.input.resource];else site.inputBuffer[recipe.input.resource]=remaining;}
+  }
+  if(site.sourceRequired&&(site.sourceX===undefined||site.sourceY===undefined)){site.waitingReason="Brak źródła surowca";continue;}
+  // Gatherers walk to the source before progressing the cycle.
+  if(["forest","deer"].includes(recipe.source)&&site.sourceX!==undefined&&site.sourceY!==undefined&&!carrier.gatherReady){
+   carrier.status="gathering";carrier.moveTarget=undefined;carrier.movementQueue=[];site.waitingReason="Droga do źródła surowca";continue;
+  }
+  if(!(site.productionProgress??0))site.activeOutputVariant=site.outputVariant??recipe.output.resource;
+  site.waitingReason=undefined;site.productionProgress=(site.productionProgress??0)+delta*getFearWorkMultiplier(state.fear);
+  if(site.productionProgress>=recipe.cycleSeconds){
+   site.productionProgress=0;site.productionCycles=(site.productionCycles??0)+1;
+   site.pendingOutputs=productionBatch(site.productionType,site.productionCycles,site.activeOutputVariant??site.outputVariant);site.activeOutputVariant=undefined;site.pendingOutput=undefined;
+   dispatchOutput(state,site,carrier,site.pendingOutputs,!!oxCarrier);
+  }
+ }
 }
 
 export interface PopularityModifiers {
@@ -557,7 +558,7 @@ export function activeInnCount(state: SimulationState): number {
   const rustValue = rustCall<number>("active_inn_count", state);
   if (rustValue !== null) return rustValue;
   return state.worksites.filter((site) =>
-    site.kind === "inn" && site.enabled !== false && site.workerIds.some((id) =>
+    site.kind === "inn" && site.enabled !== false && (site.inputBuffer?.beer??0)+1e-6>=INN_MONTHLY_BEER && site.workerIds.some((id) =>
       state.villagers.some((villager) => villager.id === id && villager.status === "working")
     )
   ).length;
@@ -693,8 +694,7 @@ export function getPopularityModifiers(state: SimulationState): PopularityModifi
   const bribePaid = isBribe && state.bribeCostPerVillager !== null && state.gold >= bribeCost;
   const taxModifier = isBribe ? (bribePaid ? tax.popularity : 0) : tax.popularity;
   const innCount = activeInnCount(state);
-  const beerUse = innCount * 0.144;
-  const beerAvailable = innCount > 0 && state.beerBarrels + 0.000001 >= beerUse;
+  const beerAvailable = innCount > 0;
   const beerCoverage = Math.min(1, (innCount * 30) / Math.max(1, state.population));
   const beerModifier = beerAvailable
     ? (beerCoverage >= 1 ? 8 : beerCoverage >= 0.75 ? 6 : beerCoverage >= 0.5 ? 4 : beerCoverage >= 0.25 ? 2 : 0)
@@ -727,13 +727,12 @@ export function settleMonth(state: SimulationState): MonthlyReport {
 
   state.fear = calculateFearFactor(state.fearObjects, state.population);
   const innCount = activeInnCount(state);
-  const beerMonthlyUse = innCount * 0.144;
-  const beerAvailable = innCount > 0 && state.beerBarrels + 0.000001 >= beerMonthlyUse;
+  const beerAvailable = innCount > 0;
   const beerCoverage = Math.min(1, (innCount * 30) / Math.max(1, state.population));
   const beerBonus = beerAvailable
     ? (beerCoverage >= 1 ? 8 : beerCoverage >= 0.75 ? 6 : beerCoverage >= 0.5 ? 4 : beerCoverage >= 0.25 ? 2 : 0)
     : 0;
-  if (beerAvailable) spendStoredResource(state, "beer", beerMonthlyUse);
+  if(beerAvailable)for(const site of state.worksites)if(site.kind==="inn"&&site.enabled!==false&&(site.inputBuffer?.beer??0)+1e-6>=INN_MONTHLY_BEER&&site.workerIds.some(id=>state.villagers.some(v=>v.id===id&&v.status==="working"))){site.inputBuffer!.beer=Math.max(0,(site.inputBuffer!.beer??0)-INN_MONTHLY_BEER);}
 
   const religionPassive =
     (state.worksites.some((site) => site.kind === "religion" && site.buildingType === "church") ? 1 : 0) +

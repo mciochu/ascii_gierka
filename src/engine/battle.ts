@@ -3,12 +3,11 @@ import type {GameEntity} from "./world.ts";
 import {worldToCell,type WorldGrid} from "./grid.ts";
 import {advanceUnitRoute,tickMovementOrder,installRoute,enqueueMovementOrder,planMovementRoute,MovementCrowd} from "./movement.ts";
 import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance} from "./unit-ai.ts";
-import {advanceFireSystem,canCatchFire,fireCells,igniteFire,type FireSystemState} from "./fire-system.ts";
+import {advanceFireSystem,canCatchFire,igniteFire,type FireSystemState} from "./fire-system.ts";
 import {advanceProjectile,projectileDuration,projectilePointAt} from "./projectiles.ts";
 import {specialBuildingType,specialSpec,horseStockAfter,withinRadius} from "./special-buildings.ts";
 import {canShootWhileMoving,unitAttackInterval,armorDamageMultiplier} from "./warfare.ts";
 import {setFortificationGate} from "./fortifications.ts";
-import {worldPositionForCell} from "./grid.ts";
 
 export function structureType(e:GameEntity):string{return e.structureType??e.id;}
 export interface BattleProjectile {
@@ -106,14 +105,7 @@ export function advanceSpecialBuildings(grid:WorldGrid,entities:GameEntity[],fir
       }else if(fireSystem.cells.has(tile.col+","+tile.row)){igniteFire(fireSystem,tile.col,tile.row,90);building.health=0;}
       if(building.health<=0)defeated.push(building);
     }
-    if(type==="well"||type==="water-pot"||type==="apothecary"){
-      building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
-      if(building.attackCooldown>0)continue;building.attackCooldown=spec.interval??1;
-      if(type==="apothecary"){
-        const patient=entities.find(e=>e.kind==="unit"&&e.team===building.team&&e.health>0&&e.health<e.maxHealth&&withinRadius(e,building,spec.range??150));
-        if(patient)patient.health=Math.min(patient.maxHealth,patient.health+8);
-      }else for(const fire of fireCells(fireSystem)){const p=worldPositionForCell(grid,fire.col,fire.row);if(p&&withinRadius(p,building,spec.range??150)){fire.intensity-=25;if(fire.intensity<=0)fireSystem.cells.delete(fire.col+","+fire.row);break;}}
-    }
+
   }
   for(const e of entities){if(e.unitClass==="dogs"&&e.health>0){e.specialProgress=Math.max(0,(e.specialProgress??20)-delta);if(!e.specialProgress)e.health=0;}if(e.health<=0)defeated.push(e);}
 }
@@ -153,33 +145,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
   for (const projectile of projectiles) {
     pendingProjectileDamage.set(projectile.targetId, (pendingProjectileDamage.get(projectile.targetId) ?? 0) + projectile.damage);
   }
-  // Watchtowers automatically defend nearby friendly territory. Fortification
-  // and terrain cells participate in the same path/line-of-sight grid.
-  for (const tower of entities) {
-    const towerSpec=specialSpec(structureType(tower));
-    const isTower = structureType(tower)==="watchtower"||tower.id.startsWith("watchtower-") || tower.id.startsWith("bot-watchtower-") || (specialBuildingType(structureType(tower))?.startsWith("tower")===true);
-    if (!isTower || tower.health <= 0) continue;
-    tower.attackCooldown = Math.max(0, (tower.attackCooldown ?? 0) - deltaSeconds);
-    if (tower.attackCooldown > 0) continue;
-    const candidates = aliveUnits.filter(unit=>unit.team!==tower.team);
-    let target: GameEntity | undefined;
-    let bestDistanceSquared = (towerSpec?.range??280)**2;
-    for (const candidate of candidates) {
-      if (candidate.health <= (pendingProjectileDamage.get(candidate.id) ?? 0) || !combatIndex.visibleTo(grid,candidate,tower.team)) continue;
-      const dx = candidate.x - tower.x;
-      const dy = candidate.y - tower.y;
-      const distanceSquared = dx * dx + dy * dy;
-      if (distanceSquared >= bestDistanceSquared) continue;
-      // Elevated defenders shoot across ground obstacles.
-      target = candidate;
-      bestDistanceSquared = distanceSquared;
-    }
-    if (!target) { tower.attackCooldown = 0.2; continue; }
-    const damage=towerSpec?.damage??12;
-    hooks.launch(tower, target, damage);
-    pendingProjectileDamage.set(target.id, (pendingProjectileDamage.get(target.id) ?? 0) + damage);
-    tower.attackCooldown = towerSpec?.interval??1.2;
-  }
+  // Towers provide garrison capacity and protection; ranged soldiers supply their own fire.
 
   advanceBattleProjectiles(projectiles,deltaSeconds,defeated,entityById,fireSystem,grid,hooks);
   advanceSpecialBuildings(grid,entities,fireSystem,deltaSeconds,defeated);

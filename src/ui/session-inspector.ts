@@ -1,11 +1,11 @@
 import {createActionIcon} from "./action-icons";
 import type {GameEntity} from "../engine/world";
-import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "../engine/game-definitions";
+import {canonicalBuildingId,MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "../engine/game-definitions";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,type ResourceId} from "../engine/economy-rules";
 import {SIEGE_MACHINES,type SiegeMachine} from "../engine/siege";
 import {MARKET_TARGET_MAX} from "../engine/logistics";
 const pages=new WeakMap<HTMLElement,{selection:string,page:number,resource:string}>();
-export function sessionBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
+export const sessionBuildingId=canonicalBuildingId;
 export function supportedBuild(id:string):boolean{return id==="crenellations"||(sessionBuildingId(id)!=="keep"&&sessionBuildingId(id)!=="moat"&&Object.hasOwn(MATCH_BUILDINGS,sessionBuildingId(id)));}
 
 /** One command inspector for local and remote GameSession runtimes. */
@@ -36,8 +36,9 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  const e=selection[0];if(selection.length!==1||!e||e.team!=="player")return;
  const record=snapshot.entities.find(r=>r.id===e.id);if(!record||record.kind!=="building")return;
  const rule=MATCH_BUILDINGS[record.type];if(!rule)return;
+ const worksite=own.economy?.worksites.find(w=>w.id===e.id);
  if(rule.production){
-  const recipe=PRODUCTION_RECIPES[rule.production],detail=document.createElement("p");detail.textContent="Pracownicy "+(record.workers??0)+"/"+recipe.workers+" · "+(record.waiting||"Produkcja")+" · "+STOCK_LABELS[record.output??recipe.output.resource];panel.prepend(detail);
+  const recipe=PRODUCTION_RECIPES[rule.production],detail=document.createElement("p");detail.className="session-detail";const percent=Math.min(100,Math.floor(100*(worksite?.progress??0)/recipe.cycleSeconds));detail.textContent="Pracownicy "+(record.workers??0)+"/"+recipe.workers+" · "+(record.waiting||"Produkcja")+" · "+percent+"% · "+STOCK_LABELS[worksite?.activeOutputVariant??record.output??recipe.output.resource];detail.title=detail.textContent+" | Wejście: "+(Object.entries(worksite?.inputBuffer??{}).map(([id,n])=>STOCK_LABELS[id as Resource]+" "+Math.floor(n??0)).join(", ")||"—")+" | Gotowe: "+(worksite?.pendingOutputs?.map(o=>STOCK_LABELS[o.resource]+" "+o.amount).join(", ")||"—");panel.prepend(detail);
  }
  if(rule.source){
   for(const [id,r] of Object.entries(MATCH_UNITS).filter(([,r])=>r.source===rule.source)){
@@ -45,13 +46,13 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
    button(r.glyph,r.label+" · "+r.goldCost,()=>send({type:"recruit",building:e.id,unit:id}),own.population-own.employed<1||own.stock.gold<r.goldCost||req.some(k=>own.stock[k as Resource]<1),id);
   }
  }
- const worksite=own.economy?.worksites.find(w=>w.id===e.id);
+ if(worksite&&!rule.production){const detail=document.createElement("p");detail.className="session-detail";detail.textContent="Pracownicy "+worksite.workers+"/"+worksite.requiredWorkers+" · "+(worksite.waiting||(worksite.enabled?"Aktywny":"Wstrzymano"))+(record.type==="inn"?" · Piwo "+(Math.floor((worksite.inputBuffer?.beer??0)*100)/100):"");detail.title=detail.textContent;panel.prepend(detail);}
  if(worksite)button(worksite.enabled?"Ⅱ":"▶",worksite.enabled?"Wstrzymaj":"Wznów",()=>send({type:"set-worksite",building:e.id,enabled:!worksite.enabled}));
  for(const resource of OUTPUT_VARIANTS[record.type]??[])button("⚒",STOCK_LABELS[resource],()=>send({type:"output",building:e.id,resource}));
  if(record.type.startsWith("gate-")||record.type==="drawbridge")button("╫",record.gateOpen?"Zamknij":"Otwórz",()=>send({type:"gate",building:e.id}));
  if(e.health<e.maxHealth)button("＋","Napraw",()=>send({type:"repair",building:e.id}));
  if(rule.storage){
-  const storage=own.economy?.storages.find(s=>s.id===e.id);const detail=document.createElement("p");detail.className="session-detail";detail.title=Object.entries(storage?.inventory??{}).map(([id,n])=>STOCK_LABELS[id as Resource]+" "+Math.floor(n??0)).join(" · ");detail.textContent="Pojemność: "+(storage?.capacitySlots??0)+" pól · "+(detail.title||"Pusty magazyn");panel.prepend(detail);
+  const storage=own.economy?.storages.find(s=>s.id===e.id);const detail=document.createElement("p");detail.className="session-detail";detail.title=Object.entries(storage?.inventory??{}).map(([id,n])=>STOCK_LABELS[id as Resource]+" "+Math.floor(n??0)).join(" · ");detail.textContent="Pojemność: "+(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" pól · "+(detail.title||"Pusty magazyn");panel.prepend(detail);
   button("＋","Rozbuduj",()=>send({type:"expand-storage",building:e.id}),own.stock.wood<40||own.stock.stone<15);
  }
  if(record.type==="market"){

@@ -287,7 +287,7 @@ fn active_inns(state: &Value) -> usize {
             sites
                 .iter()
                 .filter(|site| {
-                    if s(site, "kind", "") != "inn" || !b(site, "enabled", true) {
+                    if s(site, "kind", "") != "inn" || !b(site, "enabled", true) || n(&site["inputBuffer"], "beer", 0.0) + EPSILON < 0.144 {
                         return false;
                     }
                     ids(&site["workerIds"]).iter().any(|id| {
@@ -707,8 +707,7 @@ fn popularity_modifiers(state: &mut Value) -> Value {
         tax_pop
     };
     let inns = active_inns(state);
-    let beer_use = inns as f64 * 0.144;
-    let beer_available = inns > 0 && n(state, "beerBarrels", 0.0) + EPSILON >= beer_use;
+    let beer_available = inns > 0;
     let coverage = ((inns as f64 * 30.0) / pop.max(1) as f64).min(1.0);
     let beer = if beer_available {
         if coverage >= 1.0 {
@@ -778,8 +777,7 @@ fn settle_month(state: &mut Value) -> Value {
     let fear = fear_factor(&objects, population);
     set_n(state, "fear", fear as f64);
     let inns = active_inns(state);
-    let beer_use = inns as f64 * 0.144;
-    let beer_available = inns > 0 && n(state, "beerBarrels", 0.0) + EPSILON >= beer_use;
+    let beer_available = inns > 0;
     let coverage = ((inns as f64 * 30.0) / population.max(1) as f64).min(1.0);
     let beer = if beer_available {
         if coverage >= 1.0 {
@@ -797,7 +795,15 @@ fn settle_month(state: &mut Value) -> Value {
         0.0
     };
     if beer_available {
-        spend_resource(state, "beer", beer_use);
+        let working: Vec<String> = state["villagers"].as_array().into_iter().flatten().filter(|v| s(v,"status","")=="working").map(|v| s(v,"id","").to_owned()).collect();
+        if let Some(sites)=state["worksites"].as_array_mut(){
+            for site in sites {
+                let beer=n(&site["inputBuffer"],"beer",0.0);
+                if s(site,"kind","")=="inn" && b(site,"enabled",true) && beer+EPSILON>=0.144 && ids(&site["workerIds"]).iter().any(|id|working.contains(id)){
+                    site["inputBuffer"]["beer"]=json!((beer-0.144).max(0.0));
+                }
+            }
+        }
     }
     let sites = state
         .get("worksites")

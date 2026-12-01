@@ -7,7 +7,7 @@ import {
 } from "../src/engine/logistics.ts";
 import { createWorldGrid, worldPositionForCell, worldToCell } from "../src/engine/grid.ts";
 import {
-  createSimulation, addWorksite, advanceProduction, depositStoredResource,
+  createSimulation, addWorksite, advanceProduction, collectProductionOutput, depositStoredResource,
   pickupProductionInput, completeProductionInputDelivery, totalResource, storeResource
 } from "../src/engine/simulation.ts";
 
@@ -166,7 +166,11 @@ test("kamieniołom czeka na wół, a po jego uruchomieniu to pracownik uwiązu n
   for (const id of tether.workerIds) state.villagers.find((villager) => villager.id === id).status = "working";
   advanceProduction(state, 34);
   const ox = state.villagers.find((villager) => villager.id === tether.workerIds[0]);
-  assert.equal(ox.status, "hauling-output");
+  assert.equal(ox.status, "collecting-output");
+  assert.equal(ox.cargo, undefined);
+  assert.deepEqual(quarry.pendingOutputs,[{resource:"stone",amount:8}]);
+  assert.equal(collectProductionOutput(state,ox.id),true);
+  assert.equal(ox.status,"hauling-output");
   assert.deepEqual(ox.cargo, [{ resource: "stone", amount: 8 }]);
   assert.equal(ox.returnWorksiteId, quarry.id);
 });
@@ -228,10 +232,10 @@ test("częściowy odbiór wejścia zwraca pozostałość na półkę i nie zosta
   withdrawResource(storage(state.logistics, "stockpile"), "wheat", 0.5);
   assert.equal(pickupProductionInput(state, carrier.id), false);
   assert.equal(totalResource(state, "wheat"), 0.5);
-  assert.equal(carrier.status, "working");
+  assert.equal(carrier.status, "returning-to-work");
   assert.equal(carrier.cargo, undefined);
   assert.equal(carrier.targetStorageId, undefined);
-  assert.equal(carrier.returnWorksiteId, undefined);
+  assert.equal(carrier.returnWorksiteId, mill.id);
 });
 
 test("pełny magazyn zatrzymuje gotowy produkt do czasu zwolnienia albo rozbudowy pól", () => {

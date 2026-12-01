@@ -31,7 +31,7 @@ test("ordinary troop types are individual one-glyph tokens", () => {
     const stats = drawTeutonicAsset(parent, kind, 120, 80, { faction: "order", scale: 0.78 });
     assert.equal(stats.category, "unit", kind);
     assert.equal(stats.glyphs, 1, kind);
-    assert.equal(parent.children.length, 1, kind);
+    assert.equal(parent.children.length, 2, kind + " includes one ground shadow and one soldier glyph");
     assert.ok(parent.children.every(child => Number.isFinite(child.position.x) && Number.isFinite(child.position.y)));
     parent.destroy({ children: true });
   }
@@ -43,7 +43,7 @@ test("elite troops use no more than one small distinguishing accent", () => {
     const stats = drawTeutonicAsset(parent, kind, 0, 0, { scale: 0.78 });
     assert.equal(stats.category, "unit", kind);
     assert.ok(stats.glyphs >= 1 && stats.glyphs <= 2, kind);
-    assert.equal(parent.children.length, stats.glyphs, kind);
+    assert.equal(parent.children.length, stats.glyphs + 1, kind + " includes its ground shadow");
     parent.destroy({ children: true });
   }
 });
@@ -75,8 +75,8 @@ test("unit heraldry stays consistent while faction palettes remain distinct", ()
   for (const container of [order, polish, enemy]) {
     assert.ok(container.children.some(child => child.text === "✠"));
   }
-  assert.notEqual(order.children[0].style.fill, polish.children[0].style.fill);
-  assert.notEqual(polish.children[0].style.fill, enemy.children[0].style.fill);
+  assert.notEqual(order.children[1].style.fill, polish.children[1].style.fill);
+  assert.notEqual(polish.children[1].style.fill, enemy.children[1].style.fill);
   order.destroy({ children: true });
   polish.destroy({ children: true });
   enemy.destroy({ children: true });

@@ -12,7 +12,7 @@ import {worldPositionForCell} from "./grid.ts";
 
 export function structureType(e:GameEntity):string{return e.structureType??e.id;}
 export interface BattleProjectile {
- targetId:string;incendiary?:boolean;start:{x:number;y:number};elapsed:number;duration:number;damage:number;
+ id?:string;sourceId?:string;targetId:string;incendiary?:boolean;start:{x:number;y:number};elapsed:number;duration:number;damage:number;
 }
 export interface BattleHooks {
  launch(unit:GameEntity,target:GameEntity,damage:number):void;

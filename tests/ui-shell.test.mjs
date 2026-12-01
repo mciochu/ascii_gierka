@@ -154,7 +154,7 @@ test("panel budynku pozwala wstrzymać i wznowić pracę oraz odsyła mieszkańc
 test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje północ u góry", () => {
   assert.doesNotMatch(html, /Burzenie \(X\)/);
   assert.match(html, /class="map-compass"[\s\S]*?<b>↑<\/b>/);
-  assert.match(main, /const MAP_PIVOT = GRID_PIVOT/);
+  assert.match(main, /const MAP_PIVOT = networkState\?\.scenario\?\{x:world\.grid\.columns\*world\.grid\.tileWidth\/2,y:world\.grid\.rows\*world\.grid\.tileHeight\/2\}:GRID_PIVOT/);
   assert.doesNotMatch(main, /function updateCompass\(|function rotateMap\(/);
 });
 

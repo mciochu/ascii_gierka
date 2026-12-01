@@ -67,7 +67,7 @@ export function createGameSession(players,now=0,options={}){
  const grid=gridForMatch(scenario),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
  const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<grid.columns*grid.tileWidth&&y<grid.rows*grid.tileHeight;
  const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",eliminated:false,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50,buildHistory:[]}));
- let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0;
+ let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0,projectileSerial=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
  function buildingAt(type,side,x,y,initial=false){
@@ -220,11 +220,12 @@ export function createGameSession(players,now=0,options={}){
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function resolveOutcome(why){const survivors=sides.filter(s=>!s.eliminated);if(survivors.length<=1)finish(survivors[0]?.side??"draw",why);}
  function eliminate(side){const s=sides[side];if(!s||s.eliminated)return;s.eliminated=true;for(const e of entities.values())if(e.side===side)e.hp=0;}
- function surrender(side,why="Poddanie przeciwnika"){if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);if(phase!=="playing")return;eliminate(side);resolveOutcome(why);if(phase==="playing")removeDead();}
+ function surrender(side,why="Poddanie przeciwnika"){if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);if(phase!=="playing")return;eliminate(side);removeDead();resolveOutcome(why);}
  function setConnected(ids){
   for(const s of sides)s.connected=s.controller==="ai"||ids.includes(s.id);
   paused=phase==="playing"&&sides.some(s=>!s.eliminated&&!s.connected);
  }
+ function launch(unit,target,damage,live){const p=createBattleProjectile(unit,target,damage,live);p.id="p"+(++projectileSerial);p.sourceId=unit.id;projectiles.push(p);}
  function tickOnce(){
   tick++;elapsed+=STEP;
   for(const s of sides){
@@ -237,7 +238,7 @@ export function createGameSession(players,now=0,options={}){
   if(tick%50===0)for(const s of sides)if(s.controller==="ai"&&!s.eliminated)advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
   const live=[...entities.values()];
   routeCursor=advanceWorldFrame({grid,entities:live,fireSystem,projectiles,hooks:{
-    launch:(unit,target,damage)=>projectiles.push(createBattleProjectile(unit,target,damage,live)),
+    launch:(unit,target,damage)=>launch(unit,target,damage,live),
     fearMultiplier:unit=>getFearDamageMultiplier(sides[unit.side].economy.fear),
     isBot:()=>false
   }},STEP,routeCursor,{
@@ -348,7 +349,7 @@ export function createGameSession(players,now=0,options={}){
   }
   if(c.type==="special"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building")fail("Wymagany własny budynek.",403);
-   activateSpecial(grid,[...entities.values()],fireSystem,b,{launch:(unit,target,damage)=>projectiles.push(createBattleProjectile(unit,target,damage,[...entities.values()])),spendPitch:()=>spendStoredResource(s.economy,"pitch",1),spawnDog:(building)=>spawn("dogs",side,building)});refreshEconomy(s);return;
+   activateSpecial(grid,[...entities.values()],fireSystem,b,{launch:(unit,target,damage)=>launch(unit,target,damage,[...entities.values()]),spendPitch:()=>spendStoredResource(s.economy,"pitch",1),spawnDog:(building)=>spawn("dogs",side,building)});refreshEconomy(s);return;
   }
   if(c.type==="gate"){
    const b=find(c.building);if(!b||b.side!==side||!(b.type.startsWith("gate-")||b.type==="drawbridge"))fail("Wymagana własna brama.",403);
@@ -380,6 +381,7 @@ export function createGameSession(players,now=0,options={}){
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
   return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
+   projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId}))};
@@ -387,7 +389,7 @@ export function createGameSession(players,now=0,options={}){
  function checkpoint(){
   const base=gridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];
   const changes=[];for(let i=0;i<grid.tiles.length;i++)if(tileKeys.some(k=>grid.tiles[i][k]!==base.tiles[i][k]))changes.push([i,{...grid.tiles[i]}]);
-  return structuredClone({version:1,scenario,rules,tick,elapsed,carry,winner,reason,phase,routeCursor,serial,changes,
+  return structuredClone({version:1,scenario,rules,tick,elapsed,carry,winner,reason,phase,routeCursor,serial,projectileSerial,changes,
     sides:sides.map(s=>({...s,campfire:simulationCampfire(s.economy)})),entities:[...entities.values()],projectiles,fire:{spreadTick:fireSystem.spreadTick,cells:serializeFireSystem(fireSystem)}});
  }
  function restoreCheckpoint(raw){
@@ -400,7 +402,7 @@ export function createGameSession(players,now=0,options={}){
    restoreFactionCampfire(sides[i].economy,record.campfire);
   }
   projectiles.splice(0,projectiles.length,...cp.projectiles);fireSystem.cells.clear();for(const cell of cp.fire.cells)fireSystem.cells.set(cell.col+","+cell.row,cell);fireSystem.spreadTick=cp.fire.spreadTick;
-  tick=cp.tick;elapsed=cp.elapsed;carry=cp.carry;winner=cp.winner;reason=cp.reason;phase=cp.phase;routeCursor=cp.routeCursor;serial=cp.serial;paused=false;
+  tick=cp.tick;elapsed=cp.elapsed;carry=cp.carry;winner=cp.winner;reason=cp.reason;phase=cp.phase;routeCursor=cp.routeCursor;serial=cp.serial;projectileSerial=cp.projectileSerial??0;paused=false;
  }
  return {get phase(){return phase;},sideOf:id=>sides.find(s=>s.id===id)?.side,advance,command,snapshot,surrender,checkpoint};
 }

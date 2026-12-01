@@ -58,7 +58,8 @@ export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:st
 export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;worksites:{id:string;enabled:boolean}[];storages:{id:string;capacitySlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
 export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
-export interface MatchSnapshot {scenario?:import("../maps/session-scenarios.ts").ScenarioConfig;tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];fires?:import("./fire-system.ts").FireCellSave[]}
+export interface ProjectileView {id:string;x:number;y:number;angle:number;incendiary:boolean}
+export interface MatchSnapshot {scenario?:import("../maps/session-scenarios.ts").ScenarioConfig;tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];projectiles?:ProjectileView[];fires?:import("./fire-system.ts").FireCellSave[]}
 export type MatchCommand =
  | {type:"move";ids:string[];x:number;y:number;queued?:boolean}
  | {type:"attack";ids:string[];target:string}

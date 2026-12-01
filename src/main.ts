@@ -7,8 +7,8 @@ import {garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
 import {createScenarioGrid} from "./maps/session-scenarios";
-import {ReplicatedWorld} from "./multiplayer/replicated-world";
-import {supportedBuild,networkBuildingId,renderNetworkInspector} from "./multiplayer/network-inspector";
+import {SessionWorld} from "./rendering/session-world";
+import {supportedBuild,sessionBuildingId,renderSessionInspector} from "./ui/session-inspector";
 import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./multiplayer/rules";
 import { TOWN_BUILD_COSTS, WATCHTOWER_COST, calculateRepairCost } from "./engine/town-rules";
 import { PRODUCTION_VARIANTS } from "./engine/economy-rules";
@@ -244,7 +244,7 @@ const worldRoot = new Container();
 worldRoot.sortableChildren = true;
 app.stage.addChild(worldRoot);
 const world = createWorld(worldRoot,{empty:!!networkRuntime,grid:networkState?.scenario?createScenarioGrid(networkState.scenario):undefined});
-const replicatedWorld=networkRuntime?new ReplicatedWorld(world):undefined;
+const replicatedWorld=networkRuntime?new SessionWorld(world):undefined;
 const effulgence = createEffulgenceRenderGraph(worldRoot, world.layers);
 let effulgenceSettings: EffulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
 try {
@@ -403,7 +403,7 @@ function registerBuildingFootprint(entity: GameEntity, placement: FootprintPlace
 }
 
 function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
-  if(networkState){if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&networkState.players[networkState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[networkBuildingId(itemId)],p=networkState.players[networkState.self]!,keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||networkState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);const fp=resolveFootprintPlacement(world.grid,t.col,t.row,rule,buildingAllowedTerrainForId(itemId));return !!fp&&!hasUnitInsideFootprint(fp);}
+  if(networkState){if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&networkState.players[networkState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=networkState.players[networkState.self]!,keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||networkState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);const fp=resolveFootprintPlacement(world.grid,t.col,t.row,rule,buildingAllowedTerrainForId(itemId));return !!fp&&!hasUnitInsideFootprint(fp);}
 
   if (point.x < 40 || point.y < 40 || point.x > WORLD_SIZE.width - 40 || point.y > WORLD_SIZE.height - 40) return false;
   if (itemId === "crenellations") return !!wallAt(point) && !wallAt(point)!.crenellated && totalResource(simulation,"stone")>=5;
@@ -957,7 +957,7 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
-  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderNetworkInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;}
+  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderSessionInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;}
   if (selection.length > 1 || selection[0]!.kind === "unit") {
     const single = selection.length === 1 ? selection[0] : undefined;
     const ownUnits = units.filter((unit) => unit.team === "player" && unit.unitClass!=="dogs");
@@ -1954,7 +1954,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
-    if(networkRuntime){if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendNetwork({type:"build",building:networkBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;}
+    if(networkRuntime){if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendNetwork({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;}
     if (selectedBuildItemId === "watchtower") placeWatchtower(point.x, point.y);
     else if (selectedBuildItemId === "crenellations") placeCrenellations(point);
     else if (specialBuildingType(selectedBuildItemId ?? "")) placeSpecialBuilding(specialBuildingType(selectedBuildItemId ?? "")!, point);
@@ -3709,13 +3709,13 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  simulation.population=p.population;simulation.housing=p.housing;simulation.unemployed=p.population-p.employed;simulation.elapsedSeconds=snapshot.elapsed;
  simulation.month=p.month;simulation.popularity=p.popularity;if(p.economy){simulation.tax=p.economy.tax;simulation.ration=p.economy.ration;}
  renderCivilianViews(snapshot.civilians??[]);
- paused=snapshot.paused||snapshot.phase==="finished";
+ paused=snapshot.paused||snapshot.phase==="finished"||!!p.eliminated;
  setResources();
  const month=document.querySelector<HTMLElement>("#month-value"),population=document.querySelector<HTMLElement>("#population-value");
  if(month)month.textContent="M"+simulation.month;
  const popularity=document.querySelector<HTMLElement>("#popularity-value");if(popularity)popularity.textContent=wholeNumber(p.popularity);if(population)population.textContent=p.population+"/"+p.housing;
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
- if(changed){selectionOverlay.setSelection(allSelected());renderMinimap();}
+ if(changed){selectionOverlay.setSelection(allSelected());invalidateTerrainVisuals();renderMinimap();}
  const selection=allSelected();
  // Keep buttons stable while stock/health changes every server tick. Only rebuild on
  // changes to actual available actions; update the health meter in-place.

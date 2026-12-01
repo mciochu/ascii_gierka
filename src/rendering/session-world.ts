@@ -3,12 +3,14 @@ import {specialBuildingType} from "../engine/special-buildings";
 import {releaseBuildingFootprint,reserveBuildingFootprint} from "../engine/placement";
 import {removeFortificationFromTile,setFortificationGate,type FortificationKind} from "../engine/fortifications";
 import {worldToCell,type WorldGrid} from "../engine/grid";
-import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "./rules";
+import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "../engine/game-definitions";
+import {addGlyph,type GlyphDisplay} from "../engine/glyph";
 
-export class ReplicatedWorld {
+export class SessionWorld {
  readonly records=new Map<string,MatchEntity>();
  private views=new Map<string,GameEntity>();
  private goals=new Map<string,{x:number;y:number}>();
+ private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number}>();
  constructor(private world:WorldState){}
  private create(record:MatchEntity,self:number):GameEntity|undefined{
   const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
@@ -42,10 +44,14 @@ export class ReplicatedWorld {
  }
  reset(grid?:WorldGrid):void{
   for(const e of this.views.values())e.group.destroy({children:true});
+  for(const shot of this.shots.values())shot.glyph.destroy({children:true});this.shots.clear();
   this.views.clear();this.records.clear();this.goals.clear();this.world.entities.splice(0);
   if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
+  const incoming=new Set((snapshot.projectiles??[]).map(p=>p.id));
+  for(const [id,p] of this.shots)if(!incoming.has(id)){p.glyph.destroy({children:true});this.shots.delete(id);}
+  for(const p of snapshot.projectiles??[]){let shot=this.shots.get(p.id);if(!shot){const glyph=addGlyph(this.world.layers.effects,{char:p.incendiary?"✶":"➶",x:p.x,y:p.y,size:14,color:p.incendiary?"#ff9454":"#e8dcc0",material:"vfx"});shot={glyph,x:p.x,y:p.y};this.shots.set(p.id,shot);}shot.x=p.x;shot.y=p.y;shot.glyph.rotation=p.angle;}
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
   for(const [id,e] of this.views)if(!next.has(id)){
    if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
@@ -64,6 +70,7 @@ export class ReplicatedWorld {
  }
  interpolate(dt:number):void{
   const alpha=Math.min(1,dt*12);
+  for(const shot of this.shots.values())shot.glyph.position.set(shot.glyph.x+(shot.x-shot.glyph.x)*alpha,shot.glyph.y+(shot.y-shot.glyph.y)*alpha);
   for(const [id,e] of this.views){const goal=this.goals.get(id);if(!goal||e.kind!=="unit")continue;
    e.x+=(goal.x-e.x)*alpha;e.y+=(goal.y-e.y)*alpha;e.group.zIndex=e.x+e.y;
    this.world.updateEntityVisualElevation(e);

@@ -1,13 +1,13 @@
 import type {GameEntity} from "../engine/world";
-import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "./rules";
+import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "../engine/game-definitions";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,type ResourceId} from "../engine/economy-rules";
 import {MARKET_TARGET_MAX} from "../engine/logistics";
 const pages=new WeakMap<HTMLElement,{selection:string,page:number,resource:string}>();
-export function networkBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
-export function supportedBuild(id:string):boolean{return id==="crenellations"||(networkBuildingId(id)!=="keep"&&networkBuildingId(id)!=="moat"&&Object.hasOwn(MATCH_BUILDINGS,networkBuildingId(id)));}
+export function sessionBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
+export function supportedBuild(id:string):boolean{return id==="crenellations"||(sessionBuildingId(id)!=="keep"&&sessionBuildingId(id)!=="moat"&&Object.hasOwn(MATCH_BUILDINGS,sessionBuildingId(id)));}
 
 /** One command inspector for local and remote GameSession runtimes. */
-export function renderNetworkInspector(panel:HTMLElement,selection:GameEntity[],snapshot:MatchSnapshot,send:(c:MatchCommand)=>void,attackMove:()=>void):void{
+export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],snapshot:MatchSnapshot,send:(c:MatchCommand)=>void,attackMove:()=>void):void{
  const selectionKey=selection.map(e=>e.id).join(",");
  const prior=pages.get(panel);const ui=prior?.selection===selectionKey?prior:{selection:selectionKey,page:0,resource:"wood"};pages.set(panel,ui);
  panel.replaceChildren();

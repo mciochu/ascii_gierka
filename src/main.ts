@@ -1,3 +1,7 @@
+import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
+import {ReplicatedWorld} from "./multiplayer/replicated-world";
+import {supportedBuild,networkBuildingId,renderNetworkInspector} from "./multiplayer/network-inspector";
+import {MATCH_BUILDINGS,foodTotal,type MatchSnapshot,type MatchCommand} from "./multiplayer/rules";
 import { TOWN_BUILD_COSTS, WATCHTOWER_COST, calculateRepairCost } from "./engine/town-rules";
 import { PRODUCTION_VARIANTS } from "./engine/economy-rules";
 import { wholeStock, wholeNumber, signedWhole, healthPercent, wholeProgress, displaySaveDate } from "./ui/numbers";
@@ -108,6 +112,8 @@ import {
   type FootprintPlacement
 } from "./engine/placement";
 
+const networkRuntime=takeNetworkRuntime();
+let networkState=networkRuntime?.initial;
 await Promise.all([initRustEngine(),activeMap.id===1?initializeMapOne():Promise.resolve()]);
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
@@ -242,7 +248,8 @@ viewport.prepend(canvas);
 const worldRoot = new Container();
 worldRoot.sortableChildren = true;
 app.stage.addChild(worldRoot);
-const world = createWorld(worldRoot);
+const world = createWorld(worldRoot,{empty:!!networkRuntime});
+const replicatedWorld=networkRuntime?new ReplicatedWorld(world):undefined;
 const effulgence = createEffulgenceRenderGraph(worldRoot, world.layers);
 let effulgenceSettings: EffulgenceSettings = { ...DEFAULT_EFFULGENCE_SETTINGS };
 try {
@@ -350,7 +357,8 @@ function createCampfireVisuals(): void {
   });
   campfireLabel = addGlyph(world.layers.details, { char: "0/24", x: CAMPFIRE.x, y: CAMPFIRE.y - 44, size: 13, color: "#9aa36d", alpha: 0.9, weight: "bold" });
 }
-createCampfireVisuals();
+if(!networkRuntime)createCampfireVisuals();
+else simulation.villagers=[];
 let lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
 
 function setStatus(message: string): void {
@@ -408,6 +416,8 @@ function registerBuildingFootprint(entity: GameEntity, placement: FootprintPlace
 }
 
 function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
+  if(networkState){const rule=MATCH_BUILDINGS[networkBuildingId(itemId)],p=networkState.players[networkState.self]!,keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||networkState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;const fp=resolveFootprintPlacement(world.grid,t.col,t.row,rule,buildingAllowedTerrainForId(itemId));return !!fp&&!hasUnitInsideFootprint(fp);}
+
   if (point.x < 40 || point.y < 40 || point.x > WORLD_SIZE.width - 40 || point.y > WORLD_SIZE.height - 40) return false;
   if (itemId === "crenellations") return !!wallAt(point) && !wallAt(point)!.crenellated && totalResource(simulation,"stone")>=5;
   const special = specialSpec(itemId);
@@ -582,11 +592,12 @@ function renderBuildCategory(): void {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "build-item";
-    button.classList.toggle("unavailable", !item.implemented);
+    button.classList.toggle("unavailable", !item.implemented || (!!networkRuntime&&!supportedBuild(item.id)));
+    if(networkRuntime&&!supportedBuild(item.id))button.disabled=true;
     button.classList.toggle("selected", selectedBuildItemId === item.id);
     button.dataset.buildId = item.id;
     button.setAttribute("aria-pressed", String(selectedBuildItemId === item.id));
-    const details = [item.name, item.cost, !item.implemented && "Planowane", item.note].filter(Boolean).join(" · ");
+    const details = [item.name, item.cost, networkRuntime&&!supportedBuild(item.id)?"Jeszcze niedostępne w multiplayer":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
     button.title = details;
     button.setAttribute("aria-label", details);
     const glyph = document.createElement("span");
@@ -606,6 +617,7 @@ function renderBuildCategory(): void {
 }
 
 function selectBuildItem(itemId: string): void {
+  if(networkRuntime&&!supportedBuild(itemId)){setStatus("Ta mechanika nie jest jeszcze dostępna w meczu sieciowym.");return;}
   const item = findBuildItem(itemId);
   if (!item) return;
   if (item.implemented && paused) {
@@ -1153,6 +1165,7 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
+  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderNetworkInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;}
   if (selection.length > 1 || selection[0]!.kind === "unit") {
     const single = selection.length === 1 ? selection[0] : undefined;
     const ownUnits = units.filter((unit) => unit.team === "player" && unit.unitClass!=="dogs");
@@ -1699,6 +1712,7 @@ function setMoveOrder(unit: GameEntity, x: number, y: number, queued: boolean): 
 }
 
 function issueFormationOrder(x: number, y: number, queued: boolean): void {
+  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"move",ids,x,y});return;}
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
   const units = selectedUnits();
   if (!units.length) { setStatus("Najpierw zaznacz własne jednostki."); return; }
@@ -1710,6 +1724,7 @@ function issueFormationOrder(x: number, y: number, queued: boolean): void {
 }
 
 function issueAttackOrder(target: GameEntity): void {
+  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack",ids,target:target.id});return;}
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
   const units = selectedUnits();
   if (units.length === 0) {
@@ -1734,6 +1749,7 @@ function issueAttackOrder(target: GameEntity): void {
 }
 
 function issueAttackMove(x: number, y: number): void {
+  if(networkRuntime){issueFormationOrder(x,y,false);setMode("select");return;}
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); setMode("select"); return; }
   const units = selectedUnits();
   if (units.length === 0) {
@@ -2276,6 +2292,7 @@ function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean
 }
 
 function undoLastBuild(): void {
+  if(networkRuntime){setStatus("Cofanie budowy nie jest dostępne w meczu sieciowym.");return;}
   if (paused) { setStatus("Gra jest wstrzymana — cofanie budowy jest niedostępne."); return; }
   const id = undoStack[undoStack.length - 1];
   if (!id) { setStatus("Nie ma budowy do cofnięcia."); return; }
@@ -2291,6 +2308,7 @@ function undoLastBuild(): void {
 }
 
 function demolishAt(x: number, y: number): void {
+  if(networkRuntime){const e=findEntityAt(x,y);if(e?.team==="player"&&e.kind==="building")void sendNetwork({type:"demolish",building:e.id});return;}
   if (paused) { setStatus("Gra jest wstrzymana — burzenie jest niedostępne."); return; }
   const entity = findEntityAt(x, y);
   if (!entity || entity.kind !== "building" || entity.team !== "player") {
@@ -2314,6 +2332,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
+    if(networkRuntime){if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendNetwork({type:"build",building:networkBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;}
     if (selectedBuildItemId === "watchtower") placeWatchtower(point.x, point.y);
     else if (selectedBuildItemId === "crenellations") placeCrenellations(point);
     else if (specialBuildingType(selectedBuildItemId ?? "")) placeSpecialBuilding(specialBuildingType(selectedBuildItemId ?? "")!, point);
@@ -2342,7 +2361,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
       issueMoatWork(units, entity, "fill");
       return;
     }
-    if(entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity))return;
+    if(!networkRuntime&&entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity))return;
     if (entity?.team === "enemy") {
       issueAttackOrder(entity);
       return;
@@ -2546,7 +2565,7 @@ function centerCamera(): void {
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
     applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
-  if(activeMap.id===1)centerCameraOnPoint(activeMap.start.keep);else worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
+  if(networkState){const keep=networkState.entities.find(e=>e.side===networkState!.self&&e.type==="keep");if(keep)centerCameraOnPoint(keep);}else if(activeMap.id===1)centerCameraOnPoint(activeMap.start.keep);else worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
   minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
@@ -2672,6 +2691,7 @@ function closeDialog(): void {
 }
 
 function renderReports(): void {
+  if(networkState){const p=networkState.players[networkState.self]!;openDialog("RAPORTY","GOSPODARKA MULTIPLAYER",'<div class="dialog-row"><span>Ludność</span><b>'+p.population+"/"+p.housing+'</b></div><div class="dialog-row"><span>Pracownicy</span><b>'+p.employed+'</b></div><div class="dialog-row"><span>Złoto</span><b>'+wholeStock(p.stock.gold)+'</b></div>');return;}
   const modifiers = getPopularityModifiers(simulation);
   const ration = simulation.food <= 0 ? 0 : simulation.ration;
   const monthlyFoodPerVillager: Record<number, number> = { 0: 0, 0.5: 0.1, 1: 0.2, 1.5: 0.32, 2: 0.4 };
@@ -2756,6 +2776,7 @@ function renderReports(): void {
 }
 
 function openRanking(): void {
+  if(networkState){const p=networkState.players[networkState.self]!,o=networkState.players[1-networkState.self]!;openDialog("TABELA WYNIKÓW","MULTIPLAYER",'<div class="dialog-row"><span>Twoja armia</span><b>'+networkState.entities.filter(e=>e.side===p.side&&e.kind==="unit").length+'</b></div><div class="dialog-row"><span>Armia przeciwnika</span><b>'+networkState.entities.filter(e=>e.side===o.side&&e.kind==="unit").length+'</b></div>');return;}
   const ownArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "player").length;
   const enemyArmy = entities.filter((entity) => entity.kind === "unit" && entity.team === "enemy").length;
   const playerLord = entities.some((entity) => entity.lordSide === "player" && entity.health > 0);
@@ -2768,6 +2789,7 @@ function openRanking(): void {
 }
 
 function openDiplomacy(): void {
+  if(networkRuntime){openDialog("DYPLOMACJA","MULTIPLAYER",'<p>Tryb pojedynku PvP, bez sojuszników.</p>');return;}
   openDialog("DYPLOMACJA I SOJUSZNICY", "ROZKAZY DLA SPRZYMIERZONYCH LORDÓW",
     '<div class="empty-context"><span>♬</span><b>Brak sojuszników</b><p>W tej rozgrywce nie ma jeszcze sprzymierzonych Lordów AI. Rozkazy ataku, obrony i transfery zasobów zostaną aktywowane po wdrożeniu dyplomacji oraz ekonomii botów.</p></div>');
 }
@@ -2816,6 +2838,8 @@ function setRation(value: number): void {
 }
 
 function openOptions(): void {
+  if(networkRuntime){openDialog("OPCJE","MULTIPLAYER",'<div class="dialog-row"><span>Rozgrywka sieciowa</span><button data-dialog-action="menu">Opuść mecz</button></div><div class="dialog-row"><span>Widok mapy</span><button data-dialog-action="flatten">Zmień projekcję</button></div><div class="dialog-row"><span>Interfejs</span><button data-dialog-action="hud">Ukryj HUD</button></div>');return;}
+
   const taxValues: [string, string][] = [
     ["bribe-generous", "Hojna łapówka · +7"], ["bribe-large", "Duża łapówka · +5"],
     ["bribe-small", "Mała łapówka · +3"], ["none", "Brak podatków · +1"],
@@ -2862,6 +2886,7 @@ function openOptions(): void {
 }
 
 function runDialogAction(action: string): void {
+  if(networkRuntime){if(action==="menu"){if(networkState?.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void networkRuntime.exit();return;}if(action!=="flatten"&&action!=="hud")return;}
   if (action === "slower") setGameSpeed(simulation, simulation.speed - 5);
   else if (action === "faster") setGameSpeed(simulation, simulation.speed + 5);
   else if (action === "flatten") {toggleFlatten();closeDialog();return;}
@@ -3043,6 +3068,7 @@ dialogContent.addEventListener("change", (event) => {
 
 
 function togglePause(): void {
+  if(networkRuntime){setStatus("Czas meczu kontroluje serwer.");return;}
   if (gameOutcome !== "playing") {
     setStatus("Rozgrywka została zakończona. Rozpocznij nową grę, aby kontynuować.");
     return;
@@ -3109,6 +3135,7 @@ function safeSavedPoint(value: unknown): { x: number; y: number } | undefined {
 }
 
 function saveGame(): void {
+  if(networkRuntime){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}
   try {
     syncResourceCounters(simulation);
     const savedEntities: SavedEntity[] = entities.map((entity) => {
@@ -3152,6 +3179,7 @@ function saveGame(): void {
 }
 
 function loadGame(): void {
+  if(networkRuntime){setStatus("Mecz sieciowy nie używa lokalnego zapisu.");return;}
   let parsed: unknown;
   try {
     const raw = localStorage.getItem(mapSaveKey(activeMap.id));
@@ -4439,6 +4467,7 @@ app.ticker.add((ticker) => {
     minimapRefresh = 0;
     renderMinimap();
   }
+  if(networkRuntime){replicatedWorld?.interpolate(deltaSeconds);effulgence.update(performance.now()/1000);effulgence.render();renderSelectionOverlay();return;}
   if (paused) {
     updateVillagerVisuals(0, false);
     effulgence.update(performance.now() / 1000);
@@ -4528,9 +4557,54 @@ if (initialMonth) initialMonth.textContent = `M${simulation.month}`;
 if (initialPopulation) initialPopulation.textContent = `${simulation.population}/${simulation.housing}`;
 if (initialPopularity) initialPopularity.textContent = wholeNumber(simulation.popularity);
 renderBuildCategory();
-updateVillagerVisuals(0);
+if(!networkRuntime)updateVillagerVisuals(0);
 renderMinimap();
 updateScribe();
 const viewportObserver=new ResizeObserver(resizeGameViewport);
 viewportObserver.observe(viewport);
 window.addEventListener("resize",resizeGameViewport);
+
+/** The original renderer/UI consumes server snapshots instead of running the local simulation. */
+let networkBusy=false,networkPolling=false,networkEpoch=0,networkPanelKey="",networkFinished=false;
+function acceptNetwork(snapshot:MatchSnapshot):void{
+ if(networkState&&snapshot.tick<networkState.tick&&snapshot.phase!=="finished")return;
+ networkState=snapshot;const p=snapshot.players[snapshot.self]!;
+ const changed=replicatedWorld!.apply(snapshot);
+ simulation.gold=p.stock.gold;simulation.wood=p.stock.wood;simulation.stone=p.stock.stone;simulation.food=foodTotal(p.stock);
+ simulation.population=p.population;simulation.housing=p.housing;simulation.unemployed=p.population-p.employed;simulation.elapsedSeconds=snapshot.elapsed;
+ simulation.month=1+Math.floor(snapshot.elapsed/30);
+ paused=snapshot.paused||snapshot.phase==="finished";
+ setResources();
+ const month=document.querySelector<HTMLElement>("#month-value"),population=document.querySelector<HTMLElement>("#population-value");
+ if(month)month.textContent="M"+simulation.month;if(population)population.textContent=p.population+"/"+p.housing;
+ for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
+ if(changed)renderMinimap();
+ const selection=allSelected();
+ const key=JSON.stringify([selection.map(e=>{const r=replicatedWorld!.records.get(e.id);return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor(e.health)];}),paused,p.unemployed,Object.values(p.stock).map(Math.floor)]);
+ if(selection.length&&key!==networkPanelKey){networkPanelKey=key;updateSelection();}
+ if(snapshot.paused)setStatus("Oczekiwanie na połączenie przeciwnika.");
+ if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
+}
+async function sendNetwork(command:MatchCommand):Promise<void>{
+ if(!networkRuntime||networkBusy||paused)return;
+ networkBusy=true;networkEpoch++;
+ try{acceptNetwork(await networkRuntime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
+ catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
+ finally{networkBusy=false;}
+}
+function initializeNetwork():void{
+ if(!networkRuntime||!networkState)return;
+ document.querySelector<HTMLElement>(".map-location b")!.textContent="Zamek graniczny · PvP";
+ for(const id of ["pause-button","speed-down","speed-up","undo-button"]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
+ acceptNetwork(networkState);centerCamera();renderBuildCategory();
+ setStatus("MULTIPLAYER · sterujesz własną armią, rozkazy wykonuje serwer.");
+ window.setInterval(async()=>{
+  if(networkPolling||networkBusy||networkFinished)return;
+  networkPolling=true;const epoch=networkEpoch;
+  try{const state=await networkRuntime.fetch();if(epoch===networkEpoch&&!networkBusy)acceptNetwork(state);}
+  catch{setStatus("Połączenie z serwerem przerwane — ponawianie.");}
+  finally{networkPolling=false;}
+ },300);
+}
+
+if(networkRuntime)initializeNetwork();

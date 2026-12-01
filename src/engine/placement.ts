@@ -48,7 +48,7 @@ export function buildingFootprintForId(id: string): BuildingFootprint {
   if (stem.startsWith("watchtower") || stem.startsWith("bot-watchtower") ||
       stem === "hovel" || stem === "fear-good" || stem === "fear-bad" ||
       stem === "good-things" || stem === "bad-things") return { ...SMALL };
-  if (stem === "chapel" || stem === "inn" || stem === "mercenary-camp" ||
+  if (stem === "chapel" || stem === "inn" || stem === "mercenary-camp" || stem === "stables" ||
       stem === "mill" || stem === "storehouse") return { ...MEDIUM };
   if (stem === "quarry") return { width: 4, height: 3 };
   if (stem === "apple-orchard" || stem === "wheat-farm" || stem === "hop-farm" || stem === "dairy-farm") return { ...LARGE };

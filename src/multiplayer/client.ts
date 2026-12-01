@@ -12,7 +12,7 @@ export class LobbyClient {
   private endpoint=import.meta.env.BASE_URL+"api/lobby/";
   private async request<T>(action:string,body:object,keepalive=false):Promise<T>{
     let response:Response;
-    try{response=await fetch(this.endpoint+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",keepalive,signal:keepalive?undefined:AbortSignal.timeout(8000)});}
+    try{response=await fetch(this.endpoint+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",keepalive,signal:AbortSignal.timeout(8000)});}
     catch{throw new LobbyRequestError(0,"Brak połączenia z serwerem lobby.");}
     const data=await response.json().catch(()=>null);
     if(!response.ok||!data)throw new LobbyRequestError(response.status,data?.error??"Serwer lobby jest niedostępny.");

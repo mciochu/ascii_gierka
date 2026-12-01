@@ -499,3 +499,34 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media(max-width:760px){.bottom-hud[data-mobile-panel="selected"]:has(.session-market-thresholds){height:min(235px,66dvh)}}
 
 .action-icon{display:inline-block;width:25px;height:25px;vertical-align:middle;flex-shrink:0}.build-glyph .action-icon{width:28px;height:28px}.order-grid .action-icon{width:22px;height:22px}
+
+/* Bounded shared building inspector: data pages and action pages never compete
+   for the same vertical space. All stock entries remain available on touch. */
+.orders-inspector {gap:5px;min-width:0;}
+.orders-inspector [hidden] {display:none!important;}
+.session-selection-label {display:flex;align-items:center;gap:4px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.session-selection-label .action-icon {width:23px;height:23px;}
+.order-summary {min-height:30px;flex-shrink:0;gap:5px;}
+.order-summary meter {width:clamp(28px,14%,90px);flex-shrink:0;}
+.session-detail-toggle,.session-action-pager button {min-height:30px;min-width:30px;background:#23271e;color:#efdeaf;border:1px solid #68694f;border-radius:4px;font:600 11px var(--ui);flex-shrink:0;}
+.session-detail-toggle {padding:3px 7px;}
+.session-detail-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;min-height:0;}
+.session-detail-grid>div {min-width:0;min-height:34px;padding:4px 6px;background:#22271f;border:1px solid #535546;border-radius:4px;display:flex;flex-direction:column;justify-content:center;gap:1px;}
+.session-detail-grid small {font:10px/1.1 var(--ui);color:#c8c8b7;}
+.session-detail-grid b {font:600 12px/1.2 var(--ui);color:#f5e2af;overflow-wrap:anywhere;}
+.order-grid {flex-shrink:0;}
+.order-grid button {min-width:0;min-height:52px;padding:3px 1px;place-content:center;justify-items:center;text-align:center;}
+.order-grid button small {font-size:11px;line-height:1.15;overflow-wrap:anywhere;}
+.order-grid .action-icon {width:26px;height:26px;}
+.session-market-resource {min-height:25px;min-width:0;max-width:100%;flex-shrink:0;background:#23271e;color:#f0e2c6;border:1px solid #68694f;}
+.session-market-thresholds {flex-shrink:0;min-height:26px;}
+.context-panel:has(.orders-inspector) .context-heading {height:32px;flex-basis:32px;}
+@media(max-width:760px){.bottom-hud[data-mobile-panel="selected"]:has(.orders-inspector){height:min(205px,60dvh)}.bottom-hud[data-mobile-panel="selected"]:has(.session-market-controls:not([hidden])){height:min(245px,66dvh)}.order-grid button{min-height:62px}.order-grid button small{font-size:10px}.session-detail-grid b{font-size:12px}.order-summary meter{width:32px}}
+
+.session-market-controls{display:flex;align-items:center;gap:4px;min-width:0;flex-shrink:0}.session-market-controls .session-market-resource{flex:1;min-width:0}.session-market-controls .session-market-thresholds{flex:1.6;min-width:0}
+@media(max-width:760px){.session-market-controls{flex-direction:column;align-items:stretch}.session-market-controls .session-market-resource,.session-market-controls .session-market-thresholds{flex:auto}}
+.session-detail-grid {flex-shrink:0;}
+@media(max-width:760px){.bottom-hud[data-mobile-panel="selected"]:has(.session-detail-grid:not([hidden])){height:min(232px,60dvh)}}
+
+.order-grid button .session-action-reason{font:500 9px/1.1 var(--ui);color:#e6bc8b;overflow-wrap:anywhere}.order-grid button:disabled{opacity:.78}.order-grid:has(.session-action-reason) button{min-height:64px}
+@media(max-width:760px){.order-grid:has(.session-action-reason) button{min-height:80px}.bottom-hud[data-mobile-panel="selected"]:has(.order-grid:not([hidden]) .session-action-reason){height:min(224px,60dvh)}}

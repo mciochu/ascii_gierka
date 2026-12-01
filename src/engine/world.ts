@@ -216,6 +216,7 @@ function entity(
   unitClass?: string
 ): GameEntity {
   group.label = id;
+  group.zIndex = x + y + (kind === "building" ? TILE_WIDTH * 0.5 : 0);
 
   return {
     group, id, name, kind, description, role, x, y, health, maxHealth: 100, team, unitClass,
@@ -435,6 +436,8 @@ export function addBuildingFootprintOutline(
     right: footprintRight - 1.5,
     bottom: footprintBottom - 1.5
   });
+  target.group.zIndex = target.x + target.y +
+    (placement.width + placement.height) * grid.tileWidth * 0.5;
   drawFootprintOutline(target.group, grid, placement, {
     origin: { x: target.x, y: target.y },
     color: target.team === "enemy" ? "#a9796d" : "#c7b58c",
@@ -454,14 +457,18 @@ export function addRestoredBuildingFootprintOutline(target: GameEntity, grid: Wo
 }
 
 export function createWorld(root: Container): WorldState {
+  const entitiesLayer = new Container();
+  entitiesLayer.sortableChildren = true;
   const layers: WorldLayers = {
     terrain: new Container(),
     details: new Container(),
-    structures: new Container(),
-    actors: new Container(),
+    structures: entitiesLayer,
+    actors: entitiesLayer,
     effects: new Container()
   };
-  root.addChild(layers.terrain, layers.details, layers.structures, layers.actors, layers.effects);
+  // Buildings and soldiers share one ordered scene layer. The aliases keep all
+  // construction and unit-spawn code untouched while allowing visual interleaving.
+  root.addChild(layers.terrain, layers.details, entitiesLayer, layers.effects);
 
   const grid = createWorldGrid();
   const elevationMarks = addGridTerrain(layers, grid);

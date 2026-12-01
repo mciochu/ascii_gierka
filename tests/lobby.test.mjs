@@ -52,3 +52,26 @@ test("HTTP lobby handler enforces JSON, POST, bounded body and serves actual lob
   assert.equal((await join.json()).room.players.length,2);
  }finally{server.closeAllConnections();server.close();await once(server,"close");}
 });
+
+test("public directory lists public rooms only, updates occupancy and removes empty rooms",()=>{
+ const store=createLobbyStore({codeGenerator:(()=>{let n=0;return ()=>["ABC234","DEF567"][n++];})()});
+ const a=store.handle("create",{nick:"Publiczny",name:"Otwarte",visibility:"public"});
+ const b=store.handle("create",{nick:"Prywatny",name:"Ukryte",visibility:"private"});
+ assert.equal(a.room.visibility,"public");assert.equal(b.room.visibility,"private");
+ const listed=store.handle("list",{}).rooms;
+ assert.deepEqual(listed,[{code:a.room.code,name:"Otwarte",host:"Publiczny",players:1,capacity:2}]);
+ assert.ok(!JSON.stringify(listed).includes(b.room.code));assert.ok(!JSON.stringify(listed).includes(a.token));
+ const guest=store.handle("join",{nick:"Gość",code:a.room.code});
+ assert.equal(store.handle("list",{}).rooms[0].players,2);
+ const privateGuest=store.handle("join",{nick:"Gość",code:b.room.code});
+ assert.equal(privateGuest.room.visibility,"private");
+ store.handle("leave",{code:a.room.code,token:a.token});
+ assert.equal(store.handle("list",{}).rooms[0].host,"Gość");
+ store.handle("leave",{code:a.room.code,token:guest.token});
+ assert.deepEqual(store.handle("list",{}).rooms,[]);
+ assert.throws(()=>store.handle("create",{nick:"Gracz",name:"Pokój",visibility:"unknown"}),{status:400});
+});
+test("expired public rooms vanish from directory",()=>{
+ const {store,advance}=fixture();store.handle("create",{nick:"Gracz",name:"Pokój"});
+ assert.equal(store.handle("list",{}).rooms.length,1);advance(121_000);assert.equal(store.handle("list",{}).rooms.length,0);
+});

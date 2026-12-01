@@ -38,7 +38,7 @@ const ATLAS_WIDTH = ATLAS_COLUMNS * ATLAS_CELL_WIDTH;
 const ATLAS_HEIGHT = ATLAS_ROWS * ATLAS_CELL_HEIGHT;
 const ATLAS_CAPACITY = ATLAS_COLUMNS * ATLAS_ROWS;
 
-const INSTANCE_FLOATS = 28;
+const INSTANCE_FLOATS = 36;
 const INSTANCE_STRIDE_BYTES = INSTANCE_FLOATS * 4;
 const INITIAL_INSTANCE_CAPACITY = 4096;
 
@@ -75,6 +75,8 @@ in vec4 aInstanceMeta;
 in vec4 aInstanceId;
 in vec4 aInstanceNormal;
 in vec4 aInstanceEmission;
+in vec4 aInstanceClip;
+in vec4 aInstanceSourceRect;
 
 out vec2 vUV;
 out vec4 vTint;
@@ -82,6 +84,8 @@ out vec4 vMeta;
 flat out uvec4 vEntityId;
 out vec4 vNormal;
 out vec4 vEmission;
+out vec2 vSourcePosition;
+out vec4 vClipBounds;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -103,6 +107,8 @@ void main() {
   vEntityId = uvec4(round(aInstanceId));
   vNormal = aInstanceNormal;
   vEmission = aInstanceEmission;
+  vSourcePosition = aPosition * aInstanceSourceRect.zw + aInstanceSourceRect.xy;
+  vClipBounds = aInstanceClip;
 }
 `;
 
@@ -115,6 +121,8 @@ in vec4 vMeta;
 flat in uvec4 vEntityId;
 in vec4 vNormal;
 in vec4 vEmission;
+in vec2 vSourcePosition;
+in vec4 vClipBounds;
 
 uniform sampler2D uGlyphAtlas;
 uniform float uTerrainAmbient;
@@ -127,6 +135,16 @@ void main() {
   float mask = texture(uGlyphAtlas, vUV).r;
   float coverage = clamp(mask * vTint.a, 0.0, 1.0);
   if (coverage < 0.025) discard;
+
+  // Building footprints are rectangles in simulation space but parallelograms
+  // on the dimetric screen. Clip each fragment in the original map axes so
+  // decoration can never spill beyond the projected footprint.
+  if (vClipBounds.z > vClipBounds.x && vClipBounds.w > vClipBounds.y) {
+    vec2 mapPoint = mat2(vMeta.x, vMeta.y, -vMeta.y, vMeta.x) *
+      vec2(vSourcePosition.x, vSourcePosition.y * 2.0);
+    if (mapPoint.x < vClipBounds.x || mapPoint.x > vClipBounds.z ||
+        mapPoint.y < vClipBounds.y || mapPoint.y > vClipBounds.w) discard;
+  }
 
   uint material = vEntityId.a & 127u;
   bool animated = (vEntityId.a & 128u) != 0u;
@@ -406,9 +424,14 @@ function instanceValues(
   let u1 = (column * ATLAS_CELL_WIDTH + activeWidth - 0.5) / ATLAS_WIDTH;
   let v1 = (row * ATLAS_CELL_HEIGHT + activeHeight - 0.5) / ATLAS_HEIGHT;
 
-  // Clip against the building's real footprint before writing the GPU quad.
-  // This includes the true renderer quad dimensions, not the font-size estimate.
-  const clipped = clipGlyphRecord(record);
+  // Unclipped glyphs use their full quad. Footprint-clipped glyphs are cropped
+  // per fragment in the GPU shader after the camera projection, which preserves
+  // the exact parallelogram boundary instead of an incorrect screen rectangle.
+  const halfWidth = record.size * 0.4;
+  const halfHeight = record.size * 0.575;
+  const clipped = record.clipBounds
+    ? { left: -halfWidth, right: halfWidth, top: -halfHeight, bottom: halfHeight, u0: 0, v0: 0, u1: 1, v1: 1 }
+    : clipGlyphRecord(record);
   if (!clipped) return offset;
   // Counter-transform each glyph after projecting its anchor. This cancels the
   // camera's dimetric shear/vertical compression for the glyph quad only, so
@@ -473,6 +496,22 @@ function instanceValues(
   data[offset + 25] = emissionGreen;
   data[offset + 26] = emissionBlue;
   data[offset + 27] = record.brightness;
+  if (record.clipBounds) {
+    data[offset + 28] = record.clipBounds.left * transform.scaleX;
+    data[offset + 29] = record.clipBounds.top * transform.scaleY;
+    data[offset + 30] = record.clipBounds.right * transform.scaleX;
+    data[offset + 31] = record.clipBounds.bottom * transform.scaleY;
+  } else {
+    // Invalid bounds disable fragment clipping for ordinary map glyphs.
+    data[offset + 28] = 1;
+    data[offset + 29] = 1;
+    data[offset + 30] = -1;
+    data[offset + 31] = -1;
+  }
+  data[offset + 32] = (record.offsetX + localCenterX) * transform.scaleX;
+  data[offset + 33] = (record.offsetY + localCenterY) * transform.scaleY;
+  data[offset + 34] = (clipped.right - clipped.left) * Math.abs(transform.scaleX);
+  data[offset + 35] = (clipped.bottom - clipped.top) * Math.abs(transform.scaleY);
   return offset + INSTANCE_FLOATS;
 }
 
@@ -517,6 +556,14 @@ function createLayerBatch(input: GlyphBatchLayerInput, shader: Shader): LayerBat
       aInstanceEmission: {
         buffer, format: "float32x4", stride: INSTANCE_STRIDE_BYTES,
         offset: 96, instance: true, divisor: 1
+      },
+      aInstanceClip: {
+        buffer, format: "float32x4", stride: INSTANCE_STRIDE_BYTES,
+        offset: 112, instance: true, divisor: 1
+      },
+      aInstanceSourceRect: {
+        buffer, format: "float32x4", stride: INSTANCE_STRIDE_BYTES,
+        offset: 128, instance: true, divisor: 1
       }
     },
     indexBuffer: QUAD_INDICES,

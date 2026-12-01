@@ -29,10 +29,9 @@ import {
 } from "./engine/effulgence";
 import { addGlyph, setGlyphTreeTerrainLift, type GlyphDisplay } from "./engine/glyph";
 import { buildTacticalOverlay } from "./engine/tactical-overlay";
-import { advanceBotLord, createBotLordState, type BotLordAction, type BotLordState } from "./engine/bot-lord";
+import { createBotLordState, type BotLordState } from "./engine/bot-lord";
 import {
-  advanceBotLordEconomy, createBotLordEconomyState, restoreBotLordEconomyState, spendBotResources, refundBotResources,
-  BOT_WATCHTOWER_COST, type BotLordBuildAction, type BotLordEconomyState
+  createBotLordEconomyState, restoreBotLordEconomyState, type BotLordEconomyState
 } from "./engine/bot-economy";
 import {
   createFireSystemState, fireCells, restoreFireSystem, serializeFireSystem,
@@ -84,7 +83,7 @@ import {
   DEFAULT_STORAGE_CAPACITY, PRODUCTION_RECIPES, RESOURCE_DEFINITIONS, STAGE4_BUILD_COSTS,
   STORAGE_MODULE_CAPACITY, STORAGE_MODULE_COST, canStoreResource, expandStorage,
   normalizeLogistics, removeStorage, storageFreeSlots, storageUsedSlots, tradeAtMarket,
-  MARKET_TARGET_MAX, normalizeMarketThresholds, runMarketOrders,
+  MARKET_TARGET_MAX, normalizeMarketThresholds,
   type MarketThresholds, type ProductionType, type ResourceId, type StorageType
 } from "./engine/logistics";
 import {
@@ -335,14 +334,12 @@ let lastSelectedGroupKey: { number: number; at: number } | null = null;
 let lastCameraBeforeJump: CameraState | null = null;
 const cameraBookmarks = new Map<number, CameraState>();
 let marketThresholds: MarketThresholds = {};
-let nextMarketTrade = 5;
 const placedStructures = new Map<string, PlacedStructureCost>();
 const undoStack: string[] = [];
 let townBuildingCounter = 0;
 let stage4BuildingCounter = 0;
 let specialBuildingCounter = 0;
 let minimapRefresh = 0;
-let moatUiRefresh = 0;
 let villagerUiRefreshAccumulator = 0;
 const villagerViews = new Map<string, GlyphDisplay>();
 let campfireRingGreen: GlyphDisplay;
@@ -817,59 +814,6 @@ function recruitAtBarracks(unitClass: RecruitableUnitClass, buildingId = "barrac
   replaceSelection([unit]);
   const equipment = requirements.map((resource) => RESOURCE_DEFINITIONS[resource].name).join(" + ");
   setStatus("Zwerbowano " + recipe.label + ". Koszt: " + recipe.goldCost + " złota, 1 bezrobotny" + (equipment ? " i " + equipment : "") + ".");
-}
-
-function launchBotRaid(raid: BotLordAction): void {
-  const playerLord = entities.find((entity) => entity.lordSide === "player" && entity.health > 0);
-  const spawn = recruitmentSpawnPoint("enemy-lord");
-  if (!playerLord || !spawn) return;
-  const unitClass = raid.wave % 3 === 0 ? "slaves" : "raiders";
-  if (!spendBotResources(botEconomy, { gold: raid.unitCount * 5, wood: 0, stone: 0 })) {
-    setStatus("Wroga fala została opóźniona: skład przeciwnika nie ma złota na rekrutację.");
-    return;
-  }
-  botRaidCounter += 1;
-  const units = createCombatUnits(
-    world.layers.actors,
-    "bot-" + unitClass + "-" + botRaidCounter,
-    unitClass,
-    raid.unitCount,
-    spawn.x,
-    spawn.y,
-    "enemy"
-  );
-  const spawnReserved = new Set(entities.filter(e=>e.kind==="unit"&&e.health>0).map(e=>Math.floor(e.x/world.grid.tileWidth)+":"+Math.floor(e.y/world.grid.tileHeight)));
-  for (const unit of units) {
-    repairInvalidPosition(world.grid, unit, spawnReserved);
-    world.updateEntityVisualElevation(unit);
-    unit.stance = "aggressive";
-    unit.attackMoveTarget = { x: playerLord.x, y: playerLord.y };
-  }
-  entities.push(...units);
-  renderMinimap();
-  setStatus("Zwiadowca donosi: wroga fala " + raid.wave + " rusza na Siedzibę.");
-}
-
-function buildBotWatchtower(action: BotLordBuildAction): boolean {
-  const sites = activeMap.id===1? [[-90,-120],[80,-140],[-200,100],[20,170],[150,-100],[-230,-20]].map(([x,y])=>({x:activeMap.start.enemyKeep.x+x!,y:activeMap.start.enemyKeep.y+y!})): [
-    { x: 2160, y: 400 }, { x: 2330, y: 380 },
-    { x: 2050, y: 620 }, { x: 2270, y: 690 },
-    { x: 2400, y: 420 }, { x: 2020, y: 500 }
-  ];
-  for (const site of sites) {
-    const tile = worldToCell(world.grid, site);
-    const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
-    if (!tile?.walkable || !tile.buildable || !point) continue;
-    const footprint = resolveStructureFootprint("bot-watchtower", point);
-    if (!footprint || hasUnitInsideFootprint(footprint)) continue;
-    const tower = createWatchtower(world.layers.structures, footprint.center.x, footprint.center.y, action.index, "enemy");
-    if (!registerBuildingFootprint(tower, footprint)) { tower.group.destroy({ children: true }); continue; }
-    entities.push(tower);
-    renderMinimap();
-    setStatus("BotLord umacnia zamek. Wzniesiono wieżę obronną przeciwnika.");
-    return true;
-  }
-  return false;
 }
 
 function recruitAtMercenaryCamp(unitClass: MercenaryUnitClass, campId: string): void {
@@ -3178,7 +3122,6 @@ function loadGame(): void {
 
   Object.assign(simulation, savedSimulation);
   marketThresholds = normalizeMarketThresholds(parsed.marketThresholds);
-  nextMarketTrade = simulation.elapsedSeconds + 5;
   botLordState = createBotLordState(simulation.elapsedSeconds);
   simulation.logistics = restoredLogistics;
   if (legacyCivilianSave) {

@@ -23,6 +23,7 @@ export interface GlyphRecordClip {
 
 // Active footprint clip contexts let later effects inherit the same hard boundary.
 const GLYPH_CLIP_CONTEXTS = new WeakMap<Container, GlyphClipBounds>();
+const GLYPH_TERRAIN_LIFT_CONTEXTS = new WeakMap<Container, number>();
 
 export interface GlyphSpec {
   char: string;
@@ -95,6 +96,7 @@ export class GlyphDisplay extends Container {
   private readonly explicitEntityId: string | number | null;
   private clipBounds: GlyphClipBounds | undefined;
   private visualLift: number;
+  private terrainLift = 0;
   private _records: GlyphInstanceRecord[] = [];
   private recordsChanged: (() => void) | null = null;
   readonly style: { fill: string };
@@ -179,13 +181,20 @@ export class GlyphDisplay extends Container {
   }
 
   get visualLiftValue(): number {
-    return this.visualLift;
+    return this.visualLift + this.terrainLift;
   }
 
   setVisualLift(value: number): void {
     const next = Math.max(0, Number.isFinite(value) ? value : 0);
     if (Math.abs(next - this.visualLift) < 1e-6) return;
     this.visualLift = next;
+    this.rebuildRecords();
+  }
+
+  setTerrainLift(value: number): void {
+    const next = Math.max(0, Number.isFinite(value) ? value : 0);
+    if (Math.abs(next - this.terrainLift) < 1e-6) return;
+    this.terrainLift = next;
     this.rebuildRecords();
   }
 
@@ -210,7 +219,7 @@ export class GlyphDisplay extends Container {
       material: this.material,
       entityId: this.explicitEntityId,
       normal: this.normal,
-      visualLift: this.visualLift,
+      visualLift: this.visualLift + this.terrainLift,
       ...(this.clipBounds ? { clipBounds: this.clipBounds } : {})
     }));
     this.recordsChanged?.();
@@ -288,6 +297,28 @@ export function applyGlyphClipBounds(root: Container, bounds: GlyphClipBounds): 
   return clipped;
 }
 
+/**
+ * Apply a render-only ground elevation to a glyph tree. New glyphs added below
+ * the same container inherit this elevation, including effects created later.
+ */
+export function setGlyphTreeTerrainLift(root: Container, lift: number): number {
+  const safeLift = Math.max(0, Number.isFinite(lift) ? lift : 0);
+  let updated = 0;
+  const visit = (node: Container): void => {
+    GLYPH_TERRAIN_LIFT_CONTEXTS.set(node, safeLift);
+    if (node instanceof GlyphDisplay) {
+      node.setTerrainLift(safeLift);
+      updated += 1;
+      return;
+    }
+    for (const child of node.children) {
+      if (child instanceof Container) visit(child);
+    }
+  };
+  visit(root);
+  return updated;
+}
+
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 }
@@ -308,7 +339,10 @@ export function addGlyph(parent: Container, spec: GlyphSpec): GlyphDisplay {
     right: inherited.right - spec.x,
     bottom: inherited.bottom - spec.y
   } : undefined);
-  return new GlyphDisplay(parent, { ...spec, ...(clipBounds ? { clipBounds } : {}) });
+  const glyph = new GlyphDisplay(parent, { ...spec, ...(clipBounds ? { clipBounds } : {}) });
+  const inheritedTerrainLift = GLYPH_TERRAIN_LIFT_CONTEXTS.get(parent);
+  if (inheritedTerrainLift !== undefined) glyph.setTerrainLift(inheritedTerrainLift);
+  return glyph;
 }
 
 /** Adds a word as independent glyph nodes, preserving the original custom baseline. */

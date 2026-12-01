@@ -3,8 +3,8 @@ import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind">;
 import {worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
-import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,RESOURCE_DEFINITIONS,removeStorage,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
-import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,spendStoredResource,storeResource,type SimulationState} from "./simulation.ts";
+import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,RESOURCE_DEFINITIONS,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
+import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,type SimulationState} from "./simulation.ts";
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
 export interface ConstructionRecord {wood:number;stone:number;gold:number;housing?:number;worksiteId?:string;fearObjectId?:string;storageId?:string;storageModuleId?:string;storageModuleSlots?:number}
 export function attachConstruction(simulation:SimulationState,building:EntityState,type:string,source?:WorldPoint):Partial<ConstructionRecord>{
@@ -40,9 +40,10 @@ export function detachConstruction(simulation:SimulationState,record:Partial<Con
 export function spendConstruction(simulation:SimulationState,cost:{wood:number;stone:number;gold:number;pitch?:number}):boolean{
  const resources:[ResourceId,number][]=[["wood",cost.wood],["stone",cost.stone],["pitch",cost.pitch??0]];
  if(simulation.gold<cost.gold||resources.some(([r,n])=>totalResource(simulation,r)<n))return false;
- const spent:[ResourceId,number][]=[];
- for(const [r,n] of resources){if(!n)continue;if(!spendStoredResource(simulation,r,n)){for(const [resource,amount] of spent)storeResource(simulation,RESOURCE_DEFINITIONS[resource].storage,resource,amount);return false;}spent.push([r,n]);}
- simulation.gold-=cost.gold;return true;
+ const plan=structuredClone(simulation.logistics);
+ for(const [resource,amount] of resources){let remaining=amount;for(const storage of plan.storages){if(remaining<=0)break;remaining-=withdrawResource(storage,resource,remaining);}if(remaining>1e-8)return false;}
+ for(const storage of plan.storages){const live=simulation.logistics.storages.find(s=>s.id===storage.id)!;live.inventory=storage.inventory;}
+ simulation.gold-=cost.gold;syncResourceCounters(simulation);return true;
 }
 export function unitInsideFootprint(grid:WorldGrid,entities:readonly EntityState[],placement: FootprintPlacement): boolean {
   const occupied = new Set(placement.cells.map((cell) => cell.row * grid.columns + cell.col));

@@ -1914,7 +1914,7 @@ function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean
 }
 
 function undoLastBuild(): void {
-  if(networkRuntime){setStatus("Cofanie budowy nie jest dostępne w meczu sieciowym.");return;}
+  if(networkRuntime){void sendNetwork({type:"undo-build"});return;}
   if (paused) { setStatus("Gra jest wstrzymana — cofanie budowy jest niedostępne."); return; }
   const id = undoStack[undoStack.length - 1];
   if (!id) { setStatus("Nie ma budowy do cofnięcia."); return; }
@@ -3747,7 +3747,7 @@ function initializeNetwork():void{
  if(!networkRuntime||!networkState)return;
  document.querySelector<HTMLElement>(".map-location b")!.textContent=(networkState.scenario?.id==="imported-map-one"?"A piece of Heaven":"Zamek graniczny")+(networkRuntime.mode==="remote"?" · PvP":" · AI");
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
- for(const id of networkRuntime.mode==="remote"?["pause-button","speed-down","speed-up","undo-button"]:["undo-button"]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
+ for(const id of networkRuntime.mode==="remote"?["pause-button","speed-down","speed-up"]:[]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
  acceptNetwork(networkState);centerCamera();renderBuildCategory();
  setStatus(networkRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
  if(networkRuntime.subscribe){networkRuntime.subscribe(snapshot=>acceptNetwork(snapshot),message=>setStatus(message));return;}

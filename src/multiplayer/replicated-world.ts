@@ -22,6 +22,7 @@ export class ReplicatedWorld {
    e=createFortification(parent,this.world.grid,id,type as FortificationKind,tile.col,tile.row);
    if(!e)return;
   }else if(specialBuildingType(type))e=createSpecialBuilding(parent,specialBuildingType(type)!,index,x,y,team);
+  else if(record.storageParentId)e=createStorageBuilding(parent,type.replace(/-module$/,"") as import("../engine/logistics").StorageType,index,x,y,true,team);
   else if(rule?.storage)e=createStorageBuilding(parent,rule.storage,index,x,y,false,team);
   else if(rule?.production||type==="market"||type==="ox-tether")e=createProductionBuilding(parent,type as LogisticsBuildingType,index,x,y,team);
   else if(["hovel","chapel","church","cathedral","inn","good","bad","mercenary-camp"].includes(type))e=createTownBuilding(parent,type as TownBuildingType,index,x,y,team);

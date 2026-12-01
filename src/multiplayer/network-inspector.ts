@@ -46,6 +46,7 @@ export function renderNetworkInspector(panel:HTMLElement,selection:GameEntity[],
  if(e.health<e.maxHealth)button("＋","Napraw",()=>send({type:"repair",building:e.id}));
  if(rule.storage){
   const storage=own.economy?.storages.find(s=>s.id===e.id);const detail=document.createElement("p");detail.className="session-detail";detail.title=Object.entries(storage?.inventory??{}).map(([id,n])=>STOCK_LABELS[id as Resource]+" "+Math.floor(n??0)).join(" · ");detail.textContent="Pojemność: "+(storage?.capacitySlots??0)+" pól · "+(detail.title||"Pusty magazyn");panel.prepend(detail);
+  button("＋","Rozbuduj",()=>send({type:"expand-storage",building:e.id}),own.stock.wood<40||own.stock.stone<15);
  }
  if(record.type==="market"){
   const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · "+r.buyPrice+"/"+r.sellPrice;control.append(option);}control.value=ui.resource;if(!control.value)control.selectedIndex=0;panel.prepend(control);

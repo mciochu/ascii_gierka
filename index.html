@@ -124,12 +124,13 @@
               </div>
             </div>
           </section>
-          <section class="minimap-panel" aria-label="Minimapa glifowa">
+          <section class="minimap-panel" aria-label="Minimapa świata">
             <div class="minimap-wrap">
-              <div class="minimap-label"><span>MINIMAPA</span></div>
+              <div class="minimap-label"><span>MINIMAPA</span><button id="minimap-region-toggle" type="button" aria-pressed="true" title="Przełącz obszar rozgrywki i cały świat">Obszar</button></div>
               <div id="minimap" class="minimap" role="application" aria-label="Minimapa — kliknij lub przeciągnij, aby przesunąć kamerę">
-                <div id="minimap-grid" class="minimap-grid"></div>
-                <div id="minimap-camera" class="minimap-camera"></div>
+                <canvas id="minimap-grid" class="minimap-layer" aria-hidden="true"></canvas>
+                <canvas id="minimap-actors" class="minimap-layer" aria-hidden="true"></canvas>
+                <canvas id="minimap-camera" class="minimap-layer" aria-hidden="true"></canvas>
               </div>
             </div>
           </section>

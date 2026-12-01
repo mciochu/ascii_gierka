@@ -23,7 +23,7 @@ import {
 import { advanceProjectile, projectileDuration, projectilePointAt } from "./engine/projectiles";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
-import { buildMinimapTerrain } from "./engine/minimap";
+import { MinimapRenderer } from "./ui/minimap";
 import { nearestCombatTarget } from "./engine/combat-targeting";
 import {
   createWatchtower, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
@@ -87,8 +87,7 @@ import {
   worldPositionForCell,
   tileAt,
   worldToCell,
-  worldToViewport,
-  type WorldGrid
+  worldToViewport
 } from "./engine/grid";
 import {
   buildingAllowedTerrainForId,
@@ -178,8 +177,9 @@ const mobileSheetTitle = document.querySelector<HTMLElement>("#mobile-sheet-titl
 const mobileSheetClose = document.querySelector<HTMLButtonElement>("#mobile-sheet-close")!;
 const mobilePanToggle = document.querySelector<HTMLButtonElement>("#mobile-pan-toggle")!;
 const minimap = document.querySelector<HTMLDivElement>("#minimap")!;
-const minimapGrid = document.querySelector<HTMLDivElement>("#minimap-grid")!;
-const minimapCamera = document.querySelector<HTMLDivElement>("#minimap-camera")!;
+const minimapGrid = document.querySelector<HTMLCanvasElement>("#minimap-grid")!;
+const minimapActors = document.querySelector<HTMLCanvasElement>("#minimap-actors")!;
+const minimapCamera = document.querySelector<HTMLCanvasElement>("#minimap-camera")!;
 const gestureMenu = document.querySelector<HTMLDivElement>("#gesture-menu")!;
 const dialogOverlay = document.querySelector<HTMLDivElement>("#dialog-overlay")!;
 const dialogTitle = document.querySelector<HTMLElement>("#dialog-title")!;
@@ -190,7 +190,7 @@ const demolishButton = document.querySelector<HTMLButtonElement>("#demolish-butt
 if (!viewport || !statusMessage || !zoomLabel || !modeLabel || !mapHint ||
     !selectedCountLabel || !contextContent || !contextTitle || !contextSubtitle || !selectionRect ||
     !hud || !hudReveal || !mobileDock || !mobileSheetTitle || !mobileSheetClose || !mobilePanToggle ||
-    !minimap || !minimapGrid || !minimapCamera || !gestureMenu ||
+    !minimap || !minimapGrid || !minimapActors || !minimapCamera || !gestureMenu ||
     !dialogOverlay || !dialogTitle || !dialogKicker || !dialogContent || !demolishButton) {
   throw new Error("DOMINIUM game interface is incomplete.");
 }
@@ -1454,22 +1454,6 @@ function findEntityAt(x: number, y: number): GameEntity | null {
   return nearest;
 }
 
-function visibleWorldBounds(): { left: number; top: number; right: number; bottom: number } {
-  const rect = viewport.getBoundingClientRect();
-  const corners = [
-    screenToWorld(rect.left, rect.top),
-    screenToWorld(rect.right, rect.top),
-    screenToWorld(rect.left, rect.bottom),
-    screenToWorld(rect.right, rect.bottom)
-  ];
-  return {
-    left: Math.min(...corners.map((point) => point.x)),
-    top: Math.min(...corners.map((point) => point.y)),
-    right: Math.max(...corners.map((point) => point.x)),
-    bottom: Math.max(...corners.map((point) => point.y))
-  };
-}
-
 function selectBox(polygon: { x: number; y: number }[], additive: boolean, toggle: boolean): void {
   if (polygon.length < 3) return;
   const xs = polygon.map((point) => point.x);
@@ -1908,6 +1892,7 @@ function placeFortification(itemId: string, x: number, y: number): void {
     return;
   }
   entities.push(fortified);
+  if (kind === "moat-plan" || kind === "moat") minimapRenderer.invalidateTerrain();
   if (kind === "bridge") {
     const moat = entities.find((entity) => entity.fortificationKind === "moat" &&
       entity.gridCol === tile.col && entity.gridRow === tile.row);
@@ -2098,7 +2083,10 @@ function removePlacedStructure(entity: GameEntity, refundRatio: number): boolean
     refundTargets.push({ resource, amount, storageId: destination.id });
   }
   for (const refund of refundTargets) depositStoredResource(simulation, refund.storageId, refund.resource, refund.amount);
-  if (entity.fortificationKind) removeFortificationFromTile(world.grid, entity);
+  if (entity.fortificationKind) {
+    removeFortificationFromTile(world.grid, entity);
+    if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") minimapRenderer.invalidateTerrain();
+  }
   else releaseBuildingFootprint(world.grid, entity);
   entities.splice(index, 1);
   selectedIds.delete(entity.id);
@@ -2391,6 +2379,7 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
   applyIsometricCameraTransform();
   worldRoot.position.set(px - offset.x, py - offset.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
+  minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
 
 function centerCamera(): void {
@@ -2400,6 +2389,7 @@ function centerCamera(): void {
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
   worldRoot.position.set(lastViewportCenter.x, lastViewportCenter.y);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
+  minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
 
 function centerCameraOnPoint(point: { x: number; y: number }): void {
@@ -2689,78 +2679,34 @@ function runDialogAction(action: string): void {
 }
 
 
-let minimapTerrainCache: { terrain: string; glyph: string }[] | null = null;
-let minimapTerrainGrid: WorldGrid | null = null;
+const minimapRenderer = new MinimapRenderer(minimap, minimapGrid, minimapActors, minimapCamera);
+const minimapRegionToggle = document.querySelector<HTMLButtonElement>("#minimap-region-toggle")!;
+minimapRegionToggle.addEventListener("click", () => {
+  const region = minimapRegionToggle.getAttribute("aria-pressed") !== "true";
+  minimapRegionToggle.setAttribute("aria-pressed", String(region));
+  minimapRegionToggle.textContent = region ? "Obszar" : "Świat";
+  minimapRenderer.setRegionMode(region);
+  renderMinimap();
+});
+function currentMinimapCamera() {
+  return { position: { x: worldRoot.position.x, y: worldRoot.position.y }, pivot: MAP_PIVOT, zoom };
+}
+function minimapViewportSize() {
+  return { width: viewport.clientWidth, height: viewport.clientHeight };
+}
 
 function renderMinimap(terrainChanged = false): void {
-  const size = 25;
-  const symbols: Record<string, string> = {
-    sand: "·", oasis: "❧", forest: "♣", water: "≈", hill: "﹏",
-    cliff: "▲", stone: "◈", iron: "◆", tar: "◉", moat: "⌁", "moat-plan": "░"
-  };
-  if (terrainChanged || minimapTerrainGrid !== world.grid || !minimapTerrainCache) {
-    minimapTerrainCache = buildMinimapTerrain(world.grid, symbols, size);
-    minimapTerrainGrid = world.grid;
-  }
-  const cells: { terrain: string; glyph: string; owner?: string }[] = minimapTerrainCache.map((cell) => ({ ...cell }));
-  for (const entity of entities) {
-    if (entity.health <= 0) continue;
-    const tile = worldToCell(world.grid, entity);
-    if (!tile) continue;
-    const miniCol = Math.max(0, Math.min(size - 1, Math.floor(tile.col / 4)));
-    const miniRow = Math.max(0, Math.min(size - 1, Math.floor(tile.row / 4)));
-    const cell = cells[miniRow * size + miniCol];
-    if (!cell) continue;
-    cell.owner = entity.team === "enemy" ? "enemy" : entity.team === "player" ? (entity.kind === "unit" ? "player" : "friendly-building") : undefined;
-    if (entity.fortificationKind === "bridge") cell.glyph = "╪";
-    else if (entity.team === "enemy") cell.glyph = "●";
-    else if (entity.kind === "unit") cell.glyph = "●";
-    else cell.glyph = "■";
-  }
-  for (const villager of simulation.villagers) {
-    if (villager.status === "leaving") continue;
-    const tile = worldToCell(world.grid, villager);
-    if (!tile) continue;
-    const miniCol = Math.max(0, Math.min(size - 1, Math.floor(tile.col / 4)));
-    const miniRow = Math.max(0, Math.min(size - 1, Math.floor(tile.row / 4)));
-    const cell = cells[miniRow * size + miniCol];
-    if (cell && !["player", "enemy", "friendly-building"].includes(cell.owner ?? "")) {
-      cell.owner = "villager";
-      cell.glyph = "♟";
-    }
-  }
-  minimapGrid.innerHTML = cells.map((cell) =>
-    '<span class="mini-cell ' + cell.terrain + (cell.owner ? " " + cell.owner : "") + '">' + cell.glyph + '</span>'
-  ).join("");
-
-  const bounds = visibleWorldBounds();
-  const corners = [
-    worldToCell(world.grid, { x: bounds.left, y: bounds.top }),
-    worldToCell(world.grid, { x: bounds.right, y: bounds.top }),
-    worldToCell(world.grid, { x: bounds.left, y: bounds.bottom }),
-    worldToCell(world.grid, { x: bounds.right, y: bounds.bottom })
-  ].filter((tile): tile is NonNullable<typeof tile> => tile !== null);
-  if (corners.length) {
-    const minCol = Math.min(...corners.map((tile) => tile.col));
-    const maxCol = Math.max(...corners.map((tile) => tile.col));
-    const minRow = Math.min(...corners.map((tile) => tile.row));
-    const maxRow = Math.max(...corners.map((tile) => tile.row));
-    minimapCamera.style.left = (minCol / world.grid.columns * 100) + "%";
-    minimapCamera.style.top = (minRow / world.grid.rows * 100) + "%";
-    minimapCamera.style.width = Math.max(3, (maxCol - minCol + 1) / world.grid.columns * 100) + "%";
-    minimapCamera.style.height = Math.max(3, (maxRow - minRow + 1) / world.grid.rows * 100) + "%";
-  }
+  if (terrainChanged) minimapRenderer.invalidateTerrain();
+  minimapRenderer.render(world.grid, entities, simulation.villagers, selectedIds,
+    currentMinimapCamera(), minimapViewportSize(), CAMPFIRE);
 }
 
 function moveCameraFromMinimap(clientX: number, clientY: number): void {
-  const rect = minimap.getBoundingClientRect();
-  const col = Math.max(0, Math.min(world.grid.columns - 1, Math.floor((clientX - rect.left) / rect.width * world.grid.columns)));
-  const row = Math.max(0, Math.min(world.grid.rows - 1, Math.floor((clientY - rect.top) / rect.height * world.grid.rows)));
-  const point = worldPositionForCell(world.grid, col, row);
-  if (point) {
-    centerCameraOnPoint(point);
-    renderMinimap();
-  }
+  const point = minimapRenderer.pointAt(clientX, clientY);
+  if (!point) return;
+  centerCameraOnPoint(point);
+  // Dragging the camera changes only the viewport overlay, not terrain or actors.
+  minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }
 
 minimap.addEventListener("pointerdown", (event) => {
@@ -3999,8 +3945,10 @@ function updateCombat(deltaSeconds: number): void {
   }
 
   for (const entity of new Set(defeated)) {
-    if (entity.fortificationKind) removeFortificationFromTile(world.grid, entity);
-    else releaseBuildingFootprint(world.grid, entity);
+    if (entity.fortificationKind) {
+      removeFortificationFromTile(world.grid, entity);
+      if (entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan") minimapRenderer.invalidateTerrain();
+    } else releaseBuildingFootprint(world.grid, entity);
     const index = entities.findIndex((candidate) => candidate.id === entity.id);
     if (index >= 0) entities.splice(index, 1);
     selectedIds.delete(entity.id);
@@ -4060,8 +4008,8 @@ app.ticker.add((ticker) => {
   const deltaSeconds = Math.min(ticker.deltaMS / 1000, 0.05);
   // Camera navigation remains available during pause; simulation and unit motion do not.
   panCamera(deltaSeconds);
-  minimapRefresh += deltaSeconds;
-  if (minimapRefresh >= 0.45) {
+  minimapRefresh += ticker.deltaMS / 1000;
+  if (minimapRefresh >= 0.15) {
     minimapRefresh = 0;
     renderMinimap();
   }

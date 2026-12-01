@@ -240,3 +240,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .bottom-hud:not([data-mobile-panel="build"]) > .build-categories { display:none; }
   .bottom-hud:not([data-mobile-panel="build"]):not([data-mobile-panel="selected"]) > .context-panel { display:none; }
 }
+
+/* Projected minimap: three composited canvases, never a DOM grid. */
+.minimap { background:#080b0f; box-shadow:none; }
+.minimap-layer { position:absolute; inset:0; display:block; width:100%; height:100%; pointer-events:none; }
+.minimap-label { height:24px; flex-basis:24px; align-items:center; gap:5px; }
+#minimap-region-toggle { color:#eee0bc; background:#282c22; border:1px solid #77705d; border-radius:3px; font:600 10px var(--ui); padding:3px 6px; min-height:22px; white-space:nowrap; }
+#minimap-region-toggle[aria-pressed="true"] { border-color:#d8b96d; color:#f7e3ab; }
+@media (max-width:760px) {
+  .minimap-label { height:36px; flex-basis:36px; }
+  #minimap-region-toggle { min-height:32px; font-size:12px; padding:4px 12px; }
+}

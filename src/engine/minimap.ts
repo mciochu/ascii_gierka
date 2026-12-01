@@ -53,23 +53,25 @@ export interface MinimapTransform {
   readonly x: number;
   readonly y: number;
   readonly scale: number;
+  readonly flat?:boolean;
 }
 
-export function createMinimapTransform(grid: Pick<WorldGrid, "columns" | "rows" | "tileWidth" | "tileHeight">, width: number, height: number, padding = 4): MinimapTransform {
+export function createMinimapTransform(grid: Pick<WorldGrid, "columns" | "rows" | "tileWidth" | "tileHeight">, width: number, height: number, padding = 4, flat = false): MinimapTransform {
   const worldWidth = grid.columns * grid.tileWidth;
   const worldHeight = grid.rows * grid.tileHeight;
-  const bounds = { left: -worldHeight * ISO_PROJECTION.xAxis, top: 0, right: worldWidth * ISO_PROJECTION.xAxis, bottom: (worldWidth + worldHeight) * ISO_PROJECTION.yAxis };
+  const bounds = flat?{left:0,top:0,right:worldWidth,bottom:worldHeight}:{ left: -worldHeight * ISO_PROJECTION.xAxis, top: 0, right: worldWidth * ISO_PROJECTION.xAxis, bottom: (worldWidth + worldHeight) * ISO_PROJECTION.yAxis };
   const projectedWidth = Math.max(1, bounds.right - bounds.left);
   const projectedHeight = Math.max(1, bounds.bottom - bounds.top);
   const scale = Math.min(Math.max(1, width - 2 * padding) / projectedWidth, Math.max(1, height - 2 * padding) / projectedHeight);
   return {
-    worldWidth, worldHeight, scale,
+    worldWidth, worldHeight, scale, flat,
     x: (width - projectedWidth * scale) / 2 - bounds.left * scale,
     y: (height - projectedHeight * scale) / 2 - bounds.top * scale
   };
 }
 
 export function worldToMinimap(point: WorldPoint, transform: MinimapTransform): WorldPoint {
+  if(transform.flat)return {x:transform.x+point.x*transform.scale,y:transform.y+point.y*transform.scale};
   return {
     x: transform.x + (point.x - point.y) * ISO_PROJECTION.xAxis * transform.scale,
     y: transform.y + (point.x + point.y) * ISO_PROJECTION.yAxis * transform.scale
@@ -78,7 +80,7 @@ export function worldToMinimap(point: WorldPoint, transform: MinimapTransform): 
 
 export function minimapToWorld(point: WorldPoint, transform: MinimapTransform): WorldPoint {
   const world = viewportToWorld(point, {
-    position: { x: transform.x, y: transform.y }, pivot: { x: 0, y: 0 }, zoom: transform.scale
+    position: { x: transform.x, y: transform.y }, pivot: { x: 0, y: 0 }, zoom: transform.scale,flat:transform.flat
   });
   return {
     x: Math.max(0, Math.min(transform.worldWidth, world.x)),
@@ -88,9 +90,9 @@ export function minimapToWorld(point: WorldPoint, transform: MinimapTransform): 
 
 /** The visible rectangle in projected space, including views crossing map edges. */
 export function minimapCameraRect(transform: MinimapTransform, camera: MapCameraTransform, width: number, height: number) {
-  const topLeft = worldToMinimap(viewportToWorld({ x: 0, y: 0 }, camera), transform);
-  const ratio = transform.scale / camera.zoom;
-  return { x: topLeft.x, y: topLeft.y, width: width * ratio, height: height * ratio };
+  const corners=[{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p=>worldToMinimap(viewportToWorld(p,camera),transform));
+  const x=Math.min(...corners.map(p=>p.x)),y=Math.min(...corners.map(p=>p.y));
+  return {x,y,width:Math.max(...corners.map(p=>p.x))-x,height:Math.max(...corners.map(p=>p.y))-y};
 }
 
 export const TERRAIN_RGB: Readonly<Record<TerrainKind, readonly [number, number, number]>> = {

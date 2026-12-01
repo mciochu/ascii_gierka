@@ -83,7 +83,7 @@ test("zoom changes only world geometry; glyph identity and local dimensions are 
   assert.match(batch, /const character = record\.character/);
   assert.match(batch, /clipGlyphRecord\(record\)/);
   assert.match(batch, /const glyphScaleX = transform\.scaleX/);
-  assert.match(batch, /const glyphScaleY = transform\.scaleY \* 2/);
+  assert.match(batch, /const glyphScaleY = transform\.scaleY \* \(atlas\.view\.flat\?1:2\)/);
   assert.match(batch, /const width = \(clipped\.right - clipped\.left\) \* Math\.abs\(glyphScaleX\)/);
   assert.match(batch, /const height = \(clipped\.bottom - clipped\.top\) \* Math\.abs\(glyphScaleY\)/);
   assert.match(glyph, /record\.size \* 0\.4/);

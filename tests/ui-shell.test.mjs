@@ -102,7 +102,7 @@ test("kamera pomniejsza świat proporcjonalnie bez przełączania na widok strat
 test("HUD i zmiana rozmiaru zachowują punkt obserwacji kamery", () => {
   assert.match(main, /function preserveCameraCenter\(/);
   assert.match(main, /function toggleHud\(\): void \{[\s\S]*?preserveCameraCenter\(/);
-  assert.match(main, /window\.addEventListener\("resize", \(\) => \{[\s\S]*?preserveCameraCenter\(/);
+  assert.match(main, /new ResizeObserver\(resizeGameViewport\)/);
   assert.doesNotMatch(main, /if \(hudVisible\) centerCamera\(\)/);
 });
 

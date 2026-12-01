@@ -7,6 +7,7 @@ export interface EffulgenceRenderGraph {
   /** The world itself is the output: glyphs are drawn directly, not through a flattened image. */
   readonly output: Container;
   setSettings(settings: EffulgenceSettings): void;
+  setFlat(flat:boolean):void;
   getSettings(): EffulgenceSettings;
   setLayers(layers: WorldLayers | null, previewRoot?: Container | null): void;
   update(timeSeconds: number): void;
@@ -66,6 +67,7 @@ export function createEffulgenceRenderGraph(worldRoot: Container, layers: WorldL
   return {
     output: worldRoot,
     setSettings,
+    setFlat(flat:boolean):void {glyphBatches.setFlat(flat);glyphBatches.update();},
     getSettings: () => ({ ...settings }),
     setLayers,
     update,

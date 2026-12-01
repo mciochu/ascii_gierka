@@ -59,6 +59,7 @@ export interface MapCameraTransform {
   position: WorldPoint;
   pivot: WorldPoint;
   zoom: number;
+  flat?: boolean;
 }
 
 export const DEFAULT_MAP_SIDE = 200;
@@ -422,6 +423,7 @@ export function worldToViewport(point: WorldPoint, camera: MapCameraTransform): 
   const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
   const dx = point.x - camera.pivot.x;
   const dy = point.y - camera.pivot.y;
+  if(camera.flat) return {x:camera.position.x+dx*zoom,y:camera.position.y+dy*zoom};
   return {
     x: camera.position.x + (dx - dy) * ISO_PROJECTION.xAxis * zoom,
     y: camera.position.y + (dx + dy) * ISO_PROJECTION.yAxis * zoom
@@ -433,6 +435,7 @@ export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): 
   const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
   const screenX = (point.x - camera.position.x) / zoom;
   const screenY = (point.y - camera.position.y) / zoom;
+  if(camera.flat)return {x:camera.pivot.x+screenX,y:camera.pivot.y+screenY};
   const dx = (screenX + 2 * screenY) * Math.SQRT1_2;
   const dy = (-screenX + 2 * screenY) * Math.SQRT1_2;
   return {
@@ -454,7 +457,7 @@ export function viewportToWorldOnTerrain(
   flattened = false
 ): WorldPoint {
   const projected = viewportToWorld(point, camera);
-  if (flattened) return projected;
+  if (flattened || camera.flat) return projected;
   // At overlapping projected surfaces prefer the closest visible tile centre.
   const col = Math.floor(projected.x / grid.tileWidth);
   const row = Math.floor(projected.y / grid.tileHeight);

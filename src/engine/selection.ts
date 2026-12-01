@@ -6,7 +6,7 @@ export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"fo
 export function unitScreenCenter(entity: WorldPoint, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
   const p = worldToViewport(entity,camera);
   const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;
-  return {x:p.x,y:p.y-(rise+5)*camera.zoom};
+  return camera.flat?p:{x:p.x,y:p.y-(rise+5)*camera.zoom};
 }
 
 export function selectionFootprint(entity: Selectable, grid: WorldGrid): {left:number;top:number;right:number;bottom:number} {

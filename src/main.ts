@@ -107,7 +107,7 @@ await Promise.all([initRustEngine(),activeMap.id===1?initializeMapOne():Promise.
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
 const MIN_CAMERA_ZOOM = 0.15;
 const MAX_CAMERA_ZOOM = 2.0;
-type CameraState = { x: number; y: number; zoom: number; rotation: number };
+type CameraState = { x: number; y: number; zoom: number; rotation: number; center?:{x:number;y:number} };
 const TOWN_BUILD_COSTS: Record<TownBuildingType, { wood: number; gold: number }> = {
   hovel: { wood: 6, gold: 0 }, chapel: { wood: 0, gold: 250 },
   church: { wood: 0, gold: 500 }, cathedral: { wood: 0, gold: 1000 },
@@ -211,7 +211,8 @@ const stoneValue = document.querySelector<HTMLElement>("#stone-value");
 const app = new Application();
 await app.init({
   background: "#000000",
-  resizeTo: viewport,
+  width:viewport.clientWidth,
+  height:viewport.clientHeight,
   antialias: true,
   autoDensity: true,
   resolution: Math.min(window.devicePixelRatio || 1, 2),
@@ -254,9 +255,11 @@ let buildPreviewFootprintKey = "";
 let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
+let flatProjection=false;
 const MAP_PIVOT = GRID_PIVOT;
 /** Apply projection only to the visual scene; simulation coordinates stay untouched. */
 function applyIsometricCameraTransform(): void {
+  if(flatProjection){worldRoot.rotation=0;worldRoot.skew.set(0,0);worldRoot.scale.set(zoom);return;}
   worldRoot.rotation = ISO_PROJECTION.rotation;
   worldRoot.skew.set(ISO_PROJECTION.skew, ISO_PROJECTION.skew);
   worldRoot.scale.set(zoom * ISO_PROJECTION.baseScale);
@@ -595,7 +598,7 @@ function updateScribe(): void {
 }
 
 function selectionCamera() {
-  return { position:{x:worldRoot.position.x,y:worldRoot.position.y}, pivot:MAP_PIVOT, zoom };
+  return { position:{x:worldRoot.position.x,y:worldRoot.position.y}, pivot:MAP_PIVOT, zoom,flat:flatProjection };
 }
 function renderSelectionOverlay():void {
   selectionOverlay.render(world.grid,selectionCamera(),flattenLatched||temporaryFlatten);
@@ -1410,7 +1413,7 @@ function screenToWorld(screenX: number, screenY: number): { x: number; y: number
     {
       position: { x: worldRoot.position.x, y: worldRoot.position.y },
       pivot: MAP_PIVOT,
-      zoom,
+      zoom,flat:flatProjection,
     },
     world.grid,
     flattenLatched || temporaryFlatten
@@ -1462,7 +1465,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
       const camera = {
         position: { x: worldRoot.position.x, y: worldRoot.position.y },
         pivot: MAP_PIVOT,
-        zoom,
+        zoom,flat:flatProjection,
       };
       const viewportSize = { width: viewport.clientWidth, height: viewport.clientHeight };
       const sameType = entities.filter((candidate) =>
@@ -2251,12 +2254,12 @@ function preserveCameraCenter(nextCenter: { x: number; y: number }): void {
   const worldAtCenter = viewportToWorld(lastViewportCenter, {
     position: { x: worldRoot.position.x, y: worldRoot.position.y },
     pivot: MAP_PIVOT,
-    zoom,
+    zoom,flat:flatProjection,
   });
   const offset = worldToViewport(worldAtCenter, {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
-    zoom,
+    zoom,flat:flatProjection,
   });
   worldRoot.position.set(nextCenter.x - offset.x, nextCenter.y - offset.y);
   lastViewportCenter = nextCenter;
@@ -2275,7 +2278,7 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
   const offset = worldToViewport(focus, {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
-    zoom: clamped,
+    zoom: clamped,flat:flatProjection,
   });
   zoom = clamped;
   applyIsometricCameraTransform();
@@ -2298,14 +2301,13 @@ function centerCameraOnPoint(point: { x: number; y: number }): void {
   const offset = worldToViewport(point, {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
-    zoom,
+    zoom,flat:flatProjection,
   });
   worldRoot.position.set(viewport.clientWidth / 2 - offset.x, viewport.clientHeight / 2 - offset.y);
 }
 
 function setMobilePanel(panel: "build" | "selected" | "manage" | "map" | null): void {
-  hud.hidden = false;
-  hudVisible = true;
+  if(!hudVisible)return;
   const activePanel = panel ?? "build";
   hud.dataset.mobilePanel = activePanel;
   hud.classList.toggle("mobile-sheet-closed", panel === null);
@@ -2321,18 +2323,46 @@ function setMobilePanel(panel: "build" | "selected" | "manage" | "map" | null): 
   renderMinimap();
 }
 
+function applyHudVisibility():void {
+  const shell=document.querySelector<HTMLElement>("#app")!;
+  shell.classList.toggle("hud-hidden",!hudVisible);
+  hud.hidden=!hudVisible;
+  hudReveal.hidden=hudVisible;
+  if(hudVisible&&document.activeElement===hudReveal)hudReveal.blur();
+  // Do not CSS-stretch the old drawing buffer after the flex layout changes.
+  resizeGameViewport();
+}
 function toggleHud(): void {
   hudVisible = !hudVisible;
-  hud.hidden = !hudVisible;
-  hudReveal.hidden = hudVisible;
-  preserveCameraCenter({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 });
+  if(!hudVisible){closeDialog();gestureMenu.hidden=true;}
+  applyHudVisibility();
+  setStatus(hudVisible ? "HUD został pokazany." : "HUD został ukryty. Tab lub dotknięcie prawego górnego rogu przywraca interfejs.");
+}
+function resizeGameViewport():void {
+  const width=viewport.clientWidth,height=viewport.clientHeight;
+  if(!width||!height)return;
+  if(width!==app.screen.width||height!==app.screen.height){
+    preserveCameraCenter({x:width/2,y:height/2});
+    app.renderer.resize(width,height);
+    effulgence.resize(width,height);
+  }
+  renderSelectionOverlay();
   renderMinimap();
-  setStatus(hudVisible ? "HUD został pokazany." : "HUD został ukryty. Użyj przycisku na dole ekranu lub klawisza Tab, aby go przywrócić.");
 }
 
 function applyFlattenState(): void {
-  world.setFlattened(flattenLatched || temporaryFlatten);
-  document.body.classList.toggle("map-flattened", flattenLatched || temporaryFlatten);
+  const next=flattenLatched||temporaryFlatten;
+  if(next!==flatProjection){
+    const focus=viewportToWorld({x:viewport.clientWidth/2,y:viewport.clientHeight/2},selectionCamera());
+    flatProjection=next;
+    applyIsometricCameraTransform();
+    centerCameraOnPoint(focus);
+  }
+  world.setFlattened(next);
+  effulgence.setFlat(next);
+  document.body.classList.toggle("map-flattened",next);
+  renderSelectionOverlay();
+  renderMinimap();
 }
 
 let tacticalOverlayEnabled = false;
@@ -2372,7 +2402,7 @@ function toggleTacticalOverlay(): void {
 function toggleFlatten(): void {
   flattenLatched = !flattenLatched;
   applyFlattenState();
-  setStatus(flattenLatched ? "Spłaszczenie terenu włączone." : "Spłaszczenie terenu wyłączone.");
+  setStatus(flattenLatched ? "Widok 2D z góry." : "Widok izometryczny 2.5D.");
 }
 
 function openDialog(title: string, kicker: string, html: string): void {
@@ -2547,8 +2577,8 @@ function openOptions(): void {
   openDialog("OPCJE", "USTAWIENIA ROZGRYWKI I STEROWANIA",
     '<div class="dialog-grid"><div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + simulation.speed + '</b>' +
     '<div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>' +
-    '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "Spłaszczony" : "Normalny") +
-    '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">Spłaszczenie</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div></div></div>' +
+    '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "2D z góry" : "Izometryczny 2.5D") +
+    '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / 2.5D</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Tab / prawy górny róg na ekranie dotykowym.</small></div></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
     '<label class="dialog-stat"><small>GĘSTOŚĆ GLIFÓW</small><select data-effulgence-density>' +
     '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Czytelne · 10×16</option>' +
@@ -2579,7 +2609,7 @@ function openOptions(): void {
 function runDialogAction(action: string): void {
   if (action === "slower") setGameSpeed(simulation, simulation.speed - 5);
   else if (action === "faster") setGameSpeed(simulation, simulation.speed + 5);
-  else if (action === "flatten") toggleFlatten();
+  else if (action === "flatten") {toggleFlatten();closeDialog();return;}
   else if (action === "hud") { closeDialog(); toggleHud(); return; }
   else if (action === "save") { saveGame(); return; }
   else if (action === "load") { loadGame(); return; }
@@ -2591,7 +2621,7 @@ function runDialogAction(action: string): void {
 
 const minimapRenderer = new MinimapRenderer(minimap, minimapGrid, minimapActors, minimapCamera);
 function currentMinimapCamera() {
-  return { position: { x: worldRoot.position.x, y: worldRoot.position.y }, pivot: MAP_PIVOT, zoom };
+  return { position: { x: worldRoot.position.x, y: worldRoot.position.y }, pivot: MAP_PIVOT, zoom,flat:flatProjection };
 }
 function minimapViewportSize() {
   return { width: viewport.clientWidth, height: viewport.clientHeight };
@@ -2773,14 +2803,15 @@ document.querySelector<HTMLButtonElement>("#speed-up")?.addEventListener("click"
 });
 
 
-function captureCamera(): { x: number; y: number; zoom: number; rotation: number } {
-  return { x: worldRoot.position.x, y: worldRoot.position.y, zoom, rotation: 0 };
+function captureCamera(): CameraState {
+  return { x: worldRoot.position.x, y: worldRoot.position.y, zoom, rotation: 0,center:viewportToWorld({x:viewport.clientWidth/2,y:viewport.clientHeight/2},selectionCamera()) };
 }
 
-function restoreCamera(bookmark: { x: number; y: number; zoom: number; rotation: number }): void {
+function restoreCamera(bookmark: CameraState): void {
   zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, bookmark.zoom));
   applyIsometricCameraTransform();
-  worldRoot.position.set(bookmark.x, bookmark.y);
+  const center=bookmark.center??viewportToWorld({x:viewport.clientWidth/2,y:viewport.clientHeight/2},{position:{x:bookmark.x,y:bookmark.y},pivot:MAP_PIVOT,zoom});
+  centerCameraOnPoint(center);
   zoomLabel.textContent = Math.round(zoom * 100) + "%";
   renderMinimap();
 }
@@ -2793,8 +2824,9 @@ function isCameraState(value: unknown): value is CameraState {
   return isRecord(value) &&
     typeof value.x === "number" && Number.isFinite(value.x) &&
     typeof value.y === "number" && Number.isFinite(value.y) &&
-    typeof value.zoom === "number" && Number.isFinite(value.zoom) && value.zoom >= 0.2 && value.zoom <= 2 &&
-    typeof value.rotation === "number" && Number.isInteger(value.rotation) && value.rotation >= 0 && value.rotation <= 3;
+    typeof value.zoom === "number" && Number.isFinite(value.zoom) && value.zoom >= MIN_CAMERA_ZOOM && value.zoom <= 2 &&
+    typeof value.rotation === "number" && Number.isInteger(value.rotation) && value.rotation >= 0 && value.rotation <= 3 &&
+    (value.center===undefined||(isRecord(value.center)&&typeof value.center.x==="number"&&Number.isFinite(value.center.x)&&typeof value.center.y==="number"&&Number.isFinite(value.center.y)));
 }
 
 function safeSavedPoint(value: unknown): { x: number; y: number } | undefined {
@@ -3274,8 +3306,7 @@ function loadGame(): void {
   flattenLatched = parsed.flattenLatched;
   temporaryFlatten = false;
   hudVisible = parsed.hudVisible;
-  hud.hidden = !hudVisible;
-  hudReveal.hidden = hudVisible;
+  applyHudVisibility();
   paused = gameOutcome !== "playing";
   const pauseButton = document.querySelector<HTMLButtonElement>("#pause-button");
   if (pauseButton) {
@@ -3347,6 +3378,7 @@ window.addEventListener("keydown", (event) => {
     closeDialog();
     return;
   }
+  if (key === "tab" && !event.repeat){event.preventDefault();toggleHud();return;}
   if (!dialogOverlay.hidden) return;
   const target = event.target;
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
@@ -3376,10 +3408,6 @@ window.addEventListener("keydown", (event) => {
   if (key === "v" && !event.repeat) {
     temporaryFlatten = true;
     applyFlattenState();
-  }
-  if (key === "tab" && !event.repeat) {
-    event.preventDefault();
-    toggleHud();
   }
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
@@ -4059,8 +4087,6 @@ renderBuildCategory();
 updateVillagerVisuals(0);
 renderMinimap();
 updateScribe();
-window.addEventListener("resize", () => {
-  effulgence.resize(app.screen.width, app.screen.height);
-  preserveCameraCenter({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 });
-  renderMinimap();
-});
+const viewportObserver=new ResizeObserver(resizeGameViewport);
+viewportObserver.observe(viewport);
+window.addEventListener("resize",resizeGameViewport);

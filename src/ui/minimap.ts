@@ -38,7 +38,7 @@ export class MinimapRenderer {
 
   invalidateTerrain(): void { this.terrainDirty = true; }
 
-  private prepare(grid: WorldGrid): boolean {
+  private prepare(grid: WorldGrid,flat:boolean): boolean {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return false; // Closed mobile panels do no rendering.
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2, MAX_BUFFER_SIDE / Math.max(w, h));
@@ -51,12 +51,12 @@ export class MinimapRenderer {
       const label = this.host.parentElement?.querySelector("#minimap-size");
       if (label) label.textContent = grid.columns + " × " + grid.rows;
     }
-    if (!this.transform || this.ground.canvas.width !== width || this.ground.canvas.height !== height) {
+    if (!this.transform || !!this.transform.flat!==flat || this.ground.canvas.width !== width || this.ground.canvas.height !== height) {
       for (const ctx of [this.ground, this.actors, this.view]) {
         ctx.canvas.width = width;
         ctx.canvas.height = height;
       }
-      this.transform = createMinimapTransform(grid, width, height, 3 * this.pixelRatio);
+      this.transform = createMinimapTransform(grid, width, height, 3 * this.pixelRatio, flat);
       this.buildingsKey = "";
       this.cameraKey = "";
       // Resizing recomposites the existing world raster without rescanning tiles.
@@ -78,7 +78,7 @@ export class MinimapRenderer {
 
   render(grid: WorldGrid, entities: readonly GameEntity[], villagers: readonly Villager[], selected: ReadonlySet<string>,
     camera: MapCameraTransform, viewport: { width: number; height: number }, campfire: WorldPoint): void {
-    if (!this.prepare(grid)) return;
+    if (!this.prepare(grid,!!camera.flat)) return;
     const transform = this.transform!;
     const buildings = entities.filter(entity => entity.kind === "building" && entity.health > 0);
     const key = buildings.map(entity => [entity.id, entity.team, entity.x, entity.y, entity.footprintCol, entity.footprintRow,
@@ -99,7 +99,8 @@ export class MinimapRenderer {
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "medium";
-      ctx.setTransform(a, b, -a, b, transform.x, transform.y);
+      if(transform.flat)ctx.setTransform(transform.scale,0,0,transform.scale,transform.x,transform.y);
+      else ctx.setTransform(a, b, -a, b, transform.x, transform.y);
       ctx.drawImage(this.raster, 0, 0, transform.worldWidth, transform.worldHeight);
       for (const entity of buildings) {
         const footprint = minimapFootprint(grid, entity);
@@ -156,7 +157,7 @@ export class MinimapRenderer {
 
   renderCamera(camera: MapCameraTransform, viewport: { width: number; height: number }): void {
     if (!this.transform || !this.host.clientWidth || !this.host.clientHeight) return;
-    const key = [camera.position.x, camera.position.y, camera.zoom, viewport.width, viewport.height].join(":");
+    const key = [camera.position.x, camera.position.y, camera.zoom,camera.flat, viewport.width, viewport.height].join(":");
     if (key === this.cameraKey) return;
     this.cameraKey = key;
     const ctx = this.view;

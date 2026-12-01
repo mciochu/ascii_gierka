@@ -101,7 +101,7 @@ test("dimetric GPU footprint clipping keeps building glyphs inside projected map
   assert.match(source, /const INSTANCE_FLOATS = 36/);
   assert.match(source, /aInstanceClip/);
   assert.match(source, /aInstanceSourceRect/);
-  assert.match(source, /vec2\(vSourcePosition\.x, vSourcePosition\.y \* 2\.0\)/);
+  assert.match(source, /vec2\(vSourcePosition\.x, vSourcePosition\.y \* \(uFlatProjection > 0\.5 \? 1\.0 : 2\.0\)\)/);
   assert.match(source, /mapPoint\.x < vClipBounds\.x/);
   assert.match(source, /mapPoint\.y < vClipBounds\.y/);
 });

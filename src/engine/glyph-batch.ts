@@ -125,6 +125,7 @@ in vec2 vSourcePosition;
 in vec4 vClipBounds;
 
 uniform sampler2D uGlyphAtlas;
+uniform float uFlatProjection;
 uniform float uTerrainAmbient;
 uniform float uGlowIntensity;
 uniform float uShimmerEnabled;
@@ -141,7 +142,7 @@ void main() {
   // decoration can never spill beyond the projected footprint.
   if (vClipBounds.z > vClipBounds.x && vClipBounds.w > vClipBounds.y) {
     vec2 mapPoint = mat2(vMeta.x, vMeta.y, -vMeta.y, vMeta.x) *
-      vec2(vSourcePosition.x, vSourcePosition.y * 2.0);
+      vec2(vSourcePosition.x, vSourcePosition.y * (uFlatProjection > 0.5 ? 1.0 : 2.0));
     if (mapPoint.x < vClipBounds.x || mapPoint.x > vClipBounds.z ||
         mapPoint.y < vClipBounds.y || mapPoint.y > vClipBounds.w) discard;
   }
@@ -177,6 +178,7 @@ export interface GlyphBatchRenderer {
   destroy(): void;
   stats(): { layers: number; instances: number; uniqueGlyphs: number; capacity: number; dirtyLayerUpdates: number; skippedLayerUpdates: number };
   setView(density: GlyphDensity): void;
+  setFlat(flat:boolean):void;
   setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void;
 }
 
@@ -190,7 +192,7 @@ interface AtlasData {
   dirtyEnd: number;
   temporaryCanvas: HTMLCanvasElement;
   temporaryContext: CanvasRenderingContext2D;
-  view: { density: GlyphDensity };
+  view: { density: GlyphDensity; flat:boolean };
 }
 
 interface Transform2D {
@@ -239,7 +241,7 @@ function createAtlas(): AtlasData {
     dirtyEnd: 0,
     temporaryCanvas,
     temporaryContext,
-    view: { density: "medium" }
+    view: { density: "medium", flat:false }
   };
 
   // Three fixed banks provide distinct low, standard and high-detail glyph masks.
@@ -437,15 +439,15 @@ function instanceValues(
   // camera's dimetric shear/vertical compression for the glyph quad only, so
   // map positions gain depth while letters stay upright and crisp on screen.
   const glyphScaleX = transform.scaleX;
-  const glyphScaleY = transform.scaleY * 2;
-  const rotation = transform.rotation - Math.PI / 4;
+  const glyphScaleY = transform.scaleY * (atlas.view.flat?1:2);
+  const rotation = transform.rotation - (atlas.view.flat?0:Math.PI / 4);
   const cosine = Math.cos(rotation);
   const sine = Math.sin(rotation);
   const localCenterX = (clipped.left + clipped.right) * 0.5;
   const localCenterY = (clipped.top + clipped.bottom) * 0.5;
   const centerX = localCenterX * glyphScaleX;
   const centerY = localCenterY * glyphScaleY;
-  const visualLift = Math.max(0, record.visualLift ?? 0);
+  const visualLift = atlas.view.flat?0:Math.max(0, record.visualLift ?? 0);
   // Inverse of the camera's dimetric matrix: (-√2, -√2) in map space
   // becomes a pure screen-up translation. The source clip coordinates below
   // deliberately do not include this lift, so the ground footprint stays exact.
@@ -647,6 +649,7 @@ function appendInstances(
 
 function createGlyphShader(atlas: Texture, appearance: {
   uTerrainAmbient: { value: number; type: "f32" };
+  uFlatProjection: { value:number; type:"f32" };
   uGlowIntensity: { value: number; type: "f32" };
   uShimmerEnabled: { value: number; type: "f32" };
   uTime: { value: number; type: "f32" };
@@ -670,6 +673,7 @@ export function createGlyphBatchRenderer(
   const atlas = createAtlas();
   const appearance = {
     uTerrainAmbient: { value: 1, type: "f32" as const },
+    uFlatProjection: {value:0,type:"f32" as const},
     uGlowIntensity: { value: 0.85, type: "f32" as const },
     uShimmerEnabled: { value: 1, type: "f32" as const },
     uTime: { value: 0, type: "f32" as const }
@@ -743,8 +747,13 @@ export function createGlyphBatchRenderer(
     atlasTexture: atlas.texture,
     setView(density: GlyphDensity): void {
       if (atlas.view.density === density) return;
-      atlas.view = { density };
+      atlas.view = { ...atlas.view,density };
       for (const batch of batches) batch.dirty = true;
+    },
+    setFlat(flat:boolean):void {
+      if(atlas.view.flat===flat)return;
+      atlas.view={...atlas.view,flat};appearance.uFlatProjection.value=flat?1:0;
+      for(const batch of batches)batch.dirty=true;
     },
     setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void {
       appearance.uTerrainAmbient.value = Number.isFinite(terrainAmbient) ? Math.max(0.5, Math.min(1.5, terrainAmbient)) : 1;

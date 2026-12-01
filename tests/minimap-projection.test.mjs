@@ -62,6 +62,6 @@ test("world overview is the only minimap mode and exposes full map dimensions", 
   assert.doesNotMatch(html,/minimap-region-toggle/);
   assert.doesNotMatch(main+renderer,/setRegionMode|regionMode|minimapRegion/);
   assert.match(html,/id="minimap-size"/);
-  assert.match(renderer,/createMinimapTransform\(grid, width, height, 3 \* this.pixelRatio\)/);
+  assert.match(renderer,/createMinimapTransform\(grid, width, height, 3 \* this.pixelRatio, flat\)/);
   assert.match(renderer,/grid.columns \+ " × " \+ grid.rows/);
 });

@@ -1,8 +1,8 @@
 /** Recruitment recipes and end-of-game rules shared by the DOMINIUM interface and simulation. */
 import type { ResourceId } from "./logistics.ts";
 
-export type BarracksUnitClass = "archers" | "crossbowmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
-export type MercenaryUnitClass = "arab-archers" | "slaves" | "assassins" | "horse-archers";
+export type BarracksUnitClass = "archers" | "crossbowmen" | "spearmen" | "pikemen" | "macemen" | "swordsmen" | "knights";
+export type MercenaryUnitClass = "arab-archers" | "slaves" | "assassins" | "horse-archers" | "slingers" | "arab-swordsmen" | "fire-throwers";
 export type RecruitableUnitClass = BarracksUnitClass | MercenaryUnitClass;
 export type RecruitSource = "barracks" | "mercenary";
 export type GameOutcome = "playing" | "victory" | "defeat" | "draw";
@@ -23,11 +23,15 @@ export interface RecruitmentRecipe {
 export const RECRUITMENT_RECIPES: Record<RecruitableUnitClass, RecruitmentRecipe> = {
   archers: { label: "Łucznik", source: "barracks", goldCost: 12, health: 40, damage: 8, range: 425, speed: 82, variant: 1, requirements: ["bow"] },
   crossbowmen: { label: "Kusznik", source: "barracks", goldCost: 20, health: 65, damage: 22, range: 500, speed: 72, variant: 4, requirements: ["crossbow", "leatherArmor"] },
-  pikemen: { label: "Włócznik", source: "barracks", goldCost: 8, health: 45, damage: 10, range: 26, speed: 94, variant: 0, requirements: ["pike"] },
+  spearmen: { label: "Włócznik", source: "barracks", goldCost: 8, health: 45, damage: 10, range: 26, speed: 94, variant: 0, requirements: ["spear"] },
+  pikemen: { label: "Pikinier", source: "barracks", goldCost: 20, health: 145, damage: 15, range: 26, speed: 57, variant: 0, requirements: ["pike", "plateArmor"] },
   macemen: { label: "Pałkarz", source: "barracks", goldCost: 20, health: 90, damage: 24, range: 26, speed: 112, variant: 5, requirements: ["mace", "leatherArmor"] },
   swordsmen: { label: "Zbrojny", source: "barracks", goldCost: 40, health: 180, damage: 32, range: 26, speed: 40, variant: 5, requirements: ["sword", "plateArmor"] },
   knights: { label: "Rycerz", source: "barracks", goldCost: 40, health: 170, damage: 30, range: 26, speed: 150, variant: 2, requirements: ["sword", "plateArmor"] },
   "arab-archers": { label: "Łucznik arabski", source: "mercenary", goldCost: 75, health: 45, damage: 9, range: 425, speed: 82, variant: 1, requirements: [] },
+  slingers: { label: "Procarz", source: "mercenary", goldCost: 12, health: 32, damage: 6, range: 225, speed: 100, variant: 1, requirements: [] },
+  "arab-swordsmen": { label: "Arabski miecznik", source: "mercenary", goldCost: 80, health: 145, damage: 26, range: 26, speed: 62, variant: 5, requirements: [] },
+  "fire-throwers": { label: "Miotacz ognia", source: "mercenary", goldCost: 100, health: 36, damage: 14, range: 125, speed: 66, variant: 1, requirements: [] },
   slaves: { label: "Niewolnik", source: "mercenary", goldCost: 5, health: 15, damage: 6, range: 26, speed: 120, variant: 0, requirements: [] },
   assassins: { label: "Asasyn", source: "mercenary", goldCost: 60, health: 80, damage: 22, range: 26, speed: 104, variant: 5, requirements: [] },
   "horse-archers": { label: "Konny łucznik", source: "mercenary", goldCost: 80, health: 95, damage: 9, range: 375, speed: 138, variant: 2, requirements: [] }
@@ -90,4 +94,25 @@ export function resolveLordOutcome(playerLordAlive: boolean, enemyLordAlive: boo
   if (playerLordAlive && enemyLordAlive) return "playing";
   if (!playerLordAlive && !enemyLordAlive) return "draw";
   return playerLordAlive ? "victory" : "defeat";
+}
+
+/** Recruitment IDs are persisted, including the suffixes used by old squad saves. */
+export function parseRecruitId(id: string) {
+  const match = /^(recruit|mercenary)-([a-z-]+)-(\d+)(?:-u\d+)?$/.exec(id);
+  if (!match || !Object.hasOwn(RECRUITMENT_RECIPES, match[2]!)) return;
+  const unitClass = match[2] as RecruitableUnitClass;
+  if ((match[1] === "recruit") !== (RECRUITMENT_RECIPES[unitClass].source === "barracks")) return;
+  return { unitClass, index: Number(match[3]) };
+}
+
+export function freeWarhorses(stables: number, knights: number): number {
+  return Math.max(0, 4 * stables - knights);
+}
+
+export function attackMultiplier(attacker: string | undefined, target: string | undefined): number {
+  if (attacker === "pikemen" && ["knights", "cavalry", "horse-archers"].includes(target ?? "")) return 1.6;
+  if (!["knights", "pikemen", "swordsmen", "arab-swordsmen"].includes(target ?? "")) return 1;
+  if (attacker === "crossbowmen") return 0.7;
+  if (attacker === "slingers") return 0.2;
+  return ["archers", "arab-archers", "horse-archers"].includes(attacker ?? "") ? 0.25 : 1;
 }

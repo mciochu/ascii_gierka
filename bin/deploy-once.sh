@@ -54,6 +54,10 @@ else
   release_tmp="$(mktemp -d "$BASE/staging/release-XXXXXX")"
   cp -a "$work/src/dist" "$release_tmp/dist"
   cp -a "$work/src/bin" "$release_tmp/bin"
+  # The network backend imports shared, type-stripped simulation rules and navigation.
+  mkdir -p "$release_tmp/src/engine" "$release_tmp/src/multiplayer"
+  cp "$work/src/src/engine/"{grid,placement,special-buildings,warfare}.ts "$release_tmp/src/engine/"
+  cp "$work/src/src/multiplayer/rules.ts" "$release_tmp/src/multiplayer/"
   printf '%s\n' "$commit_sha" > "$release_tmp/COMMIT"
   mv "$release_tmp" "$release"
   release_tmp=""

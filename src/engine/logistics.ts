@@ -1,6 +1,6 @@
 import { activeMap } from "../maps/active-map.ts";
 /** Physical storage, resource accounting, recipes and market for DOMINIUM. */
-import { RESOURCE_DEFINITIONS, type ResourceId, type StorageType } from "./economy-rules.ts";
+import { marketQuote, RESOURCE_DEFINITIONS, type ResourceId, type StorageType } from "./economy-rules.ts";
 export * from "./economy-rules.ts";
 export interface StorageBuilding {
   id: string;
@@ -226,7 +226,8 @@ export function tradeAtMarket(
   if (!definition || definition.buyPrice <= 0 || definition.sellPrice <= 0) {
     return { ok: false, gold, quantity: 0, message: "Tego towaru nie można handlować." };
   }
-  const totalPrice = (direction === "buy" ? definition.buyPrice : definition.sellPrice) * safeQuantity;
+  const totalPrice = marketQuote(resource,safeQuantity,direction);
+  if(totalPrice===undefined)return {ok:false,gold,quantity:0,message:"Nieprawidłowa transakcja."};
   if (direction === "buy") {
     if (gold < totalPrice) return { ok: false, gold, quantity: 0, message: "Za mało złota na zakup." };
     const storage = findStorageWithRoom(logistics, resource, safeQuantity);

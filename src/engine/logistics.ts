@@ -1,5 +1,5 @@
 import { activeMap } from "../maps/active-map.ts";
-/** Physical storage, resource accounting, recipes and manual market for DOMINIUM. */
+/** Physical storage, resource accounting, recipes and market for DOMINIUM. */
 export type StorageType = "stockpile" | "granary" | "armory";
 export type ResourceId =
   | "wood" | "stone" | "iron" | "pitch" | "wheat" | "flour" | "hops" | "beer" | "cows"
@@ -330,4 +330,41 @@ export function tradeAtMarket(
   }
   if (remaining > 0) return { ok: false, gold, quantity: 0, message: "Nie udało się pobrać całej partii towaru." };
   return { ok: true, gold: gold + totalPrice, quantity: safeQuantity, message: "Sprzedano " + safeQuantity + " · " + definition.name + "." };
+}
+
+export const MARKET_TARGET_MAX = 9999;
+export type MarketThresholds = Partial<Record<ResourceId, { buy?: number; sell?: number }>>;
+
+export function normalizeMarketThresholds(value: unknown): MarketThresholds {
+  const thresholds: MarketThresholds = {};
+  if (!value || typeof value !== "object") return thresholds;
+  for (const [key, rule] of Object.entries(value)) {
+    if (!Object.hasOwn(RESOURCE_DEFINITIONS, key) || !rule || typeof rule !== "object") continue;
+    const resource = key as ResourceId;
+    if (RESOURCE_DEFINITIONS[resource].buyPrice <= 0) continue;
+    const valid = (target: unknown): target is number =>
+      typeof target === "number" && Number.isInteger(target) && target >= 0 && target <= MARKET_TARGET_MAX;
+    const buy = valid(rule.buy) && rule.buy > 0 ? rule.buy : undefined;
+    const sell = valid(rule.sell) && (buy === undefined || rule.sell >= buy) ? rule.sell : undefined;
+    if (buy !== undefined || sell !== undefined) thresholds[resource] = { buy, sell };
+  }
+  return thresholds;
+}
+
+export function runMarketOrders(logistics: LogisticsState, gold: number, thresholds: MarketThresholds): number {
+  const resources = Object.keys(thresholds) as ResourceId[];
+  // Sell first so that excess stock can fund this round's purchases.
+  for (const direction of ["sell", "buy"] as const) {
+    for (const resource of resources) {
+      const target = thresholds[resource]?.[direction];
+      if (target === undefined) continue;
+      const stock = getResourceTotal(logistics, resource);
+      const difference = direction === "buy" ? target - stock : stock - target;
+      if (difference < 1) continue;
+      const batch = difference >= 5 ? tradeAtMarket(logistics, gold, resource, 5, direction) : undefined;
+      const result = batch?.ok ? batch : tradeAtMarket(logistics, gold, resource, 1, direction);
+      gold = result.gold;
+    }
+  }
+  return gold;
 }

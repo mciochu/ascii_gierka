@@ -1,3 +1,4 @@
+import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./engine/orders";
 import {advanceBattle,advanceCombatMovement,resetCombatTarget,garrisonCapacity,createBattleProjectile} from "./engine/battle";
 import {advanceCivilianWorld} from "./engine/civilian-world";
 import {takeNetworkRuntime} from "./multiplayer/shared-runtime";
@@ -35,7 +36,7 @@ import { expandLegacyUnitRecords } from "./engine/unit-save-migration";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { planMovementRoute, installRoute, formationDestinations, enqueueMovementOrder, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
+import { planMovementRoute, installRoute, formationDestinations, clearMovementOrder, repairInvalidPosition, MovementCrowd } from "./engine/movement";
 import { canStrike, distance } from "./engine/unit-ai";
 import {
   createWatchtower, createSpecialBuilding, createTownBuilding, createStorageBuilding, createProductionBuilding, createCombatUnit, createCombatUnits, createFortification, completeMoatPlan, createWorld, drawFootprintOutline, addBuildingFootprintOutline, addRestoredBuildingFootprintOutline, WORLD_SIZE,
@@ -964,7 +965,7 @@ function renderSelectionPanel(): void {
   selectedBuildItemId = null;
   contextTitle.textContent = selection.length === 1 ? "PANEL OBIEKTU" : "PANEL WIELU OBIEKTÓW";
   contextSubtitle.textContent = selection.length + " ZAZNACZONYCH · DANE I DOSTĘPNE ROZKAZY";
-  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderNetworkInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>{setMode("select");setStatus("Wskaż cel marszu. Atak w ruchu nie jest jeszcze dostępny.");});return;}
+  if(networkState){contextTitle.textContent=selection.length===1?selection[0]!.name:"Zaznaczenie · "+selection.length;contextContent.classList.add("orders-inspector");renderNetworkInspector(contextContent,selection,networkState,c=>void sendNetwork(c),()=>setMode("attack-move"));return;}
   if (selection.length > 1 || selection[0]!.kind === "unit") {
     const single = selection.length === 1 ? selection[0] : undefined;
     const ownUnits = units.filter((unit) => unit.team === "player" && unit.unitClass!=="dogs");
@@ -1497,21 +1498,9 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
   setStatus(`Wybrano: ${entity.name}.`);
 }
 
-function setMoveOrder(unit: GameEntity, x: number, y: number, queued: boolean): boolean {
-  leaveGarrison(unit);
-  if (unit.attackTargetId || unit.stanceReturnTarget || unit.attackMoveTarget || unit.moatWorkTargetId) clearMovementOrder(unit);
-  resetCombatTarget(unit);
-  unit.attackMoveTarget = undefined;
-  unit.moatWorkTargetId = undefined;
-  unit.moatWorkMode = undefined;
-  unit.stanceReturnTarget = undefined;
-  unit.holdPosition = false;
-  enqueueMovementOrder(unit, {x,y}, queued);
-  return true;
-}
-
+function setMoveOrder(unit:GameEntity,x:number,y:number,queued:boolean):boolean{return orderMove(unit,x,y,queued,leaveGarrison);}
 function issueFormationOrder(x: number, y: number, queued: boolean): void {
-  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"move",ids,x,y});return;}
+  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"move",ids,x,y,queued});return;}
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); return; }
   const units = selectedUnits();
   if (!units.length) { setStatus("Najpierw zaznacz własne jednostki."); return; }
@@ -1530,25 +1519,12 @@ function issueAttackOrder(target: GameEntity): void {
     setStatus("Zaznacz własne jednostki, aby wydać rozkaz ataku.");
     return;
   }
-  for (const unit of units) {
-    if(unit.garrisonId&&canStrike(world.grid,unit,target)){resetCombatTarget(unit);unit.attackTargetId=target.id;unit.holdPosition=true;continue;}
-    leaveGarrison(unit);
-    unit.moatWorkTargetId = undefined;
-    unit.moatWorkMode = undefined;
-    clearMovementOrder(unit);
-    resetCombatTarget(unit);
-    unit.attackTargetId = target.id;
-    unit.attackMoveTarget = undefined;
-    unit.stanceReturnTarget = undefined;
-    unit.moveTarget = undefined;
-    unit.movementQueue = [];
-    unit.holdPosition = false;
-  }
+  for(const unit of units)orderAttack(world.grid,unit,target,leaveGarrison);
   setStatus(`Rozkaz ataku: ${units.length} jednostek atakuje ${target.name}.`);
 }
 
 function issueAttackMove(x: number, y: number): void {
-  if(networkRuntime){issueFormationOrder(x,y,false);setMode("select");return;}
+  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"attack-move",ids,x,y});setMode("select");return;}
   if (paused) { setStatus("Gra jest wstrzymana — wznów symulację, aby wydawać rozkazy."); setMode("select"); return; }
   const units = selectedUnits();
   if (units.length === 0) {
@@ -1557,58 +1533,25 @@ function issueAttackMove(x: number, y: number): void {
     return;
   }
   const slots = formationDestinations(world.grid, units, {x,y});
-  for (const {unit,point} of slots) {
-    leaveGarrison(unit);
-    clearMovementOrder(unit);
-    unit.moatWorkTargetId = undefined;
-    unit.moatWorkMode = undefined;
-    resetCombatTarget(unit);
-    unit.holdPosition = false;
-    if (unit.stance === "stand-ground") unit.stance = "defensive";
-    unit.stanceReturnTarget = undefined;
-    unit.attackMoveTarget = point;
-    unit.pathRetryCooldown = 0;
-  }
+  for(const {unit,point} of slots)orderAttackMove(unit,point,leaveGarrison);
   setStatus("Atak w ruchu: " + slots.length + "/" + units.length + " jednostek.");
   setMode("select");
 }
 
 function stopUnits(): void {
+  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"stop",ids});return;}
   if (paused) { setStatus("Gra jest wstrzymana — rozkazy są niedostępne."); return; }
-  for (const unit of selectedUnits()) {
-    unit.garrisonTargetId=undefined;
-    unit.moatWorkTargetId = undefined;
-    unit.moatWorkMode = undefined;
-    unit.moveTarget = undefined;
-    unit.attackMoveTarget = undefined;
-    clearMovementOrder(unit);
-    resetCombatTarget(unit);
-    unit.movementQueue = [];
-    unit.holdPosition = false;
-    unit.stance = "defensive";
-    unit.stanceReturnTarget = undefined;
-  }
+  for(const unit of selectedUnits())orderStop(unit);
   updateSelection();
   setStatus("Rozkaz STOP: wybrane jednostki zatrzymały się.");
 }
 
 function setUnitStance(stance: "stand-ground" | "defensive" | "aggressive"): void {
+  if(networkRuntime){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendNetwork({type:"stance",ids,stance});return;}
   if (paused) { setStatus("Gra jest wstrzymana — zmiana postaw jest niedostępna."); return; }
   const units = selectedUnits();
   if (units.length === 0) { setStatus("Najpierw zaznacz własne jednostki."); return; }
-  for (const unit of units) {
-    unit.moatWorkTargetId = undefined;
-    unit.moatWorkMode = undefined;
-    clearMovementOrder(unit);
-    resetCombatTarget(unit);
-    unit.attackMoveTarget = undefined;
-    unit.moveTarget = undefined;
-    unit.movementQueue = [];
-    unit.garrisonTargetId=undefined;
-    unit.stance = stance;
-    unit.holdPosition = !!unit.garrisonId || stance === "stand-ground";
-    unit.stanceReturnTarget = stance === "stand-ground" ? undefined : { x: unit.x, y: unit.y };
-  }
+  for(const unit of units)orderStance(unit,stance);
   const labels = {
     "stand-ground": "Utrzymać pozycję",
     defensive: "Postawa obronna",

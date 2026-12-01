@@ -1,4 +1,4 @@
-import { productionOutput } from "./economy-rules.ts";
+import { productionBatch } from "./economy-rules.ts";
 import { activeMap } from "../maps/active-map.ts";
 /** Deterministic economy, civilian population, religion and fear systems for DOMINIUM. */
 import {
@@ -480,13 +480,7 @@ export function advanceProduction(state: SimulationState, deltaSeconds: number):
     if (site.productionProgress >= recipe.cycleSeconds) {
       site.productionProgress = 0;
       site.productionCycles = (site.productionCycles ?? 0) + 1;
-      const outputs: { resource: ResourceId; amount: number }[] = [{
-        resource: productionOutput(site.productionType, site.outputVariant),
-        amount: recipe.output.amount
-      }];
-      if (recipe.byproduct && site.productionCycles % recipe.byproduct.everyCycles === 0) {
-        outputs.push({ resource: recipe.byproduct.resource, amount: recipe.byproduct.amount });
-      }
+      const outputs = productionBatch(site.productionType, site.productionCycles, site.outputVariant);
       site.pendingOutputs = outputs;
       site.pendingOutput = undefined;
       const target = state.logistics.storages.find((storage) => outputs.every((item) => canStoreResource(storage, item.resource, item.amount)));

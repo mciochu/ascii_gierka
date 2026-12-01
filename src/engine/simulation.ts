@@ -170,13 +170,16 @@ export const TAX_RULES: Record<TaxLevel, { label: string; popularity: number; go
   cruel: { label: "Okrutne podatki", popularity: -16, goldPerVillager: 1.8, bribe: 0 }
 };
 
-export function campfireIdlePosition(index: number): { x: number; y: number } {
+// Runtime-local configuration; not part of legacy save or Rust JSON ABI.
+const factionCampfires=new WeakMap<SimulationState,{x:number;y:number}>();
+export function simulationCampfire(state:SimulationState):{x:number;y:number}{return factionCampfires.get(state)??CAMPFIRE;}
+export function campfireIdlePosition(index: number,origin=CAMPFIRE): { x: number; y: number } {
   const rustPosition = rustCall<{ x: number; y: number }>("campfire_idle_position", null, { index });
-  if (rustPosition) return {x:rustPosition.x+CAMPFIRE.x-1228,y:rustPosition.y+CAMPFIRE.y-1015};
+  if (rustPosition) return {x:rustPosition.x+origin.x-1228,y:rustPosition.y+origin.y-1015};
   const safeIndex = Math.max(0, Math.trunc(index));
   const angle = safeIndex * 2.399963229728653;
   const radius = 24 + Math.sqrt(safeIndex) * 15;
-  return { x: CAMPFIRE.x + Math.cos(angle) * radius, y: CAMPFIRE.y + Math.sin(angle) * radius };
+  return { x: origin.x + Math.cos(angle) * radius, y: origin.y + Math.sin(angle) * radius };
 }
 
 function makeVillager(id: string, index: number, x = CAMPFIRE.x, y = CAMPFIRE.y): Villager {
@@ -602,7 +605,7 @@ function startVillagerDeparture(state: SimulationState): boolean {
 
 function createNewVillager(state: SimulationState): Villager {
   const id = "villager-" + state.nextVillagerId++;
-  const position = campfireIdlePosition(state.villagers.length);
+  const position = campfireIdlePosition(state.villagers.length,simulationCampfire(state));
   const villager = makeVillager(id, state.villagers.length, position.x, position.y);
   state.villagers.push(villager);
   assignAvailableWorkers(state);
@@ -613,9 +616,10 @@ function createNewVillager(state: SimulationState): Villager {
 /** Continuous campfire growth. Higher popularity fills the ring faster; 100 popularity means one new peasant per game month. */
 /** Rust's fixed legacy campfire is translated only for newly spawned villagers. */
 function relocateRustSpawns(state:SimulationState, previousNextId:number):void {
-  if(activeMap.id!==1)return;
+  const origin=simulationCampfire(state);
+  if(origin.x===1228&&origin.y===1015)return;
   for(const v of state.villagers)if(Number(v.id.replace("villager-",""))>=previousNextId){
-    v.x+=CAMPFIRE.x-1228;v.y+=CAMPFIRE.y-1015;
+    v.x+=origin.x-1228;v.y+=origin.y-1015;
   }
 }
 
@@ -800,4 +804,17 @@ export function setGameSpeed(state: SimulationState, next: number): number {
   if (rustValue !== null) return rustValue;
   state.speed = Math.max(MIN_GAME_SPEED, Math.min(MAX_GAME_SPEED, Math.round(next)));
   return state.speed;
+}
+/** Same economy state, configured for an additional human or AI faction. */
+export function createFactionSimulation(origin:{x:number;y:number},population:number,housing:number,gold:number,storages:StorageBuilding[]):SimulationState{
+ const state=createSimulation();
+ factionCampfires.set(state,{...origin});
+ state.gold=gold;state.housing=housing;state.worksites=[];state.fearObjects=[];
+ state.villagers=Array.from({length:population},(_,i)=>{
+  const p=campfireIdlePosition(i,origin);
+  return {...makeVillager("villager-"+(i+1),i),...p};
+ });
+ state.nextVillagerId=population+1;state.logistics={storages:structuredClone(storages)};
+ syncPopulationCounters(state);syncResourceCounters(state);
+ return state;
 }

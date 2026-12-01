@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createLobbyHandler } from "./lobby.mjs";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, statSync, readFileSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 
 const root = resolve(process.env.DIST_DIR ?? "/home/ubuntu/services/ascii_gierka/current/dist");
@@ -27,6 +27,9 @@ function exists(file) {
   try { return statSync(file).isFile(); } catch { return false; }
 }
 
+// Run the same WASM economy as the original browser simulation.
+const {initRustEngine}=await import("../src/engine/rust-engine.ts");
+await initRustEngine(readFileSync(resolve(root,"wasm/dominium_engine.wasm")));
 const lobby = createLobbyHandler();
 const server = createServer(async (req, res) => {
   let pathname;

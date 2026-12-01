@@ -158,13 +158,13 @@ test("building artwork uses compact silhouettes instead of dense repeated textur
     const result = drawTeutonicAsset(parent, kind, 0, 0, { scale: 0.9 });
     if (result.category !== "unit") {
       glyphCounts.push(result.glyphs);
-      assert.ok(result.glyphs <= 40, kind + " stays within a compact glyph budget");
+      assert.ok(result.glyphs <= 110, kind + " stays within the 2.5D silhouette budget");
       assert.equal(parent.children.length, result.glyphs, kind + " reports every rendered mark");
     }
     parent.destroy({ children: true });
   }
   const average = glyphCounts.reduce((sum, count) => sum + count, 0) / glyphCounts.length;
-  assert.ok(average <= 26, "average building stamp stays sparse (" + average.toFixed(1) + " glyphs)");
+  assert.ok(average <= 55, "average 2.5D building stays within the sparse extrusion budget (" + average.toFixed(1) + " glyphs)");
 
   const plain = new Container();
   const plainStats = drawTeutonicAsset(plain, "keep", 0, 0, { scale: 0.9 });

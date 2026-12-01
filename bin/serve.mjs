@@ -31,6 +31,7 @@ function exists(file) {
 // Run the same WASM economy as the original browser simulation.
 const {initRustEngine}=await import("../src/engine/rust-engine.ts");
 await initRustEngine(readFileSync(resolve(root,"wasm/dominium_engine.wasm")));
+const {initializeMapOne}=await import("../src/maps/map-01.ts");await initializeMapOne();
 const store = createLobbyStore();
 const lobby = createLobbyHandler(store);
 const server = createServer(async (req, res) => {

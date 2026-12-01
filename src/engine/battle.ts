@@ -120,8 +120,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
   const {grid,entities,fireSystem,projectiles,hooks}=context;
   const defeated: GameEntity[] = [];
   const aliveEntities = entities.filter((entity) => entity.health > 0);
-  const alivePlayerUnits = aliveEntities.filter((entity) => entity.kind === "unit" && entity.team === "player");
-  const aliveEnemyUnits = aliveEntities.filter((entity) => entity.kind === "unit" && entity.team === "enemy");
+  const aliveUnits = aliveEntities.filter(entity=>entity.kind==="unit"&&entity.team!=="neutral");
   const combatIndex = new CombatSpatialIndex(aliveEntities);
   for(const entity of aliveEntities)if(entity.unitClass==="assassins")hooks.visibility?.(entity,combatIndex);
   const entityById = new Map(entities.map((entity) => [entity.id, entity]));
@@ -134,8 +133,8 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
         gate.gateOpen !== true || gate.gateAutoClose === false) continue;
     const gateTile = worldToCell(grid, gate);
     if (!gateTile) continue;
-    const opposingUnits = gate.team === "player" ? aliveEnemyUnits : alivePlayerUnits;
-    const hostileOnGate = [...alivePlayerUnits, ...aliveEnemyUnits].some((unit) => {
+    const opposingUnits = aliveUnits.filter(unit=>unit.team!==gate.team);
+    const hostileOnGate = aliveUnits.some((unit) => {
       const tile = worldToCell(grid, unit);
       return tile?.col === gateTile.col && tile?.row === gateTile.row;
     });
@@ -161,8 +160,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
     if (!isTower || tower.health <= 0) continue;
     tower.attackCooldown = Math.max(0, (tower.attackCooldown ?? 0) - deltaSeconds);
     if (tower.attackCooldown > 0) continue;
-    const enemyTeam = tower.team === "player" ? "enemy" : "player";
-    const candidates = enemyTeam === "enemy" ? aliveEnemyUnits : alivePlayerUnits;
+    const candidates = aliveUnits.filter(unit=>unit.team!==tower.team);
     let target: GameEntity | undefined;
     let bestDistanceSquared = (towerSpec?.range??280)**2;
     for (const candidate of candidates) {

@@ -9,7 +9,7 @@ import {BUILD_CATEGORIES} from "./build-catalog.ts";
 export const MATCH_MAP = {id:"frontier",name:"Zamek graniczny",size:200} as const;
 export type Resource = ResourceId|"gold"|"horse";
 export type Stock = Record<Resource,number>;
-export type Side=0|1;
+export type Side=number;
 export interface NetBuildingRule {
  name:string;glyph:string;wood:number;stone:number;gold:number;hp:number;size:number;width:number;height:number;
  production?:ProductionType;housing?:number;source?:string;damage?:number;range?:number;interval?:number;passable?:boolean;
@@ -56,7 +56,7 @@ export function createMatchStock():Stock{
 }
 export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string}
 export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;worksites:{id:string;enabled:boolean}[];storages:{id:string;capacitySlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
-export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
+export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
 export interface MatchSnapshot {scenario?:import("../maps/session-scenarios.ts").ScenarioConfig;tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];fires?:import("./fire-system.ts").FireCellSave[]}
 export type MatchCommand =

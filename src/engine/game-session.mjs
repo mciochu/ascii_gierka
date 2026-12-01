@@ -25,6 +25,7 @@ import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,f
 import {CombatSpatialIndex} from "./unit-ai.ts";
 
 const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=70, MAX_ORDERS=64;
+const teamOf=side=>side===0?"player":side===1?"enemy":"faction:"+side;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const has=(obj,key)=>typeof key==="string"&&Object.hasOwn(obj,key);
@@ -42,7 +43,7 @@ function bindHealth(e){
  Object.defineProperties(e,{hp:{get(){return this.health},set(v){this.health=v}},maxHp:{get(){return this.maxHealth},set(v){this.maxHealth=v}}});return e;
 }
 function coreEntity(e){
- e.team=e.side===0?"player":"enemy";
+ e.team=teamOf(e.side);
  e.health=e.hp;e.maxHealth=e.maxHp;
  delete e.hp;delete e.maxHp;bindHealth(e);
  if(e.kind==="unit"){
@@ -58,12 +59,14 @@ function coreEntity(e){
  return e;
 }
 export function createGameSession(players,now=0,options={}){
- const scenario={...DEFAULT_SCENARIO,...options.scenario};validateScenario(scenario);
+ const scenario={...DEFAULT_SCENARIO,...options.scenario};
+ if(players?.length>2)scenario.participants=players.length;
+ validateScenario(scenario);
  const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:650};
- if(!Array.isArray(players)||players.length!==2||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych dwóch różnych uczestników.");
+ if(!Array.isArray(players)||(players.length<2||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od dwóch do czterech różnych uczestników.");
  const grid=gridForMatch(scenario),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
  const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<grid.columns*grid.tileWidth&&y<grid.rows*grid.tileHeight;
- const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50,buildHistory:[]}));
+ const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",eliminated:false,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50,buildHistory:[]}));
  let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0;
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
@@ -108,7 +111,7 @@ export function createGameSession(players,now=0,options={}){
   return null;
  }
  // Symmetrical starting economy and army on the original 200×200 frontier terrain.
- for(const side of [0,1]){
+ for(const {side} of sides){
   const {x,y,dir}=scenarioStarts(scenario)[side];
   const keep=buildingAt("keep",side,x,y,true);
   const barracks=buildingAt("barracks",side,x-dir*175,y-125,true);
@@ -152,7 +155,7 @@ export function createGameSession(players,now=0,options={}){
    const type=MATCH_BUILDINGS[e.type].storage;
    return storageRecord(e,Object.fromEntries(Object.entries(RESOURCE_DEFINITIONS).filter(([id,r])=>r.storage===type&&s.stock[id]>0).map(([id])=>[id,s.stock[id]])));
   });
-  const dir=s.side===0?1:-1;
+  const dir=scenarioStarts(scenario)[s.side].dir;
   s.economy=createFactionSimulation({x:keep.x+dir*100,y:keep.y+75},12,20,s.stock.gold,storages);
   for(const e of buildings)attachWorksite(s,e,undefined,true);
   refreshEconomy(s);
@@ -215,20 +218,23 @@ export function createGameSession(players,now=0,options={}){
   releaseGarrisonCore(grid,[...entities.values()],b);b.hp=0;if(b.fortificationKind)removeFortificationFromTile(grid,b);else releaseBuildingFootprint(grid,b);entities.delete(b.id);detachBuilding(b);
  }
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
- function surrender(side,why="Poddanie przeciwnika"){finish(1-side,why);}
+ function resolveOutcome(why){const survivors=sides.filter(s=>!s.eliminated);if(survivors.length<=1)finish(survivors[0]?.side??"draw",why);}
+ function eliminate(side){const s=sides[side];if(!s||s.eliminated)return;s.eliminated=true;for(const e of entities.values())if(e.side===side)e.hp=0;}
+ function surrender(side,why="Poddanie przeciwnika"){if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);if(phase!=="playing")return;eliminate(side);resolveOutcome(why);if(phase==="playing")removeDead();}
  function setConnected(ids){
   for(const s of sides)s.connected=s.controller==="ai"||ids.includes(s.id);
-  paused=phase==="playing"&&sides.some(s=>!s.connected);
+  paused=phase==="playing"&&sides.some(s=>!s.eliminated&&!s.connected);
  }
  function tickOnce(){
   tick++;elapsed+=STEP;
   for(const s of sides){
+   if(s.eliminated)continue;
    advanceSimulation(s.economy,STEP);
    if(tick>=s.nextMarketTick){s.nextMarketTick=tick+50;if(owned(s.side,"building").some(e=>e.type==="market"))s.economy.gold=runMarketOrders(s.economy.logistics,s.economy.gold,s.marketOrders);}
    advanceCivilianWorld(s.economy,grid,STEP);
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
-  if(tick%50===0)for(const s of sides)if(s.controller==="ai")advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
+  if(tick%50===0)for(const s of sides)if(s.controller==="ai"&&!s.eliminated)advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
   const live=[...entities.values()];
   routeCursor=advanceWorldFrame({grid,entities:live,fireSystem,projectiles,hooks:{
     launch:(unit,target,damage)=>projectiles.push(createBattleProjectile(unit,target,damage,live)),
@@ -240,28 +246,31 @@ export function createGameSession(players,now=0,options={}){
     fillMoat:e=>{entities.delete(e.id);detachBuilding(e);const i=live.indexOf(e);if(i>=0)live.splice(i,1);}
   });
   for(const s of sides)refreshEconomy(s);
-  const deadLords=new Set();
+  const deadLords=new Set([...entities.values()].filter(e=>e.type==="lord"&&e.hp<=0).map(e=>e.side));
+  for(const side of deadLords)eliminate(side);
+  removeDead();
+  if(deadLords.size)resolveOutcome("Lord przeciwnika poległ.");
+ }
+ function removeDead(){
   for(const e of entities.values())if(e.hp<=0){
-   if(e.type==="lord")deadLords.add(e.side);
    if(e.kind==="building"){
     releaseGarrisonCore(grid,[...entities.values()],e);if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);detachBuilding(e);
    }
    entities.delete(e.id);
   }
-  if(deadLords.size===2)finish("draw","Obaj lordowie polegli.");
-  else if(deadLords.size===1)finish(1-[...deadLords][0],"Lord przeciwnika poległ.");
+
  }
  function advance(timestamp,connectedIds){
   const dt=clamp((timestamp-last)/1000,0,1);last=Math.max(last,timestamp);
   setConnected(connectedIds);
   if(phase!=="playing"||paused){carry=0;return;}
   carry+=dt;
-  for(let i=0;carry+1e-8>=STEP&&i<10&&phase==="playing";i++){carry-=STEP;tickOnce();}
+  for(let i=0;carry+1e-8>=STEP&&i<10&&phase==="playing";i++){carry=Math.max(0,carry-STEP);tickOnce();}
  }
  function command(side,c){
   if(phase!=="playing")fail("Mecz już się zakończył.",409);
   if(!c||typeof c!=="object"||Array.isArray(c))fail("Nieprawidłowy rozkaz.");
-  const s=Number.isInteger(side)?sides[side]:undefined;if(!s)fail("Brak gracza.",403);
+  const s=Number.isInteger(side)?sides[side]:undefined;if(!s||s.eliminated)fail("Brak aktywnego gracza.",403);
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
   if(["move","attack","stop","attack-move","stance","garrison","moat"].includes(c.type)){
@@ -367,12 +376,12 @@ export function createGameSession(players,now=0,options={}){
  function snapshot(side){
   if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);
   const index=new CombatSpatialIndex([...entities.values()]);
-  const team=side===0?"player":"enemy";
+  const team=teamOf(side);
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
+  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,inventory:{...w.inventory}}))}}:{})})),
    fires:serializeFireSystem(fireSystem),
-   civilians:sides.flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
+   civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId}))};
  }
  function checkpoint(){
@@ -405,21 +414,21 @@ function validateCheckpoint(raw,scenario){
  if(!raw||raw.version!==1||raw.scenario?.id!==scenario.id||raw.scenario?.size!==scenario.size)invalid();
  const cp=structuredClone(raw),finite=n=>typeof n==="number"&&Number.isFinite(n),nonnegative=n=>finite(n)&&n>=0,integer=n=>Number.isSafeInteger(n)&&n>=0;
  const validPoint=p=>p&&finite(p.x)&&finite(p.y)&&p.x>=0&&p.y>=0&&p.x<scenario.size*25&&p.y<scenario.size*25;
- if(![cp.tick,cp.serial,cp.routeCursor].every(integer)||![cp.elapsed,cp.carry].every(nonnegative)||cp.carry>=1||!["playing","finished"].includes(cp.phase)||![null,0,1,"draw"].includes(cp.winner)||typeof cp.reason!=="string")invalid();
- if(!Array.isArray(cp.sides)||cp.sides.length!==2||!Array.isArray(cp.entities)||!Array.isArray(cp.changes)||!Array.isArray(cp.projectiles)||!Array.isArray(cp.fire?.cells)||!integer(cp.fire.spreadTick))invalid();
+ if(![cp.tick,cp.serial,cp.routeCursor].every(integer)||![cp.elapsed,cp.carry].every(nonnegative)||cp.carry>=1||!["playing","finished"].includes(cp.phase)||!(cp.winner===null||cp.winner==="draw"||integer(cp.winner)&&cp.winner<(scenario.participants??2))||typeof cp.reason!=="string")invalid();
+ if(!Array.isArray(cp.sides)||cp.sides.length!==(scenario.participants??2)||!Array.isArray(cp.entities)||!Array.isArray(cp.changes)||!Array.isArray(cp.projectiles)||!Array.isArray(cp.fire?.cells)||!integer(cp.fire.spreadTick))invalid();
  const ids=new Set();
  for(const e of cp.entities){
-  if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||![0,1].includes(e.side)||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==(e.side===0?"player":"enemy"))invalid();
+  if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||!integer(e.side)||e.side>=cp.sides.length||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==teamOf(e.side))invalid();
   if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();ids.add(e.id);
  }
- for(let i=0;i<2;i++){
+ for(let i=0;i<cp.sides.length;i++){
   const p=cp.sides[i],e=p?.economy;
   if(!p||p.side!==i||typeof p.id!=="string"||!validPoint(p.campfire)||!e||!nonnegative(e.gold)||!nonnegative(e.housing)||!Array.isArray(e.villagers)||!Array.isArray(e.worksites)||!Array.isArray(e.logistics?.storages))invalid();
   if(!has(TAX_RULES,e.tax)||![0,0.5,1,1.5,2].includes(e.ration))invalid();
   for(const storage of e.logistics.storages)if(!ids.has(storage.id)||!nonnegative(storage.capacitySlots)||!storage.inventory||Object.values(storage.inventory).some(n=>!nonnegative(n)))invalid();
   if(e.worksites.some(w=>!ids.has(w.id)))invalid();
  }
- if(cp.sides[0].id===cp.sides[1].id)invalid();
+ if(new Set(cp.sides.map(s=>s.id)).size!==cp.sides.length)invalid();
  const seen=new Set();
  for(const item of cp.changes){if(!Array.isArray(item)||item.length!==2)invalid();const [i,t]=item;if(!integer(i)||i>=scenario.size**2||seen.has(i)||!t||t.row!==Math.floor(i/scenario.size)||t.col!==i%scenario.size||typeof t.walkable!=="boolean"||typeof t.buildable!=="boolean"||typeof t.terrain!=="string"||!finite(t.elevation)||t.structureId&&!ids.has(t.structureId)||t.fortificationId&&!ids.has(t.fortificationId))invalid();seen.add(i);}
  for(const p of cp.projectiles)if(!p||!validPoint(p.start)||!nonnegative(p.elapsed)||!nonnegative(p.duration)||!nonnegative(p.damage))invalid();

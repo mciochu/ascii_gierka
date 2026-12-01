@@ -51,7 +51,9 @@ for(const button of buttons)button.addEventListener("click",async()=>{
     // Keep it invisible, but laid out, until initialization finishes.
     app.hidden=false;app.classList.add("game-loading");app.inert=true;
     const {prepareLocalRuntime}=await import("./runtime/local-runtime");
-    await prepareLocalRuntime({id:id===1?"imported-map-one":"frontier-balanced",size:200});
+    const size=id===1?200:Number(document.querySelector<HTMLSelectElement>("#local-map-size")!.value);
+    const aiCount=id===1?1:Number(document.querySelector<HTMLSelectElement>("#local-ai")!.value);
+    await prepareLocalRuntime({id:id===1?"imported-map-one":"frontier-balanced",size,participants:1+aiCount});
     await import("./main");
     app.classList.remove("game-loading");app.inert=false;
     menu.hidden=true;status.textContent="";

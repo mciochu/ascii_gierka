@@ -19,3 +19,5 @@
 .game-loading{visibility:hidden}
 @media(max-width:480px){.start-menu{padding:14px}.start-panel{padding:24px 16px 18px}.demo-map-card{gap:9px}.demo-map-card canvas,.demo-map-icon{flex-basis:88px;width:88px;height:44px}}
 @media(max-height:500px){.start-panel{padding:14px}.start-emblem{font-size:28px}.start-panel h1{font-size:28px}.start-subtitle{margin-bottom:14px}.start-menu{place-items:start center}}
+
+.session-config{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.session-config label{display:flex;flex:1;min-width:85px;flex-direction:column;gap:3px;font-size:12px}.session-config select{width:100%;min-height:32px;background:#23271e;color:#efdeaf;border:1px solid #68694f;border-radius:4px;padding:3px}

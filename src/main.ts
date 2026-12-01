@@ -109,7 +109,7 @@ import {
 
 const networkRuntime=takeNetworkRuntime();
 let networkState=networkRuntime?.initial;
-await Promise.all([initRustEngine(),activeMap.id===1?initializeMapOne():Promise.resolve()]);
+await Promise.all([initRustEngine(),(activeMap.id===1||networkState?.scenario?.id==="imported-map-one")?initializeMapOne():Promise.resolve()]);
 
 type ToolMode = "select" | "attack-move" | "build" | "demolish";
 const RATION_OPTIONS: [number, string][] = [
@@ -269,7 +269,7 @@ let lastBuildPreviewClient: { x: number; y: number } | null = null;
 
 let zoom = 1.0;
 let flatProjection=false;
-const MAP_PIVOT = GRID_PIVOT;
+const MAP_PIVOT = networkState?.scenario?{x:world.grid.columns*world.grid.tileWidth/2,y:world.grid.rows*world.grid.tileHeight/2}:GRID_PIVOT;
 /** Apply projection only to the visual scene; simulation coordinates stay untouched. */
 function applyIsometricCameraTransform(): void {
   if(flatProjection){worldRoot.rotation=0;worldRoot.skew.set(0,0);worldRoot.scale.set(zoom);return;}
@@ -3728,7 +3728,7 @@ function acceptNetwork(snapshot:MatchSnapshot):void{
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
 
  if(snapshot.paused&&networkRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
- if(snapshot.phase==="finished"&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
+ if((snapshot.phase==="finished"||p.eliminated)&&!networkFinished){networkFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendNetwork(command:MatchCommand):Promise<void>{
  if(!networkRuntime||networkRuntime.closed||paused)return;

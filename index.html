@@ -19,6 +19,7 @@
           <button id="multiplayer-button" type="button"><span aria-hidden="true">⚔</span><strong>Multiplayer</strong><small>Utwórz pokój lub dołącz</small></button>
         </div>
         <div id="start-maps" hidden>
+          <div class="session-config"><label>Rozmiar mapy granicznej<select id="local-map-size"><option>200</option><option>400</option><option>800</option></select></label><label>Lordowie AI (mapa graniczna)<select id="local-ai"><option>1</option><option>2</option><option>3</option></select></label></div>
           <h2>Wybierz mapę</h2>
           <button class="demo-map-card" type="button" data-demo-map="1">
             <canvas id="demo-map-preview" width="160" height="80" aria-hidden="true"></canvas>
@@ -44,6 +45,7 @@
               <form id="mp-create" class="mp-card">
                 <div class="mp-card-title"><span aria-hidden="true">♜</span><div><h3>Utwórz pokój</h3><p>Zaproś drugiego gracza</p></div></div>
                 <label class="mp-field" for="mp-name">Nazwa pokoju<input id="mp-name" minlength="2" maxlength="36" placeholder="np. Oblężenie zamku" required /></label>
+                <div class="session-config"><label>Mapa<select id="mp-map"><option value="frontier-balanced">Zamek graniczny</option><option value="frontier-legacy">Oryginalna dolina</option><option value="imported-map-one">A piece of Heaven</option></select></label><label>Rozmiar<select id="mp-size"><option>200</option><option>400</option><option>800</option></select></label><label>Lordowie AI<select id="mp-ai"><option>0</option><option>1</option><option>2</option></select></label></div>
                 <label class="mp-private"><input id="mp-private" type="checkbox" /><span>Pokój prywatny<small>Tylko osoby z kodem</small></span></label>
                 <button class="mp-primary" type="submit">Utwórz pokój</button>
               </form>

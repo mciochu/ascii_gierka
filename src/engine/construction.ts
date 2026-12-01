@@ -3,7 +3,7 @@ import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind">;
 import {worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
-import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,RESOURCE_DEFINITIONS,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
+import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,type SimulationState} from "./simulation.ts";
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
 export interface ConstructionRecord {wood:number;stone:number;gold:number;housing?:number;worksiteId?:string;fearObjectId?:string;storageId?:string;storageModuleId?:string;storageModuleSlots?:number}

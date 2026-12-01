@@ -1,4 +1,5 @@
 import { LobbyClient, LobbyRequestError, normalizeCode, type LobbySession, type RoomSummary } from "./client";
+import {SCENARIO_CATALOG,type ScenarioId} from "../maps/session-scenarios";
 import { generateNickname, loadNickname, saveNickname, validNickname } from "./profile";
 
 export function installMultiplayerMenu():void {
@@ -15,7 +16,8 @@ export function installMultiplayerMenu():void {
   let publicRooms:RoomSummary[]=[];
   const roomList=get("mp-rooms"), listStatus=get("mp-list-status"), total=get("mp-room-total"), pages=get("mp-pages");
   const prev=get<HTMLButtonElement>("mp-prev"), next=get<HTMLButtonElement>("mp-next"), refreshButton=get<HTMLButtonElement>("mp-refresh");
-  const privateRoom=get<HTMLInputElement>("mp-private");
+  const privateRoom=get<HTMLInputElement>("mp-private"),map=get<HTMLSelectElement>("mp-map"),size=get<HTMLSelectElement>("mp-size"),ai=get<HTMLSelectElement>("mp-ai");
+  map.onchange=()=>{size.disabled=map.value==="imported-map-one";if(size.disabled)size.value="200";ai.disabled=map.value!=="frontier-balanced";if(ai.disabled)ai.value="0";};
   let storage:Storage|undefined;
   try{storage=window.localStorage;}catch{/* Browser storage unavailable. */}
   nickname.value=loadNickname(storage);
@@ -67,7 +69,7 @@ export function installMultiplayerMenu():void {
     if(!session)return;const r=session.room;
     if(r.phase!=="lobby"){void launchMatch();return;}
     entry.hidden=true;lobby.hidden=false;back.hidden=true;
-    title.textContent=r.name;get("mp-room-visibility").textContent=r.visibility==="private"?"PRYWATNY POKÓJ":"PUBLICZNY POKÓJ";roomCode.textContent=r.code;count.textContent=r.players.length+" / "+r.capacity;
+    title.textContent=r.name+" · "+(SCENARIO_CATALOG.find(s=>s.id===r.scenario.id)?.name??r.scenario.id)+" "+r.scenario.size+"×"+r.scenario.size+(r.aiCount?" · AI: "+r.aiCount:"");get("mp-room-visibility").textContent=r.visibility==="private"?"PRYWATNY POKÓJ":"PUBLICZNY POKÓJ";roomCode.textContent=r.code;count.textContent=r.players.length+" / "+r.capacity;
     members.replaceChildren();
     for(let i=0;i<r.capacity;i++){
       const p=r.players[i],row=document.createElement("li");row.className="mp-member"+(p?"":" vacant");
@@ -116,7 +118,7 @@ export function installMultiplayerMenu():void {
     if(action==="create"&&roomName.value.trim().length<2){tell("Podaj nazwę pokoju.",true);roomName.focus();return;}
     if(action==="join"&&normalizeCode(directCode??code.value).length!==6){tell("Wpisz sześcioznakowy kod pokoju.",true);code.focus();return;}
     saveNickname(storage,nick);setBusy(true);tell("Łączenie…");
-    try{session=await(action==="create"?client.create(nick,roomName.value,privateRoom.checked?"private":"public"):client.join(nick,directCode??code.value));epoch++;listEpoch++;render();tell("Połączono z pokojem.");stop();timer=window.setInterval(()=>void refresh(),2500);roomCode.focus();}
+    try{session=await(action==="create"?client.create(nick,roomName.value,privateRoom.checked?"private":"public",{id:map.value as ScenarioId,size:Number(size.value)},Number(ai.value)):client.join(nick,directCode??code.value));epoch++;listEpoch++;render();tell("Połączono z pokojem.");stop();timer=window.setInterval(()=>void refresh(),2500);roomCode.focus();}
     catch(error){tell(error instanceof Error?error.message:"Nie udało się połączyć.",true);}
     finally{setBusy(false);if(!session)void refreshList();else if(session.room.phase==="lobby")render();}
   }

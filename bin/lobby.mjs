@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from "node:crypto";
 import {createMatch,MatchError} from "./match.mjs";
+import {DEFAULT_SCENARIO,validateScenario} from "../src/maps/session-scenarios.ts";
 
 const ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_ROOMS=300, MAX_PLAYERS=2, TTL=120_000;
@@ -28,7 +29,7 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
     return {id:tokenGenerator(),token:tokenGenerator(),nick:clean(nick,2,24,"Nick"),ready:false,seen:now()};
   }
   function view(room,p){
-    return {code:room.code,name:room.name,hostId:room.hostId,selfId:p.id,capacity:MAX_PLAYERS,visibility:room.visibility,
+    return {code:room.code,name:room.name,hostId:room.hostId,selfId:p.id,capacity:MAX_PLAYERS,visibility:room.visibility,scenario:room.scenario,aiCount:room.aiCount,
       players:room.players.map(({id,nick,ready})=>({id,nick,ready})),phase:room.match?.phase??"lobby"};
   }
   function getRoom(raw){
@@ -58,7 +59,9 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
       if(visibility!=="public"&&visibility!=="private")fail(400,"Nieprawidłowa widoczność pokoju.");
       let code;for(let i=0;i<50;i++){const c=codeGenerator();if(!rooms.has(c)){code=c;break;}}
       if(!code)fail(503,"Nie można utworzyć kodu.");
-      const room={code,name,visibility,hostId:p.id,players:[p]};rooms.set(code,room);
+      const aiCount=body.aiCount??0;if(!Number.isInteger(aiCount)||aiCount<0||aiCount>2)fail(400,"Nieprawidłowa liczba lordów AI.");
+      const scenario={...DEFAULT_SCENARIO,...body.scenario,participants:2+aiCount};try{validateScenario(scenario);}catch{fail(400,"Nieprawidłowa konfiguracja mapy.");}
+      const room={code,name,visibility,hostId:p.id,players:[p],scenario,aiCount};rooms.set(code,room);
       return {token:p.token,room:view(room,p)};
     }
     const room=getRoom(body.code);
@@ -81,7 +84,10 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
       if(p.id!==room.hostId)fail(403,"Tylko gospodarz może rozpocząć mecz.");
       if(room.players.length!==2||!room.players.every(q=>q.ready&&q.seen>=now()-15000))fail(409,"Obaj gracze muszą być połączeni i gotowi.");
       if([...rooms.values()].filter(r=>!!r.match).length>=20)fail(503,"Limit aktywnych meczów.");
-      room.match=createMatch(room.players,now());
+      const participants=[...room.players,...Array.from({length:room.aiCount},(_,i)=>({id:"ai-"+i,nick:"Lord AI "+(i+1),controller:"ai"}))];
+      const allocated=[...rooms.values()].filter(r=>r.match?.phase==="playing").reduce((n,r)=>n+r.scenario.size**2,0);
+      if(allocated+room.scenario.size**2>1600000)fail(503,"Limit pamięci aktywnych map.");
+      room.match=createMatch(participants,now(),{scenario:room.scenario});
       return {room:view(room,p)};
     }
     if(action==="match"||action==="command"||action==="socket-auth"||action==="socket-command"){

@@ -16,7 +16,7 @@ import { activeMap } from "../maps/active-map";
 export { unitSpawnPosition } from "./unit-spawn.ts";
 
 export type EntityKind = "building" | "unit";
-export type Faction = "player" | "enemy" | "neutral";
+export type Faction = "player" | "enemy" | "neutral" | `faction:${number}`;
 export type UnitStance = "stand-ground" | "defensive" | "aggressive";
 
 export interface GameEntity {
@@ -56,7 +56,7 @@ export interface GameEntity {
   holdPosition?: boolean;
   stance?: UnitStance;
   stanceReturnTarget?: { x: number; y: number };
-  lordSide?: "player" | "enemy";
+  lordSide?: Faction;
   fortificationKind?: FortificationKind;
   gridCol?: number;
   gridRow?: number;

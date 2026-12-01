@@ -445,12 +445,20 @@ function instanceValues(
   const localCenterY = (clipped.top + clipped.bottom) * 0.5;
   const centerX = localCenterX * glyphScaleX;
   const centerY = localCenterY * glyphScaleY;
+  const visualLift = Math.max(0, record.visualLift ?? 0);
+  // Inverse of the camera's dimetric matrix: (-√2, -√2) in map space
+  // becomes a pure screen-up translation. The source clip coordinates below
+  // deliberately do not include this lift, so the ground footprint stays exact.
+  const liftX = -Math.SQRT2 * visualLift * transform.scaleX;
+  const liftY = -Math.SQRT2 * visualLift * transform.scaleY;
   const baseX = transform.x +
     (record.offsetX * glyphScaleX + centerX) * cosine -
-    (record.offsetY * glyphScaleY + centerY) * sine;
+    (record.offsetY * glyphScaleY + centerY) * sine +
+    liftX * Math.cos(transform.rotation) - liftY * Math.sin(transform.rotation);
   const baseY = transform.y +
     (record.offsetX * glyphScaleX + centerX) * sine +
-    (record.offsetY * glyphScaleY + centerY) * cosine;
+    (record.offsetY * glyphScaleY + centerY) * cosine +
+    liftX * Math.sin(transform.rotation) + liftY * Math.cos(transform.rotation);
   const width = (clipped.right - clipped.left) * Math.abs(glyphScaleX);
   const height = (clipped.bottom - clipped.top) * Math.abs(glyphScaleY);
 
@@ -689,6 +697,7 @@ export function createGlyphBatchRenderer(
       batch.updates += 1;
       const root = batch.input.root;
       if (!root) { batch.count = 0; batch.geometry.instanceCount = 0; batch.mesh.visible = false; continue; }
+      if (root.sortableChildren) root.sortChildren();
       let required = 0;
       for (const child of root.children) {
         if (child instanceof Mesh) continue;

@@ -4,7 +4,7 @@ set -Eeuo pipefail
 source_root="$1"
 release_root="$2"
 mkdir -p "$release_root/src/engine" "$release_root/src/multiplayer" "$release_root/src/ui" "$release_root/bin"
-cp "$source_root/src/engine/"{grid,placement,special-buildings,warfare,economy-rules,town-rules,fortifications}.ts "$release_root/src/engine/"
+cp "$source_root/src/engine/"{grid,placement,special-buildings,warfare,economy-rules,town-rules,fortifications,movement,unit-ai}.ts "$release_root/src/engine/"
 cp "$source_root/src/multiplayer/rules.ts" "$release_root/src/multiplayer/"
 cp "$source_root/src/ui/catalog.ts" "$release_root/src/ui/"
 # Existing watcher hashes bin/*.mjs. A shared rules change must also restart the backend.

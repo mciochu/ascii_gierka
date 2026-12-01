@@ -35,9 +35,9 @@ try{
  const code=(await host.locator("#mp-room-code").textContent()).trim();assert.match(code,/^[A-Z2-9]{6}$/);
  await waitText(host,"#mp-count","1 / 2");checks.push("create");
  await guest.locator("#mp-nick").fill("Rycerz");
- await guest.locator("[data-room-code="+code+"]").waitFor({state:"visible"});
+ await guest.locator('[data-room-code="'+code+'"]').waitFor({state:"visible"});
  await guest.screenshot({path:resolve(out,"multiplayer-public-list-mobile.png")});
- await guest.locator("[data-room-code="+code+"]").click();checks.push("join from public list");
+ await guest.locator('[data-room-code="'+code+'"]').click();checks.push("join from public list");
  await guest.locator("#mp-lobby").waitFor({state:"visible"});
  await waitText(host,"#mp-count","2 / 2");await waitText(guest,"#mp-count","2 / 2");await waitText(host,"#mp-members","Rycerz");checks.push("two browser contexts");
  await guest.locator("#mp-ready").click();await guest.waitForFunction(()=>document.querySelector("#mp-ready").getAttribute("aria-pressed")==="true");
@@ -50,7 +50,7 @@ try{
  await guest.locator("#mp-leave").click();await guest.locator("#mp-entry").waitFor({state:"visible"});
  await host.locator("#mp-name").fill("Tajna twierdza");await host.locator("#mp-private").check();await host.locator("#mp-create button").click();await host.locator("#mp-lobby").waitFor({state:"visible"});
  const privateCode=(await host.locator("#mp-room-code").textContent()).trim();
- await guest.locator("#mp-refresh").click();await guest.waitForTimeout(2800);assert.equal(await guest.locator("[data-room-code="+privateCode+"]").count(),0);
+ await guest.locator("#mp-refresh").click();await guest.waitForTimeout(2800);assert.equal(await guest.locator('[data-room-code="'+privateCode+'"]').count(),0);
  await guest.locator("#mp-code").fill(privateCode.toLowerCase());await guest.locator("#mp-join button").click();await guest.locator("#mp-lobby").waitFor({state:"visible"});await waitText(guest,"#mp-room-visibility","PRYWATNY POKÓJ");checks.push("private hidden and code join");
  await host.locator("#mp-leave").click();await guest.locator("#mp-leave").click();await guest.locator("#mp-back").click();
  await guest.locator("#start-home").waitFor({state:"visible"});checks.push("leave and back");

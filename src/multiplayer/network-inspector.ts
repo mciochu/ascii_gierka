@@ -1,7 +1,7 @@
 import type {GameEntity} from "../engine/world";
 import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "./rules";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES} from "../engine/economy-rules";
-export function networkBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id;}
+export function networkBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
 export function supportedBuild(id:string):boolean{return networkBuildingId(id)!=="keep"&&Object.hasOwn(MATCH_BUILDINGS,networkBuildingId(id));}
 
 /** The original HUD uses this inspector only for commands supported by the current network core. */

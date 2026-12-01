@@ -22,7 +22,8 @@ test("receptury rozdzielają wyposażenie koszar i najemników", () => {
     {
       archers: ["bow"],
       crossbowmen: ["crossbow", "leatherArmor"],
-      pikemen: ["pike"],
+      spearmen: ["spear"],
+      pikemen: ["pike", "plateArmor"],
       macemen: ["mace", "leatherArmor"],
       swordsmen: ["sword", "plateArmor"],
       knights: ["sword", "plateArmor"]
@@ -30,7 +31,7 @@ test("receptury rozdzielają wyposażenie koszar i najemników", () => {
   );
   assert.deepEqual(
     Object.entries(RECRUITMENT_RECIPES).filter(([, value]) => value.source === "mercenary").map(([, value]) => value.requirements),
-    [[], [], [], []]
+    [[], [], [], [], [], [], []]
   );
 });
 
@@ -67,4 +68,25 @@ test("old saved units use canonical stats without healing or reviving", async ()
   assert.equal(unitCombatState("archers",{health:0,maxHealth:100}).health,0);
   assert.equal(unitCombatState("crossbowmen",{health:32.5,maxHealth:65}).attackRange,500);
   assert.equal(unitCombatState("scouts").moveSpeed,142);
+});
+
+test("Crusader roster: seven barracks units and seven mercenaries", async () => {
+  const { unitCombatStats, canWorkMoat, canShootWhileMoving, unitAttackInterval, armorDamageMultiplier } = await import("../src/engine/warfare.ts");
+  assert.equal(Object.values(RECRUITMENT_RECIPES).filter(r=>r.source==="barracks").length,7);
+  assert.equal(Object.values(RECRUITMENT_RECIPES).filter(r=>r.source==="mercenary").length,7);
+  assert.equal(RECRUITMENT_RECIPES.spearmen.goldCost,8);
+  assert.equal(RECRUITMENT_RECIPES.pikemen.goldCost,20);
+  assert.ok(unitCombatStats("pikemen").health > unitCombatStats("spearmen").health);
+  assert.ok(unitCombatStats("pikemen").speed < unitCombatStats("spearmen").speed);
+  for (const [type,cost] of [["slingers",12],["arab-swordsmen",80],["fire-throwers",100]]) {
+    assert.equal(canHireMercenary(type,cost),true);
+    assert.equal(canHireMercenary(type,cost-1),false);
+  }
+  for(const key of ["spearmen","archers","pikemen","macemen","engineers","slaves"]) assert.equal(canWorkMoat(key),true);
+  for(const key of ["knights","crossbowmen","horse-archers","assassins"]) assert.equal(canWorkMoat(key),false);
+  assert.equal(canShootWhileMoving("horse-archers"),true);
+  assert.equal(canShootWhileMoving("archers"),false);
+  assert.ok(unitAttackInterval("crossbowmen")>unitAttackInterval("archers"));
+  assert.ok(armorDamageMultiplier("crossbowmen","pikemen",true)>armorDamageMultiplier("archers","pikemen",true));
+  assert.equal(armorDamageMultiplier("fire-throwers","pikemen",true),1);
 });

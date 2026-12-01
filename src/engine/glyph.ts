@@ -46,6 +46,8 @@ export interface GlyphSpec {
   entityId?: string | number;
   /** Optional hard clip rectangle relative to this glyph node. */
   clipBounds?: GlyphClipBounds;
+  /** Render-only vertical extrusion in projected screen-up units; never affects world coordinates. */
+  visualLift?: number;
 }
 
 export interface GlyphInstanceRecord {
@@ -66,6 +68,7 @@ export interface GlyphInstanceRecord {
   entityId: string | number | null;
   normal: readonly [number, number, number];
   clipBounds?: GlyphClipBounds;
+  visualLift: number;
 }
 
 /**
@@ -91,6 +94,7 @@ export class GlyphDisplay extends Container {
   private readonly normal: readonly [number, number, number];
   private readonly explicitEntityId: string | number | null;
   private clipBounds: GlyphClipBounds | undefined;
+  private visualLift: number;
   private _records: GlyphInstanceRecord[] = [];
   private recordsChanged: (() => void) | null = null;
   readonly style: { fill: string };
@@ -111,6 +115,7 @@ export class GlyphDisplay extends Container {
     this.normal = spec.normal ?? [0, 0, 1];
     this.explicitEntityId = spec.entityId ?? null;
     this.clipBounds = spec.clipBounds ? { ...spec.clipBounds } : undefined;
+    this.visualLift = Math.max(0, Number.isFinite(spec.visualLift) ? spec.visualLift! : 0);
 
     const self = this;
     this.style = Object.defineProperty({}, "fill", {
@@ -173,6 +178,17 @@ export class GlyphDisplay extends Container {
     this.rebuildRecords();
   }
 
+  get visualLiftValue(): number {
+    return this.visualLift;
+  }
+
+  setVisualLift(value: number): void {
+    const next = Math.max(0, Number.isFinite(value) ? value : 0);
+    if (Math.abs(next - this.visualLift) < 1e-6) return;
+    this.visualLift = next;
+    this.rebuildRecords();
+  }
+
   private rebuildRecords(): void {
     const characters = splitGlyphText(this._text);
     const advance = glyphAdvance(this.fontSize);
@@ -194,6 +210,7 @@ export class GlyphDisplay extends Container {
       material: this.material,
       entityId: this.explicitEntityId,
       normal: this.normal,
+      visualLift: this.visualLift,
       ...(this.clipBounds ? { clipBounds: this.clipBounds } : {})
     }));
     this.recordsChanged?.();

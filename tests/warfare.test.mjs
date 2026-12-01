@@ -48,13 +48,13 @@ test("śmierć Lorda rozstrzyga zwycięstwo, porażkę lub remis", () => {
   assert.equal(resolveLordOutcome(false, false), "draw");
 });
 
-test("all four ranged classes have increased ranges; crossbows outrange bows by 20 percent", async () => {
+test("all four ranged classes use whole-tile ranges rounded from the balance targets", async () => {
   const { unitCombatStats } = await import("../src/engine/warfare.ts");
-  assert.equal(unitCombatStats("archers").range, 416);
-  assert.equal(unitCombatStats("arab-archers").range, 416);
-  assert.equal(unitCombatStats("horse-archers").range, 374.4);
-  assert.equal(unitCombatStats("crossbowmen").range, 499.2);
-  assert.ok(Math.abs(unitCombatStats("crossbowmen").range/unitCombatStats("archers").range-1.2)<1e-10);
+  assert.equal(unitCombatStats("archers").range, 425);
+  assert.equal(unitCombatStats("arab-archers").range, 425);
+  assert.equal(unitCombatStats("horse-archers").range, 375);
+  assert.equal(unitCombatStats("crossbowmen").range, 500);
+  for (const key of ["archers","arab-archers","horse-archers","crossbowmen"]) assert.equal(unitCombatStats(key).range % 25, 0);
   assert.equal(unitCombatStats("pikemen").range,26);
 });
 
@@ -65,6 +65,6 @@ test("old saved units use canonical stats without healing or reviving", async ()
   assert.deepEqual(unitCombatState("archers",{health:100,maxHealth:100}),fresh);
   assert.equal(unitCombatState("archers",{health:50,maxHealth:100}).health,20);
   assert.equal(unitCombatState("archers",{health:0,maxHealth:100}).health,0);
-  assert.equal(unitCombatState("crossbowmen",{health:32.5,maxHealth:65}).attackRange,499.2);
+  assert.equal(unitCombatState("crossbowmen",{health:32.5,maxHealth:65}).attackRange,500);
   assert.equal(unitCombatState("scouts").moveSpeed,142);
 });

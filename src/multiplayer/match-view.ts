@@ -1,6 +1,7 @@
+import { RESOURCE_DEFINITIONS, PRODUCTION_RECIPES } from "../engine/economy-rules";
 import "./match.css";
 import {createWorldGrid} from "../engine/grid";
-import {MATCH_BUILDINGS,MATCH_UNITS,MATCH_MAP,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type MatchEntity,type Resource} from "./rules";
+import {MATCH_BUILDINGS,MATCH_UNITS,MATCH_MAP,OUTPUT_VARIANTS,STOCK_LABELS,foodTotal,type MatchCommand,type MatchSnapshot,type MatchEntity,type Resource} from "./rules";
 import {LobbyRequestError,type LobbyClient,type LobbySession} from "./client";
 
 const colors=["#9dd1ed","#e99a83"];
@@ -28,6 +29,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  const selected=new Set<string>();
  let closed=false,inFlight=false,commanding=false,requestEpoch=0,mode:"select"|"build"|"stock"="select",buildType:string|undefined,pan=false,buildPage=0;
  let width=1,height=1,dpr=1,scale=0.7,cx=0,cy=0,raf=0,pollTimer=0,panelKey="",pointer:{id:number;x:number;y:number;cx:number;cy:number;pan:boolean;shift:boolean;ex:number;ey:number}|undefined;
+ let tradeResource:Resource="wood";
  let lastFrame=performance.now();
  const announce=(s:string)=>{status.textContent=s;};
  function home(){const k=state.entities.find(e=>e.side===self&&e.type==="keep")??state.entities.find(e=>e.side===self);cx=k?.x??mapSize/2;cy=k?.y??mapSize/2;}
@@ -51,7 +53,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  function renderPanel(){
   const p=state.players[self]!,entities=[...selected].map(getEntity).filter((e):e is MatchEntity=>!!e);
   // Only rebuild when meaningful UI changes; avoid replacing a button during a click.
-  const key=JSON.stringify([mode,buildType,buildPage,entities.map(e=>[e.id,e.type,e.output]),Object.values(p.stock).map(Math.floor),p.population,state.phase,state.paused]);
+  const key=JSON.stringify([mode,buildType,buildPage,entities.map(e=>[e.id,e.type,e.output]),Object.values(p.stock).map(Math.floor),p.population,p.employed,state.phase,state.paused,entities.map(e=>[e.gateOpen,e.waiting,Math.floor(e.hp)])]);
   if(key===panelKey)return;panelKey=key;panel.replaceChildren();
   const disabled=state.phase!=="playing"||state.paused;
   if(mode==="stock"){
@@ -77,10 +79,14 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
    const row=document.createElement("div");row.className="net-items";
    if(rule.source)for(const [id,u] of Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source)){
     const req=[...u.requirements,...(id==="knights"?["horse"]:[])];
-    const b=button(u.glyph+" "+u.label,()=>void send({type:"recruit",unit:id,building:e.id}),disabled||p.population<1||p.stock.gold<u.goldCost||req.some(k=>p.stock[k as Resource]<1),u.goldCost+" złota · "+req.map(k=>STOCK_LABELS[k as Resource]).join(", "));
+    const b=button(u.glyph+" "+u.label,()=>void send({type:"recruit",unit:id,building:e.id}),disabled||p.population-p.employed<1||p.stock.gold<u.goldCost||req.some(k=>p.stock[k as Resource]<1),u.goldCost+" złota · "+req.map(k=>STOCK_LABELS[k as Resource]).join(", "));
     b.dataset.netRecruit=id;const small=document.createElement("small");small.textContent=u.goldCost+" zł";b.append(small);row.append(b);
    }
    for(const output of OUTPUT_VARIANTS[e.type]??[]){const b=button("Produkuj "+STOCK_LABELS[output],()=>void send({type:"output",building:e.id,resource:output}),disabled);b.classList.toggle("active",e.output===output);row.append(b);}
+   if(e.type.startsWith("gate-"))row.append(button(e.gateOpen?"Zamknij bramę":"Otwórz bramę",()=>void send({type:"gate",building:e.id}),disabled));
+   if(e.hp<e.maxHp)row.append(button("Napraw",()=>void send({type:"repair",building:e.id}),disabled));
+   if(rule.production){const r=PRODUCTION_RECIPES[rule.production];info("Pracownicy: "+(e.workers??0)+"/"+r.workers+" · "+(e.waiting||"Produkcja")+" · "+STOCK_LABELS[e.output??r.output.resource]);}
+   if(e.type==="market"){const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · kup "+r.buyPrice+" / sprzedaj "+r.sellPrice;control.append(option);}control.value=tradeResource;control.addEventListener("change",()=>{tradeResource=control.value as Resource;});row.append(control);for(const direction of ["buy","sell"] as const)for(const quantity of [1,5] as const)row.append(button((direction==="buy"?"Kup ":"Sprzedaj ")+quantity,()=>void send({type:"trade",building:e.id,resource:tradeResource,quantity,direction}),disabled));}
    if(e.type!=="keep")row.append(button("Rozbierz",()=>{if(confirm("Rozebrać budynek?"))void send({type:"demolish",building:e.id});},disabled));
    panel.append(row);return;
   }
@@ -89,7 +95,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
  }
  function updateHud(){
   const p=state.players[self]!,opponent=state.players[1-self]!;
-  get("net-resources").textContent="◈ "+Math.floor(p.stock.gold)+"  ❧ "+Math.floor(p.stock.food)+"  ♧ "+Math.floor(p.stock.wood)+"  ◩ "+Math.floor(p.stock.stone)+"  ♟ "+p.population+"/"+p.housing;
+  get("net-resources").textContent="◈ "+Math.floor(p.stock.gold)+"  ❧ "+Math.floor(foodTotal(p.stock))+"  ♧ "+Math.floor(p.stock.wood)+"  ◩ "+Math.floor(p.stock.stone)+"  ♟ "+(p.population-p.employed)+"/"+p.population+" / "+p.housing;
   get("net-players").textContent=p.nick+" (Ty)  ×  "+opponent.nick;get("net-players").style.color=colors[self]!;
   get("net-clock").textContent=Math.floor(state.elapsed/60)+":"+String(Math.floor(state.elapsed%60)).padStart(2,"0");
   conn.textContent=state.paused?"Oczekiwanie na przeciwnika…":"Połączono";
@@ -115,7 +121,7 @@ export async function runNetworkMatch(client:LobbyClient,session:LobbySession,on
    const p=screen(pos.x,pos.y),size=Math.max(e.kind==="building"?10:7,e.size*25*scale);
    if(p.x<-size||p.x>width+size||p.y<-size||p.y>height+size)continue;
    const c=colors[e.side]!,glyph=e.kind==="building"?MATCH_BUILDINGS[e.type]?.glyph:e.type==="lord"?"✠":MATCH_UNITS[e.type]?.glyph;
-   if(e.kind==="building"){ctx.fillStyle="#141710e8";ctx.fillRect(p.x-size/2,p.y-size/2,size,size);ctx.strokeStyle=c;ctx.lineWidth=1;ctx.strokeRect(p.x-size/2,p.y-size/2,size,size);
+   if(e.kind==="building"){ctx.fillStyle=e.gateOpen?"#14171044":"#141710e8";ctx.fillRect(p.x-size/2,p.y-size/2,size,size);ctx.strokeStyle=c;ctx.lineWidth=1;ctx.strokeRect(p.x-size/2,p.y-size/2,size,size);
     ctx.font=Math.max(10,Math.min(size*.32,18))+"px monospace";ctx.fillStyle=c;ctx.textAlign="center";ctx.textBaseline="middle";
     if(size>=24){for(let row=1;row<=2;row++)for(let col=1;col<=2;col++)ctx.fillText(glyph??"▣",p.x+(col-1.5)*size*.38,p.y+(row-1.5)*size*.38);}else ctx.fillText(glyph??"▣",p.x,p.y);
    }else{ctx.font="bold "+Math.max(11,Math.min(25,20*scale))+"px monospace";ctx.fillStyle=c;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(glyph??"†",p.x,p.y);}

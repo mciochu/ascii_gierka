@@ -3,7 +3,7 @@ import type { GameEntity } from "./world.ts";
 import { routeToExact } from "./movement.ts";
 export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
-export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers"]);
+export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers"]);
 export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
@@ -75,6 +75,7 @@ export function mayPursueAutomatically(grid: WorldGrid, unit: CombatUnit, target
 
 export function automaticTargetValid(grid: WorldGrid, unit: CombatUnit, target: CombatUnit, origin: WorldPoint): boolean {
   if(!isHostile(unit,target)) return false;
+  if(target.unitClass === "assassins" && distance(unit,target) > grid.tileWidth * 3) return false;
   const inRange=canStrike(grid,unit,target);
   if(isRangedUnit(unit)||unit.holdPosition||unit.stance==="stand-ground") return inRange;
   return mayPursueAutomatically(grid,unit,target,origin);
@@ -141,4 +142,13 @@ export function approachRoute(grid:WorldGrid,unit:CombatUnit,target:CombatUnit,o
     return route.length?route:[candidate.point];
   }
   return null;
+}
+
+/** A single wall crossing needs a clear landing tile directly opposite the climber. */
+export function wallLanding(grid: WorldGrid, climber: CombatUnit, wall: CombatUnit) {
+  if (climber.unitClass !== "assassins" || !["wall-low", "wall-high"].includes(wall.fortificationKind ?? "")) return;
+  const from = worldToCell(grid, climber), at = worldToCell(grid, wall);
+  if (!from || !at || Math.abs(at.col - from.col) + Math.abs(at.row - from.row) !== 1) return;
+  const landing = tileAt(grid, 2 * at.col - from.col, 2 * at.row - from.row);
+  if (landing?.walkable) return worldPositionForCell(grid, landing.col, landing.row);
 }

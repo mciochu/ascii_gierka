@@ -68,6 +68,7 @@ import {
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
 import {
   canHireMercenary, canRecruitUnit, RECRUITMENT_RECIPES, resolveLordOutcome, unitCombatState,
+  canWorkMoat, canShootWhileMoving, unitAttackInterval, armorDamageMultiplier,
   type GameOutcome, type MercenaryUnitClass, type RecruitableUnitClass
 } from "./engine/warfare";
 import {
@@ -284,6 +285,7 @@ let recruitedUnitCounter = 0;
 let fortificationCounter = 0;
 interface CombatProjectile {
   targetId: string;
+  incendiary?: boolean;
   start: { x: number; y: number };
   elapsed: number;
   duration: number;
@@ -2285,6 +2287,10 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
       issueMoatWork(units, entity, "dig");
       return;
     }
+    if (entity?.fortificationKind === "moat") {
+      issueMoatWork(units, entity, "fill");
+      return;
+    }
     if (entity?.team === "enemy") {
       issueAttackOrder(entity);
       return;
@@ -3184,8 +3190,8 @@ function loadGame(): void {
     isRecord(entry) && typeof entry.id === "string" &&
     (allowedBaseIds.has(entry.id) || /^(guard|archers|riders|raiders)-u\d+$/.test(entry.id) ||
       /^bot-(raiders|slaves)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-\d+(?:-u\d+)?$/.test(entry.id) ||
-      /^mercenary-(arab-archers|slaves|assassins|horse-archers)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      /^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights)-\d+(?:-u\d+)?$/.test(entry.id) ||
+      /^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-\d+(?:-u\d+)?$/.test(entry.id) ||
       /^(wall-high|wall-low|gate-small|gate-large|moat-plan|moat)-\d+$/.test(entry.id) || /^watchtower-\d+$/.test(entry.id) || /^hovel-\d+$/.test(entry.id) ||
       /^(chapel|church|cathedral|inn|mercenary-camp)-\d+$/.test(entry.id) || /^fear-(good|bad)-\d+$/.test(entry.id) ||
       /^(stockpile|granary|armory)-\d+$/.test(entry.id) || /^(stockpile|granary|armory)-module-\d+$/.test(entry.id) ||
@@ -3304,8 +3310,8 @@ function loadGame(): void {
       entity.stance = "aggressive";
       botRaidCounter = Math.max(botRaidCounter, Number(botRaiderMatch[2]));
     }
-    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|pikemen|macemen|swordsmen|knights)-(\d+)(?:-u\d+)?$/) ??
-      id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers)-(\d+)(?:-u\d+)?$/);
+    const recruitedMatch = id.match(/^recruit-(archers|crossbowmen|spearmen|pikemen|macemen|swordsmen|knights)-(\d+)(?:-u\d+)?$/) ??
+      id.match(/^mercenary-(arab-archers|slaves|assassins|horse-archers|slingers|arab-swordsmen|fire-throwers)-(\d+)(?:-u\d+)?$/);
     if (!entity && recruitedMatch) {
       entity = createCombatUnit(
         freshWorld.layers.actors,
@@ -3749,9 +3755,9 @@ function assignMoatWork(unit: GameEntity, target: GameEntity, mode: "dig" | "fil
   if (unit.kind !== "unit" || !target.fortificationKind) return false;
   if (mode === "dig") {
     if (target.fortificationKind !== "moat-plan" ||
-        !["pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") || unit.team !== "player") return false;
-  } else if (target.fortificationKind !== "moat" || unit.team !== "enemy" ||
-      !["raiders", "pikemen", "macemen", "slaves"].includes(unit.unitClass ?? "") ||
+        !canWorkMoat(unit.unitClass) || unit.team !== "player") return false;
+  } else if (target.fortificationKind !== "moat" || unit.team === "neutral" ||
+      !(canWorkMoat(unit.unitClass) || (unit.team === "enemy" && unit.unitClass === "raiders")) ||
       entities.some((entity) => entity.fortificationKind === "bridge" &&
         entity.gridCol === target.gridCol && entity.gridRow === target.gridRow)) {
     return false;
@@ -3783,7 +3789,7 @@ function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "f
       : "Jednostki zasypują fosę.");
   } else {
     setStatus(mode === "dig"
-      ? "Do kopania fosy potrzebni są zaznaczeni pikinierzy, pałkarze lub niewolnicy oraz wolne sąsiednie pole."
+      ? "Do kopania fosy potrzebni są włócznicy, łucznicy, pikinierzy, pałkarze, inżynierowie lub niewolnicy oraz wolne sąsiednie pole."
       : "Brak wolnego pola roboczego obok fosy.");
   }
 }
@@ -3861,12 +3867,14 @@ function clearCombatProjectiles(): void {
 function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: number): void {
   const distance = Math.hypot(target.x - unit.x, target.y - unit.y);
   const crossbow = unit.unitClass === "crossbowmen";
+  const incendiary = unit.unitClass === "fire-throwers";
+  const sling = unit.unitClass === "slingers";
   const glyph = addGlyph(world.layers.effects, {
-    char: crossbow ? "➶" : "➳",
+    char: incendiary ? "✶" : sling ? "·" : crossbow ? "➶" : "➳",
     x: unit.x,
     y: unit.y,
     size: crossbow ? 19 : 16,
-    color: unit.team === "enemy" ? "#a63832" : crossbow ? "#d3b36c" : "#e0dfd0",
+    color: incendiary ? "#ff8c43" : unit.team === "enemy" ? "#a63832" : crossbow ? "#d3b36c" : "#e0dfd0",
     alpha: 1,
     weight: "bold",
     material: "vfx",
@@ -3876,9 +3884,10 @@ function launchRangedProjectile(unit: GameEntity, target: GameEntity, damage: nu
   glyph.rotation = Math.atan2(target.y - unit.y, target.x - unit.x);
   combatProjectiles.push({
     targetId: target.id,
+    incendiary,
     start: { x: unit.x, y: unit.y },
     elapsed: 0,
-    duration: projectileDuration(distance, crossbow ? 520 : 680),
+    duration: projectileDuration(distance, incendiary ? 350 : sling ? 460 : crossbow ? 520 : 680),
     damage,
     glyph
   });
@@ -3904,6 +3913,10 @@ function advanceCombatProjectiles(
     projectile.glyph.rotation = Math.atan2(target.y - point.y, target.x - point.x);
     if (progress < 1) continue;
     target.health -= projectile.damage;
+    if (projectile.incendiary && (target.kind === "unit" || canCatchFire(target))) {
+      const tile = worldToCell(world.grid, target);
+      if (tile) igniteFire(fireSystem, tile.col, tile.row, 45);
+    }
     if (target.health <= 0) defeated.push(target);
     projectile.glyph.destroy({ children: true });
     combatProjectiles.splice(index, 1);
@@ -4065,6 +4078,18 @@ function updateCombat(deltaSeconds: number): void {
     // Ordinary move and work orders are not interrupted by opportunistic combat.
     // Attack-move is explicitly allowed to pause and resume.
     const marching = !!unit.movementOrders?.length || (!!unit.moveTarget && !unit.attackMoveTarget && !unit.stanceReturnTarget);
+    // Mounted archers fire opportunistically without cancelling a move order.
+    if (!target && marching && canShootWhileMoving(unit.unitClass) && unit.attackCooldown === 0 && unit.combatThinkCooldown === 0) {
+      unit.combatThinkCooldown = 0.25;
+      const shot = combatIndex.nearest(world.grid, unit, {x:unit.x,y:unit.y});
+      if (shot && canStrike(world.grid, unit, shot)) {
+        const fear = unit.team === "player" ? getFearDamageMultiplier(simulation.fear) : 1;
+        const uphill = (worldToCell(world.grid,unit)?.elevation ?? 0) < (worldToCell(world.grid,shot)?.elevation ?? 0) ? 0.5 : 1;
+        launchRangedProjectile(unit, shot, (unit.attackDamage ?? 9) * fear * uphill *
+          armorDamageMultiplier(unit.unitClass, shot.unitClass, true));
+        unit.attackCooldown = unitAttackInterval(unit.unitClass);
+      }
+    }
     if (!target && !marching && unit.combatThinkCooldown === 0) {
       unit.combatThinkCooldown = 0.2 + (unit.id.length % 5) * 0.025;
       const next = combatIndex.nearest(world.grid, unit, origin, unit.combatBlockedTargetId);
@@ -4138,20 +4163,18 @@ function updateCombat(deltaSeconds: number): void {
         const fearDamage = unit.team === "player" ? getFearDamageMultiplier(simulation.fear) : 1;
         const isRanged = ranged;
         const uphillPenalty = isRanged && elevationDifference < 0 ? 0.5 : 1;
-        const armorMultiplier = isRanged && target.unitClass === "swordsmen"
-          ? unit.unitClass === "crossbowmen" ? 0.7 : 0.25
-          : 1;
+        const armorMultiplier = armorDamageMultiplier(unit.unitClass, target.unitClass, isRanged);
         const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier;
         if (isRanged) {
           launchRangedProjectile(unit, target, damage);
-          unit.attackCooldown = unit.unitClass === "crossbowmen" ? 1.15 : 0.92;
+          unit.attackCooldown = unitAttackInterval(unit.unitClass);
         } else {
           target.health -= damage;
           if (unit.unitClass === "slaves" && canCatchFire(target)) {
             const targetTile = worldToCell(world.grid, target);
             if (targetTile) igniteFire(fireSystem, targetTile.col, targetTile.row, 30);
           }
-          unit.attackCooldown = 0.85;
+          unit.attackCooldown = unitAttackInterval(unit.unitClass);
           if (target.health <= 0) defeated.push(target);
         }
       }

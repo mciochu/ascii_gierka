@@ -16,33 +16,37 @@ export interface BuildCategory {
   items: BuildItem[];
 }
 
-const unavailable = "Mechanika tej budowli należy do kolejnego etapu i nie jest jeszcze dostępna.";
+import { SPECIAL_BUILDINGS, specialSpec, specialCostText } from "../engine/special-buildings.ts";
+const specialItem = (id: keyof typeof SPECIAL_BUILDINGS): BuildItem => {
+  const spec = specialSpec(id)!;
+  return {id,name:spec.name,glyph:spec.glyph,cost:specialCostText(spec)+(id==="tar-pit"?" · 1 smoły":""),implemented:true,note:spec.note};
+};
 
 export const BUILD_CATEGORIES: BuildCategory[] = [
   {
     id: "castle", name: "Budowle zamkowe", shortName: "ZAMEK", glyph: "♜",
     description: "Fortyfikacje, wieże i infrastruktura obronna.",
     items: [
-      { id: "watchtower", name: "Wieża strażnicza", glyph: "🗼", cost: "70 drewna · 30 kamienia", implemented: true, note: "Dostępna budowa prototypowej wieży strażniczej." },
+      { id: "watchtower", name: "Wieża strażnicza", glyph: "🗼", cost: "70 drewna · 30 kamienia", implemented: true, note: "Ostrzał obronny i dwa miejsca na załogę." },
       { id: "wall-high", name: "Mur wysoki", glyph: "🧱", cost: "5 drewna · 20 kamienia", implemented: true, note: "Blokuje ruch na polu siatki; wysoka, wytrzymała fortyfikacja." },
       { id: "wall-low", name: "Mur niski", glyph: "▤", cost: "3 drewna · 12 kamienia", implemented: true, note: "Niższa fortyfikacja blokująca przejście piesze." },
-      { id: "stairs", name: "Schody", glyph: "╱", note: unavailable },
-      { id: "crenellations", name: "Blanki", glyph: "▦", note: unavailable },
+      specialItem("stairs"),
+      { id: "crenellations", name: "Blanki", glyph: "▦", cost: "5 kamienia", implemented: true, note: "Wzmocnij istniejący mur; załoga otrzymuje osłonę przed ostrzałem." },
       { id: "gate-small", name: "Brama mała", glyph: "🚪", cost: "10 drewna · 12 kamienia", implemented: true, note: "Zamykana brama blokuje lub dopuszcza ruch przez pole." },
       { id: "gate-large", name: "Brama duża", glyph: "🏰", cost: "15 drewna · 18 kamienia", implemented: true, note: "Szeroka brama z możliwością otwierania i zamykania." },
-      { id: "drawbridge", name: "Most zwodzony", glyph: "⛓", note: unavailable },
-      { id: "towers", name: "Wieże (5 rozmiarów)", glyph: "♜", note: unavailable },
-      { id: "barracks", name: "Koszary", glyph: "🪖", note: unavailable },
-      { id: "mercenary-post", name: "Obóz najemników", glyph: "⚑", cost: "150 złota", implemented: true, note: "Wynajmuje łuczników arabskich, niewolników, asasynów i konnych łuczników natychmiast za złoto." },
-      { id: "engineer-guild", name: "Gildia inżynierów", glyph: "⚒", note: unavailable },
-      { id: "diggers-guild", name: "Gildia kopaczy", glyph: "⛏", note: unavailable },
-      { id: "stables", name: "Stajnie", glyph: "🐎", note: unavailable },
+      { id: "drawbridge", name: "Most zwodzony", glyph: "⛓", cost: "20 drewna · 10 kamienia", implemented: true, note: "Budowany na fosie; opuszczany i podnoszony jak brama." },
+      specialItem("towers"), specialItem("tower-defense"), specialItem("tower-square"), specialItem("tower-round"),
+      specialItem("barracks"),
+      { id: "mercenary-post", name: "Obóz najemników", glyph: "⚑", cost: "150 złota", implemented: true, note: "Wynajmuje siedem typów najemników za złoto i bezrobotnego chłopa." },
+      specialItem("engineer-guild"),
+      specialItem("diggers-guild"),
+      specialItem("stables"),
       { id: "armory", name: "Zbrojownia", glyph: "⚔", cost: "70 drewna · 25 kamienia", implemented: true, note: "Fizyczny magazyn na broń i pancerze." },
-      { id: "dog-kennel", name: "Klatka z psami", glyph: "🐕", note: unavailable },
-      { id: "tar-pit", name: "Doły ze smołą", glyph: "◉", note: unavailable },
-      { id: "wolf-pit", name: "Wilcze doły", glyph: "🐺", note: unavailable },
-      { id: "braizer", name: "Koksownik", glyph: "🔥", note: unavailable },
-      { id: "oil-cauldron", name: "Kocioł z olejem", glyph: "♨", note: unavailable },
+      specialItem("dog-kennel"),
+      specialItem("tar-pit"),
+      specialItem("wolf-pit"),
+      specialItem("braizer"),
+      specialItem("oil-cauldron"),
       { id: "moat-plan", name: "Wyznaczenie fosy", glyph: "🌊", cost: "0 surowców", implemented: true, note: "Wyznacz pole piasku, a potem skieruj włóczników, pałkarzy lub niewolników do kopania; wroga piechota może zasypywać wykop." },
       { id: "bridge", name: "Most drewniany", glyph: "🌉", cost: "25 drewna", implemented: true, note: "Połóż na wykopanej fosie, aby przywrócić przejście. Usunięcie mostu ponownie zamyka pole." }
     ]
@@ -80,9 +84,9 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "chapel", name: "Kaplica", glyph: "✝", cost: "250 złota · 1 ksiądz", implemented: true, note: "Kapłan chodzi po zamku i błogosławi mieszkańców." },
       { id: "church", name: "Kościół", glyph: "⛪", cost: "500 złota · 1 ksiądz", implemented: true, note: "Kapłan błogosławi mieszkańców; pierwszy kościół daje +1 popularności." },
       { id: "cathedral", name: "Katedra", glyph: "🏰", cost: "1000 złota · 1 ksiądz", implemented: true, note: "Kapłan błogosławi mieszkańców; pierwsza katedra daje +2 popularności." },
-      { id: "apothecary", name: "Apteka", glyph: "⚕", note: unavailable },
-      { id: "well", name: "Studnia", glyph: "🪣", note: unavailable },
-      { id: "water-pot", name: "Zbiornik wodny (Water Pot)", glyph: "🏺", note: unavailable },
+      specialItem("apothecary"),
+      specialItem("well"),
+      specialItem("water-pot"),
       { id: "good-things", name: "Dobre Rzeczy · ogród", glyph: "✿", cost: "20 złota · obiekt podstawowy", implemented: true, note: "Zwiększa popularność i obrażenia wojska, ale zmniejsza wydajność pracy." },
       { id: "bad-things", name: "Złe Rzeczy · szubienica", glyph: "†", cost: "40 złota · obiekt podstawowy", implemented: true, note: "Zmniejsza popularność i obrażenia wojska, ale zwiększa wydajność pracy." }
     ]

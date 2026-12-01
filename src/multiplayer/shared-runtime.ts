@@ -4,6 +4,7 @@ import type {MatchSnapshot,MatchCommand} from "./rules";
 /** A network runtime feeds the existing game UI. No local simulation or save writes. */
 export interface NetworkRuntime {
  initial:MatchSnapshot;
+ readonly closed:boolean;
  fetch():Promise<MatchSnapshot>;
  command(command:MatchCommand):Promise<MatchSnapshot>;
  exit():Promise<void>;
@@ -16,7 +17,9 @@ export async function launchSharedGame(client:LobbyClient,session:LobbySession):
  const initial=(await client.match(session)).match;
  const app=document.querySelector<HTMLElement>("#app")!;
  const menu=document.querySelector<HTMLElement>("#start-menu")!;
- pending={initial,fetch:async()=>(await client.match(session)).match,command:async command=>(await client.command(session,command)).match,exit:async()=>{try{await client.leave(session);}finally{location.reload();}}};
+ let closed=false;
+ pending={initial,get closed(){return closed;},fetch:async()=>(await client.match(session)).match,command:async command=>(await client.command(session,command)).match,exit:async()=>{if(closed)return;closed=true;try{await client.leave(session);}finally{location.reload();}}};
+ window.addEventListener("pagehide",()=>{if(!closed){closed=true;void client.leave(session).catch(()=>{});}},{once:true});
  app.hidden=false;app.classList.add("game-loading");app.inert=true;
  try{
   await import("../main");

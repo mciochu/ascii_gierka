@@ -42,6 +42,9 @@ const server = createServer((req, res) => {
     return;
   }
 
+  // Vite builds with base /dominium/. Also accept root asset paths for reverse proxies.
+  if (pathname === "/dominium") pathname = "/";
+  else if (pathname.startsWith("/dominium/")) pathname = pathname.slice("/dominium".length);
   const candidate = resolve(root, "." + pathname);
   if (candidate !== root && !candidate.startsWith(root + sep)) {
     res.writeHead(400);

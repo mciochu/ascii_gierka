@@ -29,11 +29,14 @@ test("solo sandbox builds through shared commands and restores without creating 
  const start = session.snapshot(0);
  assert.equal(start.players.length,1);
  assert.equal(start.entities.filter(e=>e.type==="lord").length,1);
+ const storage = start.entities.find(e=>e.type==="stockpile");
+ session.command(0,{type:"expand-storage",building:storage.id});
  session.command(0,{type:"set-tax",tax:"low"});
  for(let i=1;i<=100;i++)session.advance(i*100,["local"]);
  const checkpoint = session.checkpoint();
  const resumed = createGameSession(checkpoint.sides,0,{scenario,checkpoint});
  assert.equal(resumed.snapshot(0).phase,"playing");
+ assert.ok(resumed.snapshot(0).entities.some(e=>e.storageParentId===storage.id));
  assert.equal(resumed.snapshot(0).players[0].economy.tax,"low");
  assert.deepEqual(resumed.checkpoint(),checkpoint);
 });

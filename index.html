@@ -121,7 +121,12 @@
           <section class="context-panel" aria-live="polite">
             <div class="context-heading">
               <div><b id="context-title">BUDOWLE ZAMKOWE</b><small id="context-subtitle">WYBIERZ OBIEKT LUB ZAZNACZ NA MAPIE</small></div>
-              <label class="catalog-filter" title="Pokaż również niedostępne budowle"><input type="checkbox" id="show-planned"> Planowane</label><button id="context-clear" type="button" aria-label="Wróć do katalogu budowli" title="Wróć do katalogu">↶</button>
+              <div class="build-pager" id="build-pager" role="group" aria-label="Strony budowli" hidden>
+                <button id="build-previous" type="button" aria-label="Poprzednia strona" title="Poprzednia strona">‹</button>
+                <output id="build-page-label"></output>
+                <button id="build-next" type="button" aria-label="Następna strona" title="Następna strona">›</button>
+              </div>
+              <label class="catalog-filter" title="Pokaż planowane budowle"><input type="checkbox" id="show-planned" aria-label="Pokaż planowane budowle"><span aria-hidden="true">⌛</span></label><button id="context-clear" type="button" aria-label="Wróć do katalogu budowli" title="Wróć do katalogu">↶</button>
             </div>
             <div id="context-content" class="context-content">
               <div class="empty-context"><span>♜</span><b>Fortyfikacje i obrona</b><p>Wybierz budowlę z katalogu. Pozycje wyszarzone są zaplanowane, ale nie mają jeszcze zaimplementowanej mechaniki.</p></div>

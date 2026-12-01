@@ -25,7 +25,7 @@ function fixture(item,poor=false){
 try{
  for(let i=0;i<80;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,150));}
  browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
- for(const [width,height] of [[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800]]){
+ for(const [width,height] of [[2560,1440],[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800],[844,390],[800,360]]){
   const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:1}),page=await ctx.newPage(),errors=[];
   page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
   await page.goto(base,{waitUntil:"networkidle",timeout:60000});
@@ -86,4 +86,4 @@ try{
   await ctx.close();results.push(result);console.log(JSON.stringify({...result,failures:result.failures.slice(0,8),failureCount:result.failures.length}));
  }
 }finally{await browser?.close();server.kill();await writeFile(resolve(out,"report.json"),JSON.stringify(results,null,2));}
-assert.equal(results.length,7);assert.ok(results.every(r=>r.types===types.length&&!r.failures.length&&!r.errors.length),"Inspector matrix failed; see report.json");
+assert.equal(results.length,10);assert.ok(results.every(r=>r.types===types.length&&!r.failures.length&&!r.errors.length),"Inspector matrix failed; see report.json");

@@ -16,16 +16,16 @@ import {specialSpec} from "./special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "./simulation.ts";
 import {advanceCivilianWorld} from "./civilian-world.ts";
 import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,STORAGE_MODULE_COST,expandStorage,storageUsedSlots,depositResource,addStorage,removeStorage,getResourceTotal,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
-import {calculateRepairCost} from "./town-rules.ts";
+import {buildingCost,recruitCost,repairCost,siegeCost,storageExpansionCost,shortageMessage} from "./action-costs.ts";
 import {formationDestinations} from "./movement.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "./economy-rules.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "./grid.ts";
 import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,buildingAllowedTerrainForId} from "./placement.ts";
 import {unitCombatStats} from "./warfare.ts";
-import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,foodTotal} from "./game-definitions.ts";
+import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,UNIT_LIMIT,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,foodTotal} from "./game-definitions.ts";
 import {CombatSpatialIndex} from "./unit-ai.ts";
 
-const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=BUILD_LIMIT, MAX_ORDERS=64;
+const STEP=0.1, MAX_UNITS=UNIT_LIMIT, MAX_BUILDINGS=BUILD_LIMIT, MAX_ORDERS=64;
 const teamOf=side=>side===0?"player":side===1?"enemy":"faction:"+side;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -186,6 +186,7 @@ export function createGameSession(players,now=0,options={}){
   const storage=s.economy.logistics.storages.find(o=>o.id===parent?.id);
   if(!parent||parent.side!==s.side||!storage)fail("Wymagany własny magazyn.",403);
   if(owned(s.side,"building").length>=rules.maxBuildings)fail("Limit budynków.");
+  const shortage=shortageMessage(storageExpansionCost,s.stock);if(shortage)fail(shortage);
   const anchors=[parent,...owned(s.side,"building").filter(e=>e.storageParentId===parent.id)];
   let placement;
   for(const a of anchors){
@@ -200,7 +201,7 @@ export function createGameSession(players,now=0,options={}){
   const type=storage.type+"-module",rule=MATCH_BUILDINGS[type];
   const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:2,width:2,height:2,storageParentId:parent.id});
   if(!reserveBuildingFootprint(grid,e,placement))fail("Pole zajęte.");
-  if(!spendConstruction(s.economy,{...STORAGE_MODULE_COST,gold:0})){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
+  if(!spendConstruction(s.economy,{...storageExpansionCost,gold:0})){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
   // WASM operations reconcile the economy object; resolve the live storage again.
   expandStorage(s.economy.logistics.storages.find(o=>o.id===parent.id));entities.set(e.id,e);s.buildHistory.push(e.id);refreshEconomy(s);
  }
@@ -329,7 +330,7 @@ export function createGameSession(players,now=0,options={}){
    const engineer=find(c.engineer);if(!engineer||engineer.side!==side||engineer.type!=="engineers"||engineer.hp<=0)fail("Wymagany własny inżynier.",403);
    if(engineer.garrisonId||engineer.garrisonTargetId||engineer.siegeJobId||!isSiegeMachine(c.machine))fail("Nieprawidłowa budowa machiny.");
    if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");const spec=SIEGE_MACHINES[c.machine];
-   if(s.stock.wood<spec.wood||s.stock.gold<spec.gold)fail("Brak drewna lub złota.");
+   const shortage=shortageMessage(siegeCost(c.machine),s.stock);if(shortage)fail(shortage);
    const machine=spawn(c.machine,side,engineer);if(!machine||distance(machine,engineer)>75){if(machine)entities.delete(machine.id);fail("Brak miejsca na machinę przy inżynierze.");}
    if(!spendConstruction(s.economy,spec)){entities.delete(machine.id);fail("Brak surowców.");}
    orderStop(engineer);engineer.siegeJobId=machine.id;machine.siegeBuildRemaining=spec.seconds;machine.siegeEngineerId=engineer.id;refreshEconomy(s);return;
@@ -346,21 +347,23 @@ export function createGameSession(players,now=0,options={}){
    const placement=validateBuild(grid,[...entities.values()],{team:teamOf(side),stock:s.stock,worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory},scenarioHunting(scenario),c.building,c.x,c.y);
    if(!placement.ok)fail(placement.reason);
    if(placement.upgradeId){const wall=find(placement.upgradeId);if(!spendConstruction(s.economy,{wood:0,stone:5,gold:0}))fail("Brak kamienia.");wall.crenellated=true;wall.maxHealth+=100;wall.health+=100;refreshEconomy(s);return;}
-   const rule=MATCH_BUILDINGS[c.building];
+   const price=buildingCost(c.building);
    const e=buildingAt(c.building,side,placement.point.x,placement.point.y,false,placement);if(!e)fail("Pole zajęte lub niedostępne.");
-   if(!spendConstruction(s.economy,{wood:rule.wood,stone:rule.stone,gold:rule.gold,pitch:c.building==="tar-pit"?1:0})){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
+   if(!spendConstruction(s.economy,price)){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
    attachWorksite(s,e,placement?.source);s.buildHistory.push(e.id);refreshEconomy(s);return;
   }
   if(c.type==="recruit"){
+   if(c.quantity!==undefined&&(!Number.isInteger(c.quantity)||c.quantity<1||c.quantity>64))fail("Nieprawidłowa liczba jednostek.");
+   if(c.quantity>1){let recruited=0,error;for(let i=0;i<c.quantity;i++){try{command(side,{...c,quantity:1});recruited++;}catch(e){if(!(e instanceof MatchError))throw e;error=e;break;}}if(!recruited)throw error;return;}
    if(!has(MATCH_UNITS,c.unit))fail("Nieznany typ jednostki.");
    const recipe=MATCH_UNITS[c.unit],b=find(c.building);
    if(!b||b.side!==side||b.kind!=="building"||b.hp<=0||MATCH_BUILDINGS[b.type]?.source!==recipe.source)fail("Wymagany własny budynek rekrutacji.",403);
    if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");
-   const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
-   if(s.population-s.employed<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
+   const price=recruitCost(c.unit),shortage=shortageMessage(price,s.stock);if(shortage)fail(shortage);
+   if(s.population-s.employed<1)fail("Brak wolnych mieszkańców.");
    if(!s.economy.villagers.some(v=>v.status==="idle"))fail("Brak wolnego mieszkańca przy ognisku.");
    const recruited=spawn(c.unit,side,b);if(!recruited)fail("Brak miejsca przy budynku.");
-   if(!recruitFromCampfire(s.economy)){entities.delete(recruited.id);fail("Brak wolnego mieszkańca przy ognisku.");}debit(s,{gold:recipe.goldCost,...Object.fromEntries(req.map(r=>[r,1]))});return;
+   if(!recruitFromCampfire(s.economy)){entities.delete(recruited.id);fail("Brak wolnego mieszkańca przy ognisku.");}debit(s,price);return;
   }
   if(c.type==="output"){
    const b=find(c.building);
@@ -386,9 +389,9 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="repair"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.hp>=b.maxHp)fail("Nieprawidłowa naprawa.");
    if([...entities.values()].some(e=>e.side!==side&&e.kind==="unit"&&e.hp>0&&distance(e,b)<150))fail("Odpędź przeciwnika przed naprawą.");
-   const rule=MATCH_BUILDINGS[b.type],cost=calculateRepairCost(b.type==="keep"?{wood:0,stone:30,gold:0}:rule,b.hp,b.maxHp);
+   const cost=repairCost(b.type,b.hp,b.maxHp);
    if(!cost)fail("Nieprawidłowa naprawa.");const {wood,stone,gold}=cost;
-   if(s.stock.wood<wood||s.stock.stone<stone||s.stock.gold<gold)fail("Brak surowców na naprawę.");
+   const shortage=shortageMessage(cost,s.stock);if(shortage)fail(shortage);
    debit(s,{wood,stone,gold});b.hp=b.maxHp;return;
   }
   if(c.type==="demolish"){demolish(s,find(c.building),0.5);return;}

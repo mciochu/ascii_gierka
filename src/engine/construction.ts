@@ -6,6 +6,7 @@ import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlace
 import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,type SimulationState} from "./simulation.ts";
 import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,type Stock} from "./game-definitions.ts";
+import {buildingCost,costRows,shortageMessage} from "./action-costs.ts";
 import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
 export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
@@ -120,9 +121,10 @@ export function resolveProductionPlacement(grid:WorldGrid,entities:readonly Enti
 }
 
 
-export type BuildValidation={ok:false;reason:string}|{ok:true;point:WorldPoint;footprint?:FootprintPlacement;source?:WorldPoint;upgradeId?:string};
-export function validateBuild(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;maxBuildings?:number;territory?:number},hunting:readonly WorldPoint[],type:string,x:number,y:number):BuildValidation{
- const no=(reason:string):BuildValidation=>({ok:false,reason});
+type PlacementResult={ok:false;reason:string}|{ok:true;point:WorldPoint;footprint?:FootprintPlacement;source?:WorldPoint;upgradeId?:string};
+export type BuildValidation=PlacementResult&{cost:ReturnType<typeof costRows>;reasons:string[]};
+function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;maxBuildings?:number;territory?:number},hunting:readonly WorldPoint[],type:string,x:number,y:number):PlacementResult{
+ const no=(reason:string):PlacementResult=>({ok:false,reason});
  if(own.paused)return no("Gra jest wstrzymana.");
  if(!Number.isFinite(x)||!Number.isFinite(y))return no("Nieprawidłowe współrzędne.");
  const tile=worldToCell(grid,{x,y}),point=tile&&worldPositionForCell(grid,tile.col,tile.row);
@@ -133,26 +135,41 @@ export function validateBuild(grid:WorldGrid,entities:readonly EntityState[],own
  const onTile=(e:EntityState)=>e.gridCol===tile.col&&e.gridRow===tile.row;
  if(type==="crenellations"){
   const wall=buildings.find(e=>onTile(e)&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&!e.crenellated);
-  return wall&&own.stock.stone>=5?{ok:true,point,upgradeId:wall.id}:no("Blanki wymagają własnego muru i 5 kamienia.");
+  return wall?{ok:true,point,upgradeId:wall.id}:no("Blanki wymagają własnego muru bez blanków.");
  }
  if(!Object.hasOwn(MATCH_BUILDINGS,type)||type==="keep"||type==="moat"||type.endsWith("-module"))return no("Nieprawidłowa budowla.");
  const rule=MATCH_BUILDINGS[type]!;
  if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");
- if(own.stock.wood<rule.wood||own.stock.stone<rule.stone||own.stock.gold<rule.gold||type==="tar-pit"&&own.stock.pitch<1)return no("Brak surowców.");
+
  if((FORTIFICATION_BUILDING_IDS as readonly string[]).includes(type)){
   const bridge=type==="bridge"||type==="drawbridge";
-  if(!canPlaceFortification(grid,tile.col,tile.row,type as FortificationKind)||type==="moat-plan"&&!isDiggableTerrain(tile.terrain))return no("Niedostępny teren.");
   if(bridge&&!live.some(e=>onTile(e)&&e.fortificationKind==="moat"))return no("Most wymaga wykopanej fosy.");
+  if(!canPlaceFortification(grid,tile.col,tile.row,type as FortificationKind)||type==="moat-plan"&&!isDiggableTerrain(tile.terrain))return no("Niedostępny teren.");
   if(live.some(e=>e.kind==="unit"&&Math.hypot(e.x-point.x,e.y-point.y)<38||e.fortificationKind&&onTile(e)&&!(bridge&&e.fortificationKind==="moat")))return no("Pole zajęte.");
   return {ok:true,point};
  }
  if(type==="stairs"&&!buildings.some(e=>["wall-high","wall-low"].includes(e.fortificationKind??"")&&Math.hypot(e.x-point.x,e.y-point.y)<=grid.tileWidth*1.1))return no("Schody wymagają sąsiadującego własnego muru.");
+ if(type==="ox-tether"&&!own.worksites.some(w=>w.productionType==="quarry"&&Math.hypot(w.x-point.x,w.y-point.y)<=150))return no("Wymagany kamieniołom w pobliżu.");
  if(rule.production||rule.storage||type==="market"||type==="ox-tether"){
   const placement=resolveProductionPlacement(grid,live,own,hunting,type,point.x,point.y);
-  return placement?{ok:true,...placement,point}:no("Nieprawidłowy teren, zajęte pole lub brak źródła surowców.");
+  if(placement)return {ok:true,...placement,point};
+  const sourceKind=rule.production?PRODUCTION_RECIPES[rule.production].source:"none";
+  if(sourceKind!=="none"&&!findProductionSource(grid,hunting,rule.production!,point))return no("Brak wymaganego źródła: "+({"forest":"las","deer":"zwierzyna","stone":"kamień","iron":"żelazo","tar":"smoła","oasis":"oaza"} as Record<string,string>)[sourceKind]+".");
+  const fp=resolveFootprintPlacement(grid,tile.col,tile.row,rule,sourceKind==="oasis"?"oasis":buildingAllowedTerrainForId(type));
+  if(fp&&unitInsideFootprint(grid,live,fp))return no("Jednostka zajmuje teren budowy.");
+  return no("Pole zajęte lub niedostępne.");
+
  }
  const footprint=resolveFootprintPlacement(grid,tile.col,tile.row,rule,buildingAllowedTerrainForId(type));
- return footprint&&!unitInsideFootprint(grid,live,footprint)?{ok:true,point,footprint}:no("Pole zajęte lub niedostępne.");
+ if(footprint&&unitInsideFootprint(grid,live,footprint))return no("Jednostka zajmuje teren budowy.");
+ return footprint?{ok:true,point,footprint}:no("Pole zajęte lub niedostępne.");
+}
+
+export function validateBuild(grid:WorldGrid,entities:readonly EntityState[],own:Parameters<typeof validatePlacement>[2],hunting:readonly WorldPoint[],type:string,x:number,y:number):BuildValidation{
+ const price=buildingCost(type),cost=costRows(price??{},own.stock),shortage=price?shortageMessage(price,own.stock):"";
+ const placement=validatePlacement(grid,entities,own,hunting,type,x,y),reasons=[...(shortage?[shortage]:[]),...(!placement.ok?[placement.reason]:[])];
+ if(reasons.length)return {ok:false,reason:reasons.join(" · "),reasons,cost};
+ return {...placement,reasons,cost};
 }
 
 /** Contiguous 4-connected line, capped at the command queue capacity. */

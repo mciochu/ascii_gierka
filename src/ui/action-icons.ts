@@ -1,3 +1,4 @@
+import {RESOURCE_ICONS,UNIT_ICONS,HUD_ICONS} from "./hud-icons.ts";
 import {buildingIconPath} from "./building-icons.ts";
 // Inline SVG keeps HUD icons independent of installed fonts; the world remains ASCII.
 const shapes:Record<string,string>={
@@ -26,7 +27,8 @@ const shapes:Record<string,string>={
 const exact:Record<string,string>={"✋":"stop","➶":"move","■":"stop","♜":"shield","⚔":"weapons","＋":"plus","−":"minus","×":"close","╫":"gate","↘":"move","⚒":"hammer","Ⅱ":"pause","▶":"play","⌑":"siege","⟟":"siege","▰":"siege","▣":"siege",archers:"bow",crossbowmen:"bow","arab-archers":"bow","horse-archers":"horse",knights:"horse",spearmen:"spear",pikemen:"spear",laddermen:"ladder",engineers:"hammer",miners:"hammer"};
 export function createActionIcon(id:string,fallback="weapons"):SVGSVGElement{
  const building=buildingIconPath(id);
+ const explicit=id.startsWith("res:")?RESOURCE_ICONS[id.slice(4)]:id.startsWith("ui:")?HUD_ICONS[id.slice(3)]:UNIT_ICONS[id];
  const key=exact[id]??(/wall|crenellation/.test(id)?"wall":/gate|bridge/.test(id)?"gate":/moat/.test(id)?"water":/tower|keep|barracks/.test(id)?"castle":/chapel|church|cathedral/.test(id)?"church":/stockpile|granary|armory/.test(id)?"storage":/hovel|house|inn/.test(id)?"house":/market/.test(id)?"market":/fire|tar|brazier/.test(id)?"fire":/stairs|ladder/.test(id)?"ladder":/stables|horse/.test(id)?"horse":shapes[id]?id:fallback);
- const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("class","action-icon");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.7");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");
- const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",building??shapes[key]??shapes.weapons!);if(building)svg.classList.add("building-icon");svg.append(path);return svg;
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("class","action-icon");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.7");svg.setAttribute("stroke-linecap","square");svg.setAttribute("stroke-linejoin","miter");
+ const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",building??explicit??shapes[key]??shapes.weapons!);if(building)svg.classList.add("building-icon");svg.append(path);return svg;
 }

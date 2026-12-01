@@ -11,7 +11,7 @@ await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const results=[];
 try{
- for(const [width,height] of [[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800]]){
+ for(const [width,height] of [[2560,1440],[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800],[844,390],[800,360]]){
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1});
   const page=await context.newPage(), errors=[];
   page.on("pageerror",e=>errors.push(e.message));
@@ -26,30 +26,30 @@ try{
    await page.screenshot({path:resolve(out,width+"-game.png"),timeout:30000});
    result.loaded=true;
    if(scenario==="catalog"){
-    if(width<761){
-      const button=page.locator('button[data-mobile-panel="build"], button[data-mobile-panel-button="build"], button[data-mobile-target="build"], #mobile-build-button, #mobile-build').first();
-      if(await button.count()&&await button.isVisible())await button.click();
-    }
-    const ids=new Set(), failures=[], overflows=[];
-    for(const category of ["castle","industry","agriculture","town","weapons","food"]){
-     const tab=page.locator('[data-category="'+category+'"]');
-     if(!await tab.isVisible()){failures.push("hidden category "+category);continue;}
-     await tab.evaluate(b=>b.click());
-     for(let i=0;i<60;i++){
-      const items=await page.locator("[data-build-id]").evaluateAll(bs=>bs.map(b=>b.dataset.buildId));
-      if(!items.length){failures.push("empty category "+category);break;}
-      const dim=await page.locator("#context-content").evaluate(e=>({h:e.clientHeight,sh:e.scrollHeight,w:e.clientWidth,sw:e.scrollWidth}));
-      if(dim.sh>dim.h+2||dim.sw>dim.w+2)overflows.push({category,page:i,...dim});
-      for(const id of items)ids.add(id);
-      // Exercise one representative item on each page through real UI events.
-      await page.locator('[data-build-id="'+items[0]+'"]').evaluate(b=>b.click());
-      if(!(await page.locator("#mode-label").textContent()).includes("BUDOWANIE"))failures.push(items[0]);
-      const next=page.locator("#build-next");
-      if(!await next.isVisible()||await next.isDisabled())break;
-      await next.evaluate(b=>b.click());
+    const report=await page.evaluate(()=>{
+     const failures=[],overflows=[],ids=new Set(),panel=document.querySelector("#context-content"),dock=document.querySelector('#mobile-dock [data-mobile-panel="build"]');
+     if(innerWidth<761&&dock?.getClientRects().length)dock.click();
+     for(const category of ["castle","industry","agriculture","town","weapons","food"]){
+      const tab=document.querySelector('[data-category="'+category+'"]');
+      if(!tab?.getClientRects().length){failures.push("hidden category "+category);continue;}tab.click();
+      for(let i=0;i<60;i++){
+       const buttons=[...panel.querySelectorAll("[data-build-id]")];
+       if(!buttons.length){failures.push("empty category "+category);break;}
+       const dim=()=>({h:panel.clientHeight,sh:panel.scrollHeight,w:panel.clientWidth,sw:panel.scrollWidth});
+       const check=placement=>{const d=dim();if(d.sh>d.h+2||d.sw>d.w+2)overflows.push({category,page:i,placement,...d});};
+       check(false);
+       for(const button of buttons){ids.add(button.dataset.buildId);if(!button.querySelector(".cost-strip")?.textContent?.trim())failures.push("missing price "+button.dataset.buildId);if(button.scrollHeight>button.clientHeight+2||button.scrollWidth>button.clientWidth+2)overflows.push({category,page:i,item:button.dataset.buildId,kind:"tile overflow"});}
+       buttons[0].click();
+       if(!document.querySelector("#mode-label").textContent.includes("BUDOWANIE"))failures.push(buttons[0].dataset.buildId);
+       if(!panel.querySelector("#placement-cost")?.getClientRects().length)failures.push("no placement cost "+buttons[0].dataset.buildId);
+       check(true);
+       panel.querySelector(".placement-heading button")?.click();
+       const next=document.querySelector("#build-next");
+       if(!next?.getClientRects().length||next.disabled)break;next.click();
+      }
      }
-    }
-    result.catalogCount=ids.size;result.failures=failures;result.overflows=overflows;
+     return {catalogCount:ids.size,failures,overflows};
+    });Object.assign(result,report);
     await page.screenshot({path:resolve(out,width+"-catalog.png"),timeout:30000});
    }
   }catch(e){result.failure=String(e);try{await page.screenshot({path:resolve(out,width+"-failure.png"),timeout:10000});}catch{}}

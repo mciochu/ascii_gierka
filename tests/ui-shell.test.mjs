@@ -186,7 +186,7 @@ test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy"
   assert.match(html, /class="bottom-hud mobile-sheet-closed" data-mobile-panel="build"/);
   assert.match(html, /class="mobile-sheet-header"[\s\S]*id="mobile-sheet-close"/);
   assert.match(main, /function setMobilePanel\(/);
-  assert.match(main, /if \(panel === "selected"\) renderSelectionPanel\(\)/);
+  assert.match(main, /if \(panel === "selected"\)\{[^}]*renderSelectionPanel\(\)/);
   assert.match(main, /BRAK ZAZNACZENIA/);
   assert.match(main, /Nic nie zaznaczono/);
   assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed", String\(mobilePanMode\)\)/);
@@ -207,7 +207,7 @@ test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzanie
 });
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
-  assert.match(main,/function canPlaceBuildPreview\(/);assert.match(main,/function updateBuildPreview\(/);
+  assert.match(main,/const validation=previewValidation\(selectedBuildItemId,point\),valid=validation.ok/);assert.match(main,/function updateBuildPreview\(/);
   assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
   assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
   assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);

@@ -6,7 +6,7 @@ import { findGridPath, worldToCell, tileAt } from "../src/engine/grid.ts";
 import { resolveFootprintPlacement, reserveBuildingFootprint, buildingFootprintForId, buildingAllowedTerrainForId } from "../src/engine/placement.ts";
 import { createInitialLogistics } from "../src/engine/logistics.ts";
 import { CAMPFIRE, createSimulation } from "../src/engine/simulation.ts";
-import { selectDemoMap, activeMap, mapSaveKey, LEGACY_MAP } from "../src/maps/active-map.ts";
+import { selectDemoMap, activeMap, LEGACY_MAP } from "../src/maps/active-map.ts";
 await initializeMapOne();
 test("map 01 decoded from supplied map preserves the imported terrain counts",()=>{
  const g=createMapOneGrid(),counts={};
@@ -38,13 +38,11 @@ test("map 01 has nonoverlapping legal starting buildings, aligned logistics and 
   assert.ok(findGridPath(g,CAMPFIRE,target),key+" must be reachable");
  }
 });
-test("both demos keep their independent layout and save slot",()=>{
+test("both demos keep their independent layout",()=>{
  selectDemoMap(0);
  assert.equal(activeMap.id,0);
  assert.deepEqual({...CAMPFIRE},LEGACY_MAP.start.campfire);
  assert.equal(createInitialLogistics().storages[0].x,715);
- assert.equal(mapSaveKey(0),"dominium.save.v1");
- assert.equal(mapSaveKey(1),"dominium.save.map1.terrain2.v1");
  selectDemoMap(1);
  assert.equal(activeMap.id,1);
  assert.equal(createInitialLogistics().storages[0].x,2525);

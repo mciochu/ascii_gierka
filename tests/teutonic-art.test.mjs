@@ -5,7 +5,6 @@ import { Container, Graphics } from "pixi.js";
 import { drawTeutonicAsset, TEUTONIC_ASSET_KINDS, UNIT_SYMBOLS } from "../src/engine/teutonic-art.ts";
 import { addGlyph, applyGlyphClipBounds, clipGlyphRecord, setGlyphTreeTerrainLift } from "../src/engine/glyph.ts";
 import { unitSpawnPosition } from "../src/engine/unit-spawn.ts";
-import { expandLegacyUnitRecords } from "../src/engine/unit-save-migration.ts";
 
 test("ordinary troop types are drawn with one clear glyph", () => {
   for (const kind of ["spearman", "sergeant", "crossbowman", "archer", "cavalry", "villager", "banner-bearer"]) {
@@ -133,23 +132,7 @@ test("individual unit spawn positions are deterministic and never overlap", () =
 });
 
 
-test("legacy squad saves migrate to independent soldiers and retain individual orders", () => {
-  const migrated = expandLegacyUnitRecords([{
-    id: "guard", count: 3, x: 100, y: 200, health: 80,
-    moveTarget: { x: 500, y: 600 },
-    movementQueue: [{ x: 500, y: 600 }, { x: 700, y: 800 }]
-  }]);
-  assert.equal(migrated.length, 3);
-  assert.deepEqual(migrated.map((unit) => unit.id), ["guard", "guard-u2", "guard-u3"]);
-  assert.ok(migrated.every((unit) => unit.count === undefined));
-  assert.equal(new Set(migrated.map((unit) => unit.x + ":" + unit.y)).size, 3);
-  assert.deepEqual(migrated[0]?.moveTarget, { x: 500, y: 600 });
-  assert.notDeepEqual(migrated[1]?.moveTarget, migrated[0]?.moveTarget);
-  assert.ok(Array.isArray(migrated[2]?.movementQueue));
-  assert.equal(migrated[2]?.movementQueue.length, 2);
-  const enemyWave = expandLegacyUnitRecords([{ id: "bot-raiders-7", count: 2, x: 50, y: 60, health: 100 }]);
-  assert.deepEqual(enemyWave.map((unit) => unit.id), ["bot-raiders-7", "bot-raiders-7-u2"]);
-});
+
 
 
 test("building artwork uses compact silhouettes instead of dense repeated textures", () => {

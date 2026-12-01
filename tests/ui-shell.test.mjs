@@ -236,21 +236,19 @@ test("etap 4 udostępnia rynek ręczny i panel wyboru produkowanej broni", () =>
   assert.match(engine,/tradeAtMarket\(s.economy.logistics/);assert.match(engine,/site.outputVariant=c.resource/);
  });
 
-test("zapis wspólnej sesji zachowuje gospodarkę; stare zapisy nie są nadpisywane", () => {
+test("zapis wspólnej sesji zachowuje gospodarkę", () => {
   assert.match(engine,/sides:sides.map\(s=>\(\{\.\.\.s,campfire/);
   assert.match(engine,/Object.assign\(sides\[i\],record\)/);
-  assert.match(runtime,/dominium.session.v1/);assert.match(runtime,/Starsze zapisy pozostają zachowane/);
+  assert.match(runtime,/dominium.session.v1/);
  });
 
 
 
-test("wspólny format zapisu jest wersjonowany; zachowuje stare klucze", () => {
+test("wspólny format zapisu jest wersjonowany i niezależny od wycofanych formatów", () => {
   assert.match(engine,/version:1,scenario,rules,tick/);
   assert.match(engine,/raw.version!==1/);
   assert.match(runtime,/dominium.session.v1/);
-  assert.match(read("src/engine/unit-save-migration.ts"),/expandLegacyUnitRecords/);
   assert.doesNotMatch(runtime,/localStorage.removeItem/);
  });
 
-// Legacy save migration is a release gate, not a passing regression test.
-test.todo("migrate complete v1–v4 local saves into GameSession without losing state");
+

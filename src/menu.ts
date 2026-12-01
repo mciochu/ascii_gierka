@@ -4,6 +4,10 @@ import "./multiplayer/menu.css";
 import { installMultiplayerMenu } from "./multiplayer/menu";
 import {configureScenario,SCENARIO_CATALOG,type ScenarioId} from "./maps/session-scenarios";
 import {launchGameRuntime} from "./runtime/game-runtime";
+import {removeRetiredSaves} from "./runtime/retired-saves";
+
+// Storage may be disabled; old saves must not prevent starting a new game.
+try{removeRetiredSaves(window.localStorage);}catch{/* Unavailable browser storage. */}
 import { TERRAIN_RGB } from "./engine/minimap";
 import { initializeMapOne, createMapOneGrid } from "./maps/map-01";
 

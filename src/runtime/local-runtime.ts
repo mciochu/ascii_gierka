@@ -18,7 +18,7 @@ export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<GameR
   pause:value=>{advance();paused=value;return view();},
   speed:value=>{advance();rate=Math.max(20,Math.min(90,Math.round(value)));return rate;},
   save:()=>{advance();localStorage.setItem(key,JSON.stringify(session.checkpoint()));},
-  load:()=>{const raw=localStorage.getItem(key);if(!raw)throw Error("Brak zapisu wspólnego silnika. Starsze zapisy pozostają zachowane.");const next=createLocalSession(participants,{scenario,checkpoint:JSON.parse(raw)});session=next;clock=0;wall=performance.now();paused=false;return view();},
+  load:()=>{const raw=localStorage.getItem(key);if(!raw)throw Error("Brak zapisu tej rozgrywki.");const next=createLocalSession(participants,{scenario,checkpoint:JSON.parse(raw)});session=next;clock=0;wall=performance.now();paused=false;return view();},
   exit:async()=>{closed=true;location.reload();}
  };
  return runtime;

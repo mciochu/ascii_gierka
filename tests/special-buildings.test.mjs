@@ -7,7 +7,6 @@ import { buildingFootprintForId,resolveFootprintPlacement,reserveBuildingFootpri
 import { applyFortificationToTile,setFortificationGate,canPlaceFortification,removeFortificationFromTile } from "../src/engine/fortifications.ts";
 import { canRecruitUnit,RECRUITMENT_RECIPES,unitCombatStats } from "../src/engine/warfare.ts";
 import { attackRange,canStrike } from "../src/engine/unit-ai.ts";
-import { expandLegacyUnitRecords } from "../src/engine/unit-save-migration.ts";
 import { readFileSync } from "node:fs";
 
 test("every additional building has a unique catalog entry, valid cost, health and footprint",()=>{
@@ -63,7 +62,6 @@ test("guilds recruit specialists and never require a weapon or an idle worker le
     assert.ok(canRecruitUnit(type,1,0,"playing",recipe.goldCost));
     assert.equal(canRecruitUnit(type,0,0,"playing",recipe.goldCost),false);
     assert.equal(canRecruitUnit(type,1,0,"playing",recipe.goldCost-1),false);
-    assert.equal(expandLegacyUnitRecords([{id:"recruit-"+type+"-1",count:2,x:100,y:100}]).length,2);
   }
   assert.equal(unitCombatStats("engineers").damage,0);
   assert.equal(unitCombatStats("laddermen").damage,0);

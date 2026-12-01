@@ -82,3 +82,8 @@ Do not treat this increment as full singleplayer/multiplayer unification. No pro
 - Verification: 278 JS/TS tests passed, zero failed, three optional original source-map tests skipped, one explicit TODO for legacy save migration; five Rust tests passed. Typecheck, production build and WASM URL check passed. The preceding cleanup commit passed the six-check real WebSocket browser match.
 - Current checkpoint saves work; original v1-v4 saves remain preserved but are not yet migrated. The architecture cleanup is not a claim that every gameplay mechanic or release gate in the broader specification is complete.
 - Production main, running service and public gateway are unchanged. Remaining release gates include old-save migration, comprehensive feature/visual/performance and long-running network validation.
+
+## Ninth increment — legacy saves retired by owner decision
+- The project owner explicitly waived migration of pre-unification v1–v4 singleplayer saves. The historical save keys (original map, first imported map and terrain revision 2) are removed on startup of the new browser menu. No new session checkpoint, visual setting or unrelated storage key is deleted.
+- Removed unused legacy squad migration code and its obsolete compatibility tests, replaced the migration TODO with a regression test for exact-key cleanup and preservation of current saves. Current GameSession checkpoint format and save/load behavior are unchanged.
+- Legacy save migration is no longer a release gate. Other feature, visual, performance and network release gates remain. Production is unchanged until deployment.

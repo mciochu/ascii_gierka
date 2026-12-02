@@ -3,7 +3,7 @@ import {TILE_WIDTH,TILE_HEIGHT} from "./grid.ts";
 import type {BuildingGeometrySpec,BuildingSurface,BuildingSurfaceKind,Point3D} from "./building-geometry.ts";
 
 const S=0xb9a17c, W=0x8d6743, R=0x8b513a, T=0xbda16b, E=0x69543e, D=0x382d24, G=0x68834c, M=0x82919a, A=0xceae72;
-const types=["watchtower","towers","tower-defense","tower-square","tower-round","barracks","mercenary-post","mercenary-camp","engineer-guild","diggers-guild","stables","armory","dog-kennel","tar-pit","wolf-pit","braizer","oil-cauldron","stairs","stockpile","woodcutter","quarry","ox-tether","iron-mine","pitch-worker","market","granary","hunter","apple-orchard","dairy-farm","wheat-farm","hop-farm","hovel","chapel","church","cathedral","apothecary","well","water-pot","good","bad","good-things","bad-things","bowyer","poleturner","blacksmith","tanner","armourer","mill","bakery","brewery","inn","wall-high","wall-low","gate-small","gate-large","bridge","drawbridge","moat","moat-plan"] as const;
+const types=["watchtower","towers","tower-defense","tower-square","tower-round","barracks","mercenary-post","mercenary-camp","engineer-guild","diggers-guild","stables","armory","dog-kennel","tar-pit","wolf-pit","braizer","oil-cauldron","stairs","stockpile","woodcutter","quarry","ox-tether","iron-mine","pitch-worker","market","granary","hunter","apple-orchard","dairy-farm","wheat-farm","hop-farm","hovel","chapel","church","cathedral","apothecary","well","water-pot","good","bad","good-things","bad-things","bowyer","poleturner","blacksmith","tanner","armourer","mill","bakery","brewery","inn","wall-high","wall-low","crenellations","gate-small","gate-large","bridge","drawbridge","moat","moat-plan"] as const;
 export const ARCHITECTURAL_TYPES:readonly string[]=Object.freeze([...types]);
 const known=new Set<string>(types);
 const cache=new Map<string,BuildingGeometrySpec>();
@@ -350,6 +350,17 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    if(crenellated){
      const step=high?.25:.34,merlon=high?.12:.16;
      for(let x=0;x<1-1e-6;x+=step)box(x,.76,Math.min(1,x+merlon),1,h,h+u*(high?.13:.06),S);
+   }
+   break;
+ }
+ case "crenellations":{
+   // A standalone one-cell battlement: solid masonry body with an open
+   // rhythm of raised merlons and evenly spaced crenels across the crown.
+   const h=u;
+   stone(0,0,1,1,h);
+   const merlonWidth=.16,gap=.09,start=.025;
+   for(let x=start;x<1-1e-6;x+=merlonWidth+gap){
+     box(x,.02,Math.min(.99,x+merlonWidth),.98,h,h+u*.19,S);
    }
    break;
  }

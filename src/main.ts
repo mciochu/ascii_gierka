@@ -103,6 +103,7 @@ type PointerSession = {
   moved: boolean;
   additive: boolean;
   toggle: boolean;
+  startedAt:number;
   direction?:"up"|"right"|"down"|"left";
   nextRotate?:number;
 };
@@ -1059,7 +1060,7 @@ canvas.addEventListener("pointerdown", (event) => {
   if (touchGesture.size || pointerSession || ![0,1,2].includes(event.button)) return;
   const kind = event.button === 2 ? "context" : event.button === 1 ? "pan" : "select";
   const session: PointerSession = {pointerId:event.pointerId,kind,startX:event.clientX,startY:event.clientY,
-    lastX:event.clientX,lastY:event.clientY,moved:false,additive:event.shiftKey,toggle:event.ctrlKey||event.metaKey};
+    lastX:event.clientX,lastY:event.clientY,moved:false,additive:event.shiftKey,toggle:event.ctrlKey||event.metaKey,startedAt:event.timeStamp};
   pointerSession = session;
   canvas.setPointerCapture(event.pointerId);
   if (kind === "context") holdTimer=window.setTimeout(()=>showContextGesture(session),INPUT_THRESHOLDS.contextHold);
@@ -1140,7 +1141,8 @@ function finishPointer(event: PointerEvent): void {
   gestureMenu.hidden = true;
   if (session.kind === "pan") {canvas.style.cursor="default";return;}
   if (session.kind === "context") {
-    if (session.moved || pointDistance(point,start)>=INPUT_THRESHOLDS.contextDirection)return;
+    if(session.direction||event.timeStamp-session.startedAt>=INPUT_THRESHOLDS.contextHold||
+      pointDistance(point,start)>=INPUT_THRESHOLDS.contextDirection)return;
     if(document.elementFromPoint(point.x,point.y)!==canvas)return;
     if(inputSettings.profile==="modern"&&mode!=="build"&&mode!=="demolish"){
       handleLeftClick(point.x,point.y,event.shiftKey,false,"order");

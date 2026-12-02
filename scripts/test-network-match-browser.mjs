@@ -12,6 +12,7 @@ const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4399/dominium/",out=resol
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const errors=[],checks=[];
+const controlsOnly=process.env.DOMINIUM_MATCH_CONTROLS_ONLY==="1";
 async function newContext(width,height,touch=false){
  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch,isMobile:touch});
  if(process.env.DOMINIUM_HEADLESS_FPS)await context.addInitScript(fps=>{
@@ -25,9 +26,12 @@ async function newContext(width,height,touch=false){
 }
 async function open(width,height,nick){
  const touch=width<500,context=await newContext(width,height,touch),page=await context.newPage();
- const c={page,state:null,touch};
+ const c={page,state:null,touch,sent:[],rejections:[]};
  page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
- page.on("websocket",socket=>socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);}catch{}}));
+ page.on("websocket",socket=>{
+  socket.on("framesent",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="command")c.sent.push(data.command);}catch{}});
+  socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);else if(data.kind==="ack"&&!data.ok)c.rejections.push(data.message);}catch{}});
+ });
  await page.goto(base,{waitUntil:"domcontentloaded"});
  if(nick==="Host PvP"){await page.locator("#demo-maps-button").click();await page.locator("#session-mode").selectOption("remote");await page.locator("#local-ai").selectOption("0");await page.locator("[data-demo-map=\"0\"]").click();assert.equal(await page.locator("#mp-map").inputValue(),"frontier-balanced");assert.equal(await page.locator("#mp-size").inputValue(),"200");assert.equal(await page.locator("#mp-ai").inputValue(),"0");}else await page.locator("#multiplayer-button").click();
  await page.locator("#mp-nick").fill(nick);
@@ -37,13 +41,21 @@ async function until(fn,timeout=20000){const start=Date.now();while(Date.now()-s
 function own(c,type){return c.state.entities.find(e=>e.side===c.state.self&&e.type===type);}
 async function clickWorld(c,x,y,button="left"){
  const keep=own(c,"keep"),r=await c.page.locator("#map-viewport canvas").first().boundingBox();
- const zoom=c.touch?Number((await c.page.locator("#zoom-label").textContent()).replace("%",""))/100:1;
+ const zoom=Number((await c.page.locator("#zoom-label").textContent()).replace("%",""))/100;
  const px=r.x+r.width/2+(x-keep.x)*zoom,py=r.y+r.height/2+(y-keep.y)*zoom;
  assert.ok(px>=r.x&&px<r.x+r.width&&py>=r.y&&py<r.y+r.height,"target outside canvas");
- if(c.touch)await c.page.touchscreen.tap(Math.round(px),Math.round(py));else await c.page.mouse.click(px,py,{button});
+ if(c.touch)await c.page.touchscreen.tap(Math.round(px),Math.round(py));
+ else if(button==="right"){
+  const cdp=await c.page.context().newCDPSession(c.page),timestamp=Date.now()/1000;
+  const event={x:px,y:py,button:"right",clickCount:1};
+  await cdp.send("Input.dispatchMouseEvent",{...event,type:"mousePressed",buttons:2,timestamp});
+  await cdp.send("Input.dispatchMouseEvent",{...event,type:"mouseReleased",buttons:0,timestamp:timestamp+.035});
+  await cdp.detach();
+ }else await c.page.mouse.click(px,py,{button});
 }
 try{
  // Actual local browser uses the same inspector and world coordinates as the online match.
+ if(!controlsOnly){
  const localContext=await newContext(1440,900),localPage=await localContext.newPage();
  localPage.on("pageerror",e=>errors.push(e.message));localPage.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
  await localPage.goto(base,{waitUntil:"domcontentloaded"});await localPage.locator("#demo-maps-button").click();await localPage.locator("#local-ai").selectOption("0");await localPage.locator('[data-demo-map="0"]').click();
@@ -58,6 +70,7 @@ try{
  await localPage.locator("#options-button").click();await localPage.locator("[data-dialog-action=load]").click();await localPage.locator("#dialog-overlay").waitFor({state:"hidden"});assert.equal(await readGold(),savedGold);
  if(process.env.DOMINIUM_MATCH_SCREENSHOTS==="1")await localPage.screenshot({path:resolve(out,"shared-local.png")});
  await localPage.keyboard.up("v");await localContext.close();checks.push("local shared recruitment and checkpoint save/load");
+ }
  const a=await open(1366,768,"Host PvP"),b=await open(390,844,"Gość PvP");
  await a.page.locator("#mp-name").fill("Test meczu");await a.page.locator("#mp-private").check();await a.page.locator("#mp-create button").click();
  await a.page.locator("#mp-lobby").waitFor({state:"visible"});const code=(await a.page.locator("#mp-room-code").textContent()).trim();
@@ -68,11 +81,14 @@ try{
  if(process.env.DOMINIUM_MATCH_SCREENSHOTS==="1"){
   await a.page.screenshot({path:resolve(out,"match-desktop.png")});await b.page.screenshot({path:resolve(out,"match-mobile.png")});
  }
- const barracks=own(a,"barracks"),before=a.state.entities.filter(e=>e.side===0&&e.type==="archers").length;
- await clickWorld(a,barracks.x,barracks.y);await a.page.locator("[data-net-recruit=archers]").click();
- await until(()=>b.state.entities.filter(e=>e.side===0&&e.type==="archers").length===before+1);checks.push("recruitment visible to opponent");
+ if(!controlsOnly){
+  const barracks=own(a,"barracks"),before=a.state.entities.filter(e=>e.side===0&&e.type==="archers").length;
+  await clickWorld(a,barracks.x,barracks.y);await a.page.locator("[data-net-recruit=archers]").click();
+  await until(()=>b.state.entities.filter(e=>e.side===0&&e.type==="archers").length===before+1);checks.push("recruitment visible to opponent");
+ }
  const keep=own(a,"keep"),grid=createScenarioGrid();
  for(const e of a.state.entities.filter(e=>e.kind==="building")){const col=Math.floor((e.x-e.size*12.5)/25),row=Math.floor((e.y-e.size*12.5)/25);for(let y=row;y<row+e.size;y++)for(let x=col;x<col+e.size;x++){const t=grid.tiles[y*grid.columns+x];if(t){t.walkable=false;t.structureId=e.id;}}}
+ if(!controlsOnly){
  let location;
  for(let dy=-225;dy<=225&&!location;dy+=25)for(let dx=-250;dx<=250&&!location;dx+=25){
   const t=worldToCell(grid,{x:keep.x+dx,y:keep.y+dy});if(!t)continue;
@@ -82,17 +98,26 @@ try{
  assert.ok(location);const homes=a.state.entities.filter(e=>e.side===0&&e.type==="hovel").length;
  await a.page.locator("[data-category=town]").click();for(let i=0;i<20&&!await a.page.locator("[data-build-id=hovel]").count();i++){await a.page.locator("#build-next").click();}await a.page.locator("[data-build-id=hovel]").click({force:true});await clickWorld(a,location.x,location.y);
  await until(()=>b.state.entities.filter(e=>e.side===0&&e.type==="hovel").length===homes+1);checks.push("building and resource isolation");
+ }
  // A desktop player issues a real canvas movement order; the mobile peer observes it.
  await a.page.locator("#options-button").click();
  await a.page.locator('[data-input-setting="profile"]').selectOption("modern");
  await a.page.locator("#dialog-close").click();
- const unit=own(a,"spearmen"),initial={x:unit.x,y:unit.y},beforeTick=a.state.tick;
+ if(!await a.page.locator("body").evaluate(el=>el.classList.contains("map-flattened")))await a.page.locator("#flatten-camera").click();
+ await a.page.locator("#reset-camera").click();
+ const unit=own(a,"spearmen"),beforeTick=a.state.tick,positions=new Map(a.state.entities.map(e=>[e.id,e]));
  await clickWorld(a,unit.x,unit.y);
+ assert.equal(await a.page.locator("#selected-count").textContent(),"1","mouse selected one unit");
  const target=a.state.entities.find(e=>e.side===0&&e.type==="keep");
  let dest;
  for(let dx=125;dx<=250&&!dest;dx+=25)for(let dy=50;dy<=150&&!dest;dy+=25){const t=worldToCell(grid,{x:target.x+dx,y:target.y+dy});if(t?.walkable&&!a.state.entities.some(e=>Math.hypot(e.x-(target.x+dx),e.y-(target.y+dy))<30))dest={x:target.x+dx,y:target.y+dy};}
  assert.ok(dest);await clickWorld(a,dest.x,dest.y,"right");
- await until(()=>b.state.tick>beforeTick&&b.state.entities.some(e=>e.id===unit.id&&Math.hypot(e.x-initial.x,e.y-initial.y)>20));checks.push("modern mouse movement replicated");
+ await until(()=>a.sent.some(c=>c.type==="move")).catch(async()=>{throw Error("No modern mouse move sent: "+await a.page.locator("#status-message").textContent());});
+ const sent=a.sent.find(c=>c.type==="move"),initial=positions.get(sent.ids[0]);
+ assert.ok(initial,"mouse order refers to an existing unit");
+ await until(()=>b.state.tick>beforeTick&&b.state.entities.some(e=>e.id===initial.id&&Math.hypot(e.x-initial.x,e.y-initial.y)>20))
+  .catch(async()=>{throw Error("Move not replicated: "+JSON.stringify({sent,rejections:a.rejections,status:await a.page.locator("#status-message").textContent()}));});
+ checks.push("modern mouse movement replicated");
  await b.page.locator("#flatten-camera").tap();await b.page.locator("#reset-camera").tap();
  const mobileKeep=own(b,"keep"),mobileLord=own(b,"lord");
  await clickWorld(b,mobileLord.x,mobileLord.y);

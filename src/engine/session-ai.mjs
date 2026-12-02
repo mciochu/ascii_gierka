@@ -35,8 +35,6 @@ function planCastle(view,keep,buildings,units,stock,threat,submit){
   const stairs=buildings.filter(b=>b.type==="stairs");
   const wall=walls.find(w=>!stairs.some(s=>adjacent(s,w)));
   if(wall&&stairs.length<2&&submit({type:"build",building:"stairs",...offset(wall,-CELL*x,-CELL*y)}))return true;
-  const unprotected=walls.find(w=>!w.crenellated&&units.some(u=>u.garrisonId===w.id));
-  if(unprotected&&stock.stone>=40&&submit({type:"build",building:"crenellations",x:unprotected.x,y:unprotected.y}))return true;
  }
  const diggers=units.filter(u=>canWorkMoat(u.type)&&!u.garrisonId&&!u.siegeJobId)
   .sort((a,b)=>distance(a,front)-distance(b,front));

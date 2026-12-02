@@ -13,7 +13,8 @@ const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disab
 const results=[];
 try{
  const sizes=scenario==="controls"?[[1920,1080],[1366,768],[2560,1440],[360,800],[390,844],[412,915],[844,390],[1024,768]]:[[2560,1440],[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800],[844,390],[800,360]];
- for(const [width,height] of sizes){
+ const selectedSizes=process.env.DOMINIUM_CONTROLS_WIDTHS?.split(",").map(Number);
+ for(const [width,height] of sizes.filter(([width])=>!selectedSizes||selectedSizes.includes(width))){
   const touch=scenario==="controls"&&(width<=760||height===390);
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:touch?2:1,hasTouch:touch,isMobile:touch});
   if(process.env.DOMINIUM_HEADLESS_FPS)await context.addInitScript(fps=>{

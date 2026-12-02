@@ -877,7 +877,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .mobile-dock { gap: 1px; padding-left: 3px; padding-right: 3px; }
   .mobile-dock button small { font-size: 6px; }
 }
-@media (max-width: 940px) and (min-width: 761px) {
+@media (max-width: 940px) and (min-width: 761px) and (hover:hover), (max-width: 940px) and (min-width: 761px) and (min-height:501px) {
   .mobile-dock { display: none; }
   .mobile-sheet-header { display: none; }
   .topbar { flex-wrap: nowrap; }

@@ -127,7 +127,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .dialog-actions button,.dialog-content select,.effulgence-options select { min-height:36px; font:600 13px var(--ui); }
 .hud-reveal { font:600 13px var(--ui); }
 .gesture-menu span,.gesture-menu b { font:10px var(--ui); }
-@media (min-width:761px) and (max-width:1100px) {
+@media (min-width:761px) and (max-width:1100px) and (hover:hover), (min-width:761px) and (max-width:1100px) and (min-height:501px), (min-width:761px) and (max-width:1100px) and (min-width:1025px) {
   .topbar { gap:6px; padding:0 7px; }
   .brand-copy { display:none; }
   .resource,.resource:nth-child(3),.resource:nth-child(4) { min-width:64px; padding:4px 5px; gap:3px; }
@@ -231,7 +231,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .build-item b { font-size:12px; }
   .build-item small { font-size:11px; }
 }
-@media (min-width:761px) and (max-width:1100px) {
+@media (min-width:761px) and (max-width:1100px) and (hover:hover), (min-width:761px) and (max-width:1100px) and (min-height:501px), (min-width:761px) and (max-width:1100px) and (min-width:1025px) {
   .scribe-panel { overflow:auto; }
 }
 @media (max-width:760px), (hover:none) and (max-width:1024px) and (max-height:500px) {
@@ -249,7 +249,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media (min-width:1101px) {
   .bottom-hud { grid-template-columns:minmax(168px,14%) minmax(0,1fr) 172px minmax(220px,19%); }
 }
-@media (min-width:761px) and (max-width:1100px) {
+@media (min-width:761px) and (max-width:1100px) and (hover:hover), (min-width:761px) and (max-width:1100px) and (min-height:501px), (min-width:761px) and (max-width:1100px) and (min-width:1025px) {
   .bottom-hud { grid-template-columns:156px minmax(0,1fr) 152px minmax(165px,20%); }
 }
 
@@ -467,7 +467,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .context-panel:has(.orders-inspector) #context-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bottom-hud .scribe-panel { overflow: clip; }
 .bottom-hud .scribe-tools { min-height: 0; overflow: visible; }
-@media (min-width:761px) and (max-width:1100px) {
+@media (min-width:761px) and (max-width:1100px) and (hover:hover), (min-width:761px) and (max-width:1100px) and (min-height:501px), (min-width:761px) and (max-width:1100px) and (min-width:1025px) {
   .bottom-hud .tool-stack button { height: 28px; min-height: 0; }
 }
 @media (max-width:760px) and (max-height:450px), (hover:none) and (max-width:1024px) and (max-height:450px) {
@@ -481,7 +481,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .building-inspector .market-row > span { flex-direction: row; }
 .building-inspector .market-thresholds { margin: 0; }
 
-@media (min-width:761px) and (max-width:1100px) {
+@media (min-width:761px) and (max-width:1100px) and (hover:hover), (min-width:761px) and (max-width:1100px) and (min-height:501px), (min-width:761px) and (max-width:1100px) and (min-width:1025px) {
   .bottom-hud .tool-stack { gap: 2px; }
 }
 
@@ -557,11 +557,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .order-grid button:has(.cost-strip){min-height:74px}.order-grid button .cost-strip{font-size:9px;gap:1px 3px}.order-grid button .cost-chip .action-icon{width:11px;height:11px}
 .category-dials .action-icon,.tool-stack .action-icon,.mobile-dock .action-icon{width:24px;height:24px}
 @media (max-width:760px), (hover:none) and (max-width:1024px) and (max-height:500px) {.topbar{height:calc(124px + env(safe-area-inset-top));min-height:calc(124px + env(safe-area-inset-top));grid-template-rows:76px 38px}.resources{grid-template-columns:repeat(3,minmax(0,1fr))}.game-shell{height:calc(100dvh - 124px - env(safe-area-inset-top))}.sim-clock{gap:2px 5px}.context-content.build-catalog{--build-tile-width:92px;--build-tile-height:82px}.bottom-hud[data-mobile-panel="build"]:has(.build-placement){height:min(240px,55dvh)}.order-grid button:has(.cost-strip){min-height:100px}.bottom-hud[data-mobile-panel="selected"]:has(.order-grid:not([hidden]) .cost-strip){height:min(250px,60dvh)}}
-@media(max-height:500px) and (min-width:761px){.brand{display:none}.topbar{gap:4px;padding:0 4px}.resource{min-width:0;padding:3px}.resource small{font-size:9px}.resource b{font-size:12px}.sim-clock{gap:4px}.context-content.build-catalog{--build-tile-height:74px;--build-tile-width:100px}.build-catalog .build-item .build-glyph .building-icon{width:27px;height:27px}}
+@media (max-height:500px) and (min-width:761px) and (hover:hover), (max-height:500px) and (min-width:761px) and (min-width:1025px) {.brand{display:none}.topbar{gap:4px;padding:0 4px}.resource{min-width:0;padding:3px}.resource small{font-size:9px}.resource b{font-size:12px}.sim-clock{gap:4px}.context-content.build-catalog{--build-tile-height:74px;--build-tile-width:100px}.build-catalog .build-item .build-glyph .building-icon{width:27px;height:27px}}
 .order-grid button .cost-chip,.order-grid button .cost-chip span{font:600 10px/1.1 var(--mono)}
 .order-grid button .session-action-reason{font-size:9px}
 .order-grid button:has(.cost-strip){min-height:78px}
-@media(min-width:761px) and (max-width:1000px){.order-grid button .cost-strip{gap:2px}.order-grid button .cost-chip,.order-grid button .cost-chip span{font-size:9px}.order-grid button .session-action-reason{font-size:8px}.order-grid button:has(.cost-strip){min-height:90px}}
+@media (min-width:761px) and (max-width:1000px) and (hover:hover), (min-width:761px) and (max-width:1000px) and (min-height:501px) {.order-grid button .cost-strip{gap:2px}.order-grid button .cost-chip,.order-grid button .cost-chip span{font-size:9px}.order-grid button .session-action-reason{font-size:8px}.order-grid button:has(.cost-strip){min-height:90px}}
 @media (max-width:760px), (hover:none) and (max-width:1024px) and (max-height:500px) {.order-grid button:has(.cost-strip){min-height:96px}}
 
 .order-grid button .cost-chip{white-space:normal;flex-wrap:wrap;justify-content:center;line-height:1.1}.order-grid button .cost-strip{gap:2px;max-width:100%}.order-grid button .cost-chip span{white-space:normal;overflow-wrap:anywhere}
@@ -575,7 +575,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
  .bottom-hud[data-mobile-panel="build"]:has(.build-placement) .build-categories,.bottom-hud[data-mobile-panel="build"]:has(.build-placement) .mobile-sheet-header{display:none}
  .bottom-hud[data-mobile-panel="build"]:has(.build-placement) .context-panel{grid-row:1}
 }
-@media(min-width:761px) and (max-height:500px){
+@media (min-width:761px) and (max-height:500px) and (hover:hover), (min-width:761px) and (max-height:500px) and (min-width:1025px) {
  .bottom-hud:has(.build-placement){height:180px;flex-basis:180px}
  .context-content.build-placement{gap:4px}
  .placement-heading .action-icon{width:26px;height:26px}
@@ -584,7 +584,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .recruit-quantity{min-height:30px;background:#23271e;color:#efdeaf;border:1px solid #68694f;border-radius:4px;flex-shrink:0}
 /* Short landscape screens give the selected object the full width instead
    of squeezing five actions between the catalog, reports and minimap. */
-@media(min-width:761px) and (max-width:1000px) and (max-height:500px){
+@media (min-width:761px) and (max-width:1000px) and (max-height:500px) and (hover:hover) {
  .bottom-hud:has(.orders-inspector){grid-template-columns:minmax(0,1fr);height:180px;flex-basis:180px}
  .bottom-hud:has(.orders-inspector)>.build-categories,.bottom-hud:has(.orders-inspector)>.scribe-panel,.bottom-hud:has(.orders-inspector)>.minimap-panel{display:none}
  .bottom-hud:has(.orders-inspector)>.context-panel{grid-column:1;grid-row:1}
@@ -595,7 +595,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
  .session-detail-grid>div{min-height:45px}
  .session-market-controls{gap:4px}
 }
-@media(min-width:761px) and (max-width:1000px) and (max-height:500px){
+@media (min-width:761px) and (max-width:1000px) and (max-height:500px) and (hover:hover) {
  .bottom-hud:has(.orders-inspector .session-market-controls:not([hidden])){height:194px;flex-basis:194px}
 }
 
@@ -618,6 +618,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .map-tools { display:grid; grid-template-columns:repeat(7,minmax(44px,1fr)); gap:3px; }
   .map-tools #mode-label { grid-column:1/-1; margin:0; font-size:9px; line-height:11px; }
   .map-tools button { width:100%; }
+}
+@media (hover:none) and (max-width:1024px) and (max-height:500px) {
+  .topbar { height:calc(88px + env(safe-area-inset-top)); min-height:calc(88px + env(safe-area-inset-top)); grid-template-rows:40px 32px; }
+  .resources { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .game-shell { height:calc(100dvh - 88px - env(safe-area-inset-top)); }
 }
 .selection-tools { display:flex; flex-wrap:wrap; gap:4px; padding-block:4px; }
 .selection-tools button { color:inherit; border:1px solid #77705d; border-radius:4px; background:#25291f; padding:4px 8px; }

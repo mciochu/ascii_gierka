@@ -41,6 +41,9 @@ try{
     const x=Math.round(r.x+r.width*.5),y=Math.round(r.y+r.height*.46);
     if(touch){
      await page.locator("#mobile-dock").waitFor({state:"visible"});
+     assert.ok(await page.locator(".map-tools button").evaluateAll(buttons=>buttons.every(button=>{
+      const bounds=button.getBoundingClientRect();return bounds.width>=44&&bounds.height>=44&&bounds.right<=innerWidth+.5;
+     })));
      const cdp=await context.newCDPSession(page);
      const send=(type,touchPoints)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
      await send("touchStart",[{x,y,id:1}]);await send("touchMove",[{x:x+50,y,id:1}]);await send("touchEnd",[]);

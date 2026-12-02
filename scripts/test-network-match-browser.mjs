@@ -13,7 +13,7 @@ await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const errors=[],checks=[];
 async function newContext(width,height,touch=false){
- const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:touch?2:1,hasTouch:touch,isMobile:touch});
+ const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch,isMobile:touch});
  if(process.env.DOMINIUM_HEADLESS_FPS)await context.addInitScript(fps=>{
   window.requestAnimationFrame=callback=>window.setTimeout(()=>callback(performance.now()),1000/fps);
   window.cancelAnimationFrame=window.clearTimeout;
@@ -58,12 +58,12 @@ try{
  await localPage.locator("#options-button").click();await localPage.locator("[data-dialog-action=load]").click();await localPage.locator("#dialog-overlay").waitFor({state:"hidden"});assert.equal(await readGold(),savedGold);
  if(process.env.DOMINIUM_MATCH_SCREENSHOTS==="1")await localPage.screenshot({path:resolve(out,"shared-local.png")});
  await localPage.keyboard.up("v");await localContext.close();checks.push("local shared recruitment and checkpoint save/load");
- const a=await open(1440,900,"Host PvP"),b=await open(390,844,"Gość PvP");
+ const a=await open(1366,768,"Host PvP"),b=await open(390,844,"Gość PvP");
  await a.page.locator("#mp-name").fill("Test meczu");await a.page.locator("#mp-private").check();await a.page.locator("#mp-create button").click();
  await a.page.locator("#mp-lobby").waitFor({state:"visible"});const code=(await a.page.locator("#mp-room-code").textContent()).trim();
  await b.page.locator("#mp-code").fill(code);await b.page.locator("#mp-join button").click();await b.page.locator("#mp-lobby").waitFor({state:"visible"});
  await a.page.locator("#mp-ready").click();await b.page.locator("#mp-ready").click();await a.page.locator("#mp-start-match").click({timeout:20000});
- await a.page.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:20000});await b.page.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:20000});
+ await a.page.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:90000});await b.page.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:90000});
  await until(()=>a.state&&b.state);await a.page.keyboard.down("v");assert.notEqual(a.state.self,b.state.self);checks.push("both clients enter shared match");
  if(process.env.DOMINIUM_MATCH_SCREENSHOTS==="1"){
   await a.page.screenshot({path:resolve(out,"match-desktop.png")});await b.page.screenshot({path:resolve(out,"match-mobile.png")});

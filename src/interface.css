@@ -609,8 +609,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media (max-width:760px), (hover:none) and (max-width:1024px) and (max-height:500px) {
   .mobile-dock button { min-height:44px; padding-inline:0; }
   .mobile-dock button small { font-size:clamp(7px,2.1vw,10px); }
+  .map-toolbar { height:44px; min-height:44px; flex-basis:44px; }
   .map-tools button { min-width:44px; min-height:44px; }
   #confirm-touch-build { min-width:44px; min-height:44px; }
+}
+@media (max-width:480px) {
+  .map-toolbar { height:64px; min-height:64px; flex-basis:64px; padding-inline:6px; }
+  .map-tools { display:grid; grid-template-columns:repeat(7,minmax(44px,1fr)); gap:3px; }
+  .map-tools #mode-label { grid-column:1/-1; margin:0; font-size:9px; line-height:11px; }
+  .map-tools button { width:100%; }
 }
 .selection-tools { display:flex; flex-wrap:wrap; gap:4px; padding-block:4px; }
 .selection-tools button { color:inherit; border:1px solid #77705d; border-radius:4px; background:#25291f; padding:4px 8px; }

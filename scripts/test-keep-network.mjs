@@ -37,9 +37,9 @@ try{
  await cmd(h,{type:"garrison",ids:[lord.id],building:k.id,point:{x:k.x+37.5,y:k.y+12.5}});
  await until(()=>Math.hypot(entity(h,lord.id).x-lord.x,entity(h,lord.id).y-lord.y)>40,"roof movement");
  await until(()=>Math.hypot(entity(h,lord.id).x-k.x-37.5,entity(h,lord.id).y-k.y-12.5)<1,"roof target");
- await cmd(h,{type:"move",ids:[lord.id],x:k.x+12.5,y:k.y+212.5});
+ await cmd(h,{type:"move",ids:[lord.id],x:k.x+12.5,y:k.y+162.5});
  await until(()=>entity(h,lord.id)?.platformId===undefined,"descent");
- await until(()=>Math.hypot(entity(h,lord.id).x-k.x-12.5,entity(h,lord.id).y-k.y-212.5)<25,"ground target");
+ await until(()=>Math.hypot(entity(h,lord.id).x-k.x-12.5,entity(h,lord.id).y-k.y-162.5)<25,"ground target");
  assert.ok(h.delta>0&&g.delta>0);assert.ok(clients.every(c=>c.heights.every(z=>z===75)));assert.deepEqual(h.errors,[]);assert.deepEqual(g.errors,[]);
  log.push("roof movement and descent via real transport; both clients receive deltas");
  console.log(JSON.stringify({ok:true,checks:log,hostDeltas:h.delta,guestDeltas:g.delta}));

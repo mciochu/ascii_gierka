@@ -96,7 +96,25 @@ export function advanceSpecialBuildings(grid:WorldGrid,entities:GameEntity[],fir
     const type=specialBuildingType(structureType(building)),spec=specialSpec(structureType(building));
     if(!type||!spec)continue;
     if((type==="stables"||type==="dog-kennel")&&!building.productionPaused){const next=horseStockAfter(building.specialStock??0,building.specialProgress??0,delta,spec.capacity??4,type==="stables"?30:20);building.specialStock=next.stock;building.specialProgress=next.progress;}
-    if(type==="oil-cauldron")building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
+    if(type==="oil-cauldron"){
+      building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
+      const charge=building.oilPreparation;
+      if(charge){
+        const engineer=entities.find(e=>e.id===charge.engineerId&&e.team===building.team&&e.unitClass==="engineers"&&e.health>0&&!e.siegeJobId&&!e.garrisonId&&!e.garrisonTargetId&&withinRadius(e,building,75));
+        if(!engineer)building.oilPreparation=undefined;
+        else{
+          charge.remaining-=delta;
+          if(charge.remaining<=1e-8){
+            for(const enemy of entities){
+              if(enemy.kind!=="unit"||!isHostile(building,enemy)||enemy.garrisonId||!withinRadius(enemy,building,spec.range??0))continue;
+              enemy.health-=spec.damage??60;
+              const tile=worldToCell(grid,enemy);if(tile)igniteFire(fireSystem,tile.col,tile.row,55);
+            }
+            building.oilPreparation=undefined;building.attackCooldown=spec.interval??4;
+          }
+        }
+      }
+    }
     if(type==="wolf-pit"||type==="tar-pit"){
       const tile=worldToCell(grid,building);
       if(!tile)continue;

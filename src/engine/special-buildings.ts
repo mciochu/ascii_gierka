@@ -26,6 +26,7 @@ export const SPECIAL_BUILDINGS = {
   "water-pot":{name:"Zbiornik wodny",art:"well",glyph:"🏺",wood:10,stone:0,gold:50,width:1,height:1,health:80,range:200,interval:0.5,note:"Pracownik gasi pożary na większym obszarze."}
 } satisfies Record<string,SpecialBuildingSpec>;
 export type SpecialBuildingType=keyof typeof SPECIAL_BUILDINGS;
+export const OIL_PREPARATION_SECONDS=1.2;
 export function specialBuildingType(id:string):SpecialBuildingType|undefined {
   const match=/^special-(.+)-\d+$/.exec(id);
   const key=match?.[1]??id;

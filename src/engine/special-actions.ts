@@ -1,11 +1,11 @@
 import type {GameEntity} from "./world.ts";
-import {worldToCell,type WorldGrid} from "./grid.ts";
+import type {WorldGrid} from "./grid.ts";
 import {garrisonCapacity,structureType} from "./battle.ts";
 import {requestGarrisonExit} from "./fortress-work.ts";
-import {specialBuildingType,specialSpec,withinRadius} from "./special-buildings.ts";
+import {specialBuildingType,specialSpec,withinRadius,OIL_PREPARATION_SECONDS} from "./special-buildings.ts";
 import {canStrike} from "./unit-ai.ts";
 import {unitAttackInterval} from "./warfare.ts";
-import {igniteFire,type FireSystemState} from "./fire-system.ts";
+import type {FireSystemState} from "./fire-system.ts";
 export interface SpecialActions {
  spawnDog(building:GameEntity,target:GameEntity):GameEntity|undefined;
  spendPitch():boolean;
@@ -13,7 +13,7 @@ export interface SpecialActions {
  moved?(unit:GameEntity,building?:GameEntity):void;
 }
 /** Active defense actions. Both controllers use identical checks and damage. */
-export function activateSpecial(grid:WorldGrid,entities:GameEntity[],fireSystem:FireSystemState,entity:GameEntity,actions:SpecialActions):{ok:boolean;message:string}{
+export function activateSpecial(grid:WorldGrid,entities:GameEntity[],_fireSystem:FireSystemState,entity:GameEntity,actions:SpecialActions):{ok:boolean;message:string}{
  const ok=(message:string)=>({ok:true,message}),no=(message:string)=>({ok:false,message});
  if(entity.kind!=="building"||entity.health<=0)return no("Budowla jest zniszczona.");
  const type=specialBuildingType(structureType(entity));
@@ -36,9 +36,10 @@ export function activateSpecial(grid:WorldGrid,entities:GameEntity[],fireSystem:
   dog.attackTargetId=enemies[0]!.id;dog.stance="aggressive";dog.specialProgress=20;entity.specialProgress=0;entity.specialStock!--;return ok("Uwolniono psa bojowego.");
  }
  if(type==="oil-cauldron"){
-  if((entity.attackCooldown??0)>0||!entities.some(e=>e.unitClass==="engineers"&&e.team===entity.team&&e.health>0&&!e.siegeJobId&&!e.garrisonId&&!e.garrisonTargetId&&withinRadius(e,entity,75))||!actions.spendPitch())return no("Wymagany inżynier, smoła i gotowy kocioł.");
-  for(const enemy of enemies){enemy.health-=spec.damage??60;const tile=worldToCell(grid,enemy);if(tile)igniteFire(fireSystem,tile.col,tile.row,55);}
-  entity.attackCooldown=spec.interval??4;return ok("Wylano płonący olej.");
+  const engineer=entities.find(e=>e.unitClass==="engineers"&&e.team===entity.team&&e.health>0&&!e.siegeJobId&&!e.garrisonId&&!e.garrisonTargetId&&withinRadius(e,entity,75));
+  if(entity.oilPreparation||(entity.attackCooldown??0)>0||!engineer||!actions.spendPitch())return no("Wymagany inżynier, smoła i gotowy kocioł.");
+  entity.oilPreparation={engineerId:engineer.id,remaining:OIL_PREPARATION_SECONDS};
+  return ok("Inżynier przygotowuje kocioł.");
  }
  return no("Brak aktywnej funkcji.");
 }

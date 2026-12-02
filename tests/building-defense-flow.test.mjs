@@ -54,10 +54,14 @@ test("oil consumes one pitch only on a valid shot, ignores friendly and garrison
  const actions={launch:()=>{},spawnDog:()=>undefined,spendPitch:()=>stock>0?(stock--,true):false};
  assert.equal(activateSpecial(grid,es.filter(e=>e!==engineer),fire,pot,actions).ok,false);assert.equal(stock,2);
  engineer.siegeJobId="siege";assert.equal(activateSpecial(grid,es,fire,pot,actions).ok,false);assert.equal(stock,2);engineer.siegeJobId=undefined;
- assert.equal(activateSpecial(grid,es,fire,pot,actions).ok,true);assert.equal(stock,1);assert.equal(enemy.health,40);assert.equal(friend.health,100);assert.equal(high.health,100);
+ assert.equal(activateSpecial(grid,es,fire,pot,actions).ok,true);assert.equal(stock,1);assert.equal(enemy.health,100);
  assert.equal(activateSpecial(grid,es,fire,pot,actions).ok,false);assert.equal(stock,1);
+ advanceSpecialBuildings(grid,es,fire,1,dead);assert.equal(enemy.health,100);
+ advanceSpecialBuildings(grid,es,fire,.2,dead);assert.equal(enemy.health,40);assert.equal(friend.health,100);assert.equal(high.health,100);
  advanceSpecialBuildings(grid,es,fire,4,dead);assert.equal(activateSpecial(grid,es,fire,pot,actions).ok,true);assert.equal(stock,0);
  assert.equal(activateSpecial(grid,es,fire,pot,actions).ok,false);
+ engineer.health=0;advanceSpecialBuildings(grid,es,fire,2,dead);
+ assert.equal(pot.oilPreparation,undefined);assert.equal(enemy.health,40);
 });
 test("kennel spawns only with a target and available space, replenishes dogs and expires deployed dogs",()=>{
  const {grid,p,fire,dead}=setup(),kennel=building("kennel","dog-kennel",p(40,30),"player",{specialStock:1}),enemy=unit("enemy","spearmen",p(41,30),"enemy"),dog=unit("dog","dogs",p(40,31));

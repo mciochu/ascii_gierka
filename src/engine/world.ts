@@ -78,6 +78,7 @@ export interface GameEntity {
   crenellated?: boolean;
   specialStock?: number;
   productionPaused?: boolean;
+  oilPreparation?: {engineerId:string;remaining:number};
   specialProgress?: number;
   garrisonId?: string;
   garrisonType?: string;

@@ -12,8 +12,15 @@ const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4399/dominium/",out=resol
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const errors=[],checks=[];
+async function newContext(width,height){
+ const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1});
+ if(process.env.DOMINIUM_OFFLINE_FONTS==="1"){
+  await context.route("https://fonts.googleapis.com/**",route=>route.fulfill({contentType:"text/css",body:""}));
+ }
+ return context;
+}
 async function open(width,height,nick){
- const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1}),page=await context.newPage();
+ const context=await newContext(width,height),page=await context.newPage();
  const c={page,state:null};
  page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
  page.on("websocket",socket=>socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);}catch{}}));
@@ -31,7 +38,7 @@ async function clickWorld(c,x,y){
 }
 try{
  // Actual local browser uses the same inspector and world coordinates as the online match.
- const localContext=await browser.newContext({viewport:{width:1440,height:900},deviceScaleFactor:1}),localPage=await localContext.newPage();
+ const localContext=await newContext(1440,900),localPage=await localContext.newPage();
  localPage.on("pageerror",e=>errors.push(e.message));localPage.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
  await localPage.goto(base,{waitUntil:"domcontentloaded"});await localPage.locator("#demo-maps-button").click();await localPage.locator("#local-ai").selectOption("0");await localPage.locator('[data-demo-map="0"]').click();
  await localPage.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:60000});

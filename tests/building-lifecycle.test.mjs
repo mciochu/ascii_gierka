@@ -114,9 +114,10 @@ test("keep repair is possible; losing it stops taxes and migration while the lor
 
 test("stables have bounded horse stocks and pause, resume and checkpoint independent of the UI",()=>{
  let s=fresh();const stable=build(s,"stables").entity,barracks=own(s,"barracks")[0];
- s.command(0,{type:"recruit",building:barracks.id,unit:"knights",quantity:2});
+ s.command(0,{type:"recruit",building:barracks.id,unit:"knights",quantity:stable.specialStock});
  const horses=own(s,"stables")[0].specialStock;
- assert.equal(horses,stable.specialStock-2);
+ assert.equal(horses,0);
+ assert.throws(()=>s.command(0,{type:"recruit",building:barracks.id,unit:"knights"}),/Koń/);
  s.command(0,{type:"set-worksite",building:stable.id,enabled:false});
  s=restoreGameSession(JSON.parse(JSON.stringify(s.checkpoint())),0);
  for(let i=1;i<=350;i++)s.advance(i*100,["a","b"]);
@@ -124,6 +125,9 @@ test("stables have bounded horse stocks and pause, resume and checkpoint indepen
  s.command(0,{type:"set-worksite",building:stable.id,enabled:true});
  for(let i=351;i<=655;i++)s.advance(i*100,["a","b"]);
  assert.equal(own(s,"stables")[0].specialStock,horses+1);
+ s.command(0,{type:"recruit",building:barracks.id,unit:"knights"});
+ assert.equal(own(s,"stables")[0].specialStock,0);
+ assert.equal(own(s,"knights").length,stable.specialStock+1);
  s.command(0,{type:"demolish",building:stable.id});
  assert.equal(s.snapshot(0).players[0].stock.horse,0);
  assert.throws(()=>s.command(0,{type:"recruit",building:barracks.id,unit:"knights"}),/Koń/);
@@ -197,4 +201,52 @@ test("metal comes from the mine, then smith and armourer equip a recruit without
  assert.equal(own(s,"swordsmen").length,1);
  const end=s.snapshot(0).players[0].stock;
  assert.equal(end.sword,start.sword-1);assert.equal(end.plateArmor,start.plateArmor-1);
+});
+
+test("dairy livestock is physically delivered, tanned and consumed by a crossbow recruit",()=>{
+ let s=fresh();
+ build(s,"dairy-farm");build(s,"tanner");
+ const cp=s.checkpoint(),barracks=own(s,"barracks")[0];
+ for(const store of cp.sides[0].economy.logistics.storages){delete store.inventory.cows;delete store.inventory.leatherArmor;}
+ s=restoreGameSession(cp,0);
+ const order={type:"recruit",building:barracks.id,unit:"crossbowmen"};
+ assert.throws(()=>s.command(0,order),/Brakuje/);
+ for(let i=1;i<=2200;i++){
+  s.advance(i*100,["a","b"]);
+  if(i%10===0&&s.snapshot(0).players[0].stock.leatherArmor>0)break;
+ }
+ const start=s.snapshot(0).players[0].stock;
+ assert.ok(start.leatherArmor>0);
+ s.command(0,order);
+ const end=s.snapshot(0).players[0].stock;
+ assert.equal(own(s,"crossbowmen").length,1);assert.equal(end.leatherArmor,start.leatherArmor-1);
+});
+
+test("freshly extracted pitch fuels a pit, projectile ignition and a staffed fire response",()=>{
+ let s=fresh();
+ build(s,"pitch-worker");
+ const archer=own(s,"archers")[0];
+ build(s,"braizer",p=>Math.hypot(p.x-archer.x,p.y-archer.y)<72);
+ const cp=s.checkpoint();
+ for(const store of cp.sides[0].economy.logistics.storages)delete store.inventory.pitch;
+ s=restoreGameSession(cp,0);
+ let tick=1;
+ while(tick<1000&&s.snapshot(0).players[0].stock.pitch===0){s.advance(tick*100,["a","b"]);tick++;}
+ const start=s.snapshot(0).players[0].stock.pitch;
+ assert.ok(start>0);
+ const pit=build(s,"tar-pit",p=>Math.hypot(p.x-archer.x,p.y-archer.y)<165).entity;
+ assert.equal(s.snapshot(0).players[0].stock.pitch,start-1);
+ const well=build(s,"well",p=>Math.hypot(p.x-pit.x,p.y-pit.y)<120).entity;
+ for(let i=0;i<60;i++)s.advance(tick++*100,["a","b"]);
+ s.command(0,{type:"special",building:pit.id});
+ assert.equal(s.snapshot(0).fires.length,0);
+ let ignited=false,responded=false;
+ for(let i=0;i<150;i++){
+  s.advance(tick++*100,["a","b"]);
+  const view=s.snapshot(0);
+  ignited||=view.fires.length>0;
+  responded||=view.players[0].economy.worksites.find(w=>w.id===well.id)?.waiting==="Interwencja";
+  if(ignited&&responded&&!view.fires.length)break;
+ }
+ assert.equal(ignited,true);assert.equal(responded,true);assert.equal(s.snapshot(0).fires.length,0);
 });

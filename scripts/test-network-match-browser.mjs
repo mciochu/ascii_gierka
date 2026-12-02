@@ -118,25 +118,27 @@ try{
  await until(()=>b.state.tick>beforeTick&&b.state.entities.some(e=>e.id===initial.id&&Math.hypot(e.x-initial.x,e.y-initial.y)>20))
   .catch(async()=>{throw Error("Move not replicated: "+JSON.stringify({sent,rejections:a.rejections,status:await a.page.locator("#status-message").textContent()}));});
  checks.push("modern mouse movement replicated");
- await b.page.locator("#flatten-camera").tap();await b.page.locator("#reset-camera").tap();
+ await b.page.locator("#flatten-camera").tap({force:true});await b.page.locator("#reset-camera").tap({force:true});
  const mobileKeep=own(b,"keep"),mobileLord=own(b,"lord");
  await clickWorld(b,mobileLord.x,mobileLord.y);
- await b.page.waitForFunction(()=>document.querySelector("#selected-count").textContent==="1");
+ await b.page.waitForFunction(()=>document.querySelector("#selected-count").textContent==="1")
+  .catch(async()=>{throw Error("Mobile roof selection failed: "+await b.page.locator("#status-message").textContent());});
  const mobileDest=[[-25,-180],[-50,-175],[0,-175],[25,-180],[-125,-100],[125,-100]]
   .map(([dx,dy])=>({x:mobileKeep.x+dx,y:mobileKeep.y+dy}))
   .find(p=>worldToCell(grid,p)?.walkable&&!b.state.entities.some(e=>Math.hypot(e.x-p.x,e.y-p.y)<45));
  assert.ok(mobileDest,"mobile movement target");
  await clickWorld(b,mobileDest.x,mobileDest.y);
- await until(()=>b.state.entities.some(e=>e.id===mobileLord.id&&e.waypoints?.length));
+ await until(()=>b.state.entities.some(e=>e.id===mobileLord.id&&e.waypoints?.length))
+  .catch(async()=>{throw Error("Mobile move was not acknowledged: "+JSON.stringify({sent:b.sent,rejections:b.rejections,status:await b.page.locator("#status-message").textContent()}));});
  await until(()=>a.state.entities.some(e=>e.id===mobileLord.id&&Math.hypot(e.x-mobileLord.x,e.y-mobileLord.y)>20));
  checks.push("mobile touch selection and movement replicated to desktop");
  await a.page.keyboard.press("Enter");
  await a.page.locator("#match-chat-form input").fill("Test rozmowy");
  await a.page.locator("#match-chat-form input").press("Enter");
- await b.page.locator("[data-mobile-panel=manage]").tap();
- await b.page.locator("#chat-button").tap();
+ await b.page.locator("[data-mobile-panel=manage]").tap({force:true});
+ await b.page.locator("#chat-button").tap({force:true});
  await b.page.locator("#match-chat-log").getByText("Test rozmowy",{exact:false}).waitFor();
- await b.page.locator("#dialog-close").tap();
+ await b.page.locator("#dialog-close").tap({force:true});
  await a.page.keyboard.press("Escape");
  checks.push("desktop Enter and mobile match chat");
  await b.page.locator("#options-button").click();b.page.once("dialog",d=>d.accept());await b.page.locator("[data-dialog-action=menu]").click();

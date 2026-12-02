@@ -36,9 +36,18 @@ export interface BuildingGeometrySpec {
   readonly platforms: readonly BuildingPlatformSpec[];
 }
 
+const cameraSurfaceCache=new WeakMap<BuildingGeometrySpec,Map<number,readonly BuildingSurface[]>>();
+
 export function cameraBuildingSurfaces(spec:BuildingGeometrySpec,flat:boolean,quarter=0):readonly BuildingSurface[]{
-  if(flat)return spec.surfaces.filter(s=>s.topDown).sort((a,b)=>Math.min(...a.vertices.map(v=>v.z))-Math.min(...b.vertices.map(v=>v.z)));
-  if(!quarter||!spec.platforms.length)return spec.surfaces;
+  if(!flat&&(!quarter||!spec.platforms.length))return spec.surfaces;
+  let views=cameraSurfaceCache.get(spec);
+  if(!views){views=new Map();cameraSurfaceCache.set(spec,views);}
+  const key=flat?4:quarter,cached=views.get(key);
+  if(cached)return cached;
+  if(flat){
+    const surfaces=spec.surfaces.filter(s=>s.topDown).sort((a,b)=>Math.min(...a.vertices.map(v=>v.z))-Math.min(...b.vertices.map(v=>v.z)));
+    views.set(key,surfaces);return surfaces;
+  }
   const surfaces:BuildingSurface[]=[];
   const addRearWall=(x:number,y:number,vertices:Point3D[],fill:number)=>{
     const normal=rotateMapVector(x,y,quarter);
@@ -62,7 +71,7 @@ export function cameraBuildingSurfaces(spec:BuildingGeometrySpec,flat:boolean,qu
       surfaces.push(s);
     }
   }
-  return surfaces;
+  views.set(key,surfaces);return surfaces;
 }
 
 /** Project a true spatial point, independently of the camera's world axes. */

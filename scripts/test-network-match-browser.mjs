@@ -12,16 +12,16 @@ const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4399/dominium/",out=resol
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const errors=[],checks=[];
-async function newContext(width,height){
- const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1});
+async function newContext(width,height,touch=false){
+ const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:touch?2:1,hasTouch:touch,isMobile:touch});
  if(process.env.DOMINIUM_OFFLINE_FONTS==="1"){
   await context.route("https://fonts.googleapis.com/**",route=>route.fulfill({contentType:"text/css",body:""}));
  }
  return context;
 }
 async function open(width,height,nick){
- const context=await newContext(width,height),page=await context.newPage();
- const c={page,state:null};
+ const touch=width<500,context=await newContext(width,height,touch),page=await context.newPage();
+ const c={page,state:null,touch};
  page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
  page.on("websocket",socket=>socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);}catch{}}));
  await page.goto(base,{waitUntil:"domcontentloaded"});
@@ -32,9 +32,11 @@ async function open(width,height,nick){
 async function until(fn,timeout=20000){const start=Date.now();while(Date.now()-start<timeout){if(fn())return;await new Promise(r=>setTimeout(r,150));}throw Error("State condition not met");}
 function own(c,type){return c.state.entities.find(e=>e.side===c.state.self&&e.type===type);}
 async function clickWorld(c,x,y){
- const keep=own(c,"keep"),r=await c.page.locator("#map-viewport canvas").first().boundingBox();const px=r.x+r.width/2+(x-keep.x),py=r.y+r.height/2+(y-keep.y);
+ const keep=own(c,"keep"),r=await c.page.locator("#map-viewport canvas").first().boundingBox();
+ const zoom=c.touch?Number((await c.page.locator("#zoom-label").textContent()).replace("%",""))/100:1;
+ const px=r.x+r.width/2+(x-keep.x)*zoom,py=r.y+r.height/2+(y-keep.y)*zoom;
  assert.ok(px>=r.x&&px<r.x+r.width&&py>=r.y&&py<r.y+r.height,"target outside canvas");
- await c.page.mouse.click(px,py);
+ if(c.touch)await c.page.touchscreen.tap(Math.round(px),Math.round(py));else await c.page.mouse.click(px,py);
 }
 try{
  // Actual local browser uses the same inspector and world coordinates as the online match.
@@ -81,6 +83,18 @@ try{
  for(let dx=125;dx<=250&&!dest;dx+=25)for(let dy=50;dy<=150&&!dest;dy+=25){const t=worldToCell(grid,{x:target.x+dx,y:target.y+dy});if(t?.walkable&&!a.state.entities.some(e=>Math.hypot(e.x-(target.x+dx),e.y-(target.y+dy))<30))dest={x:target.x+dx,y:target.y+dy};}
  assert.ok(dest);await clickWorld(a,dest.x,dest.y);
  await until(()=>b.state.tick>beforeTick&&b.state.entities.some(e=>e.id===unit.id&&Math.hypot(e.x-initial.x,e.y-initial.y)>20));checks.push("movement replicated");
+ await b.page.locator("#flatten-camera").tap();await b.page.locator("#reset-camera").tap();
+ const mobileKeep=own(b,"keep"),mobileLord=own(b,"lord");
+ await clickWorld(b,mobileLord.x,mobileLord.y);
+ await b.page.waitForFunction(()=>document.querySelector("#selected-count").textContent==="1");
+ const mobileDest=[[-25,-180],[-50,-175],[0,-175],[25,-180],[-125,-100],[125,-100]]
+  .map(([dx,dy])=>({x:mobileKeep.x+dx,y:mobileKeep.y+dy}))
+  .find(p=>worldToCell(grid,p)?.walkable&&!b.state.entities.some(e=>Math.hypot(e.x-p.x,e.y-p.y)<45));
+ assert.ok(mobileDest,"mobile movement target");
+ await clickWorld(b,mobileDest.x,mobileDest.y);
+ await until(()=>b.state.entities.some(e=>e.id===mobileLord.id&&e.waypoints?.length));
+ await until(()=>a.state.entities.some(e=>e.id===mobileLord.id&&Math.hypot(e.x-mobileLord.x,e.y-mobileLord.y)>20));
+ checks.push("mobile touch selection and movement replicated to desktop");
  await b.page.locator("[data-mobile-panel=manage]").click();await b.page.locator("#options-button").click();b.page.once("dialog",d=>d.accept());await b.page.locator("[data-dialog-action=menu]").click();
  await a.page.locator("#dialog-overlay").waitFor({state:"visible",timeout:15000});assert.equal(await a.page.locator("#dialog-title").textContent(),"ZWYCIĘSTWO");checks.push("surrender victory");
  await a.page.keyboard.up("v");await a.page.locator("[data-dialog-action=menu]").click();await a.page.locator("#start-home").waitFor({state:"visible"});checks.push("return to lobby");

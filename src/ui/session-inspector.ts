@@ -44,7 +44,7 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
   const glyph=document.createElement("span"),text=document.createElement("small");glyph.append(createActionIcon(tag?"unit:"+tag:icon));text.textContent=name;b.append(glyph,text);if(price){const cost=document.createElement("div");renderCost(cost,price,own.stock);b.append(cost);b.title+=" · "+costText(price);b.setAttribute("aria-label",b.title);}if(disabled||off){const hint=document.createElement("small");hint.className="session-action-reason";hint.textContent=disabled?"Wstrzymano":price&&reason.includes("Brakuje:")?(reason.includes("Brak chłopów")?"Brak chłopów i zasobów":"Brak zasobów"):reason==="Brak wymaganych zasobów lub pracowników."?"Brak zasobów":reason;b.append(hint);}b.addEventListener("click",()=>{b.blur();fn();});
   if(tag)b.dataset.netRecruit=tag;buttons.push(b);paginate();return b;
  }
- const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs").slice(0,64);
+ const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs");
  const single=units.length===1&&selection.length===1?units[0]:undefined;
  const unitRecord=single&&snapshot.entities.find(e=>e.id===single.id);if(unitRecord)label.prepend(createActionIcon("unit:"+unitRecord.type));
  if(unitRecord?.miningTargetId){label.textContent="Podkop · "+Math.floor((unitRecord.miningProgress??0)/12*100)+"%";}

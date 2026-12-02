@@ -1,6 +1,6 @@
 import { ISO_PROJECTION, type MapCameraTransform, type WorldGrid, type WorldPoint } from "../engine/grid";
 import {
-  createMinimapTransform, worldToMinimap, minimapToWorld, minimapCameraRect,
+  createMinimapTransform, worldToMinimap, minimapToWorld, minimapCameraCorners,
   minimapTerrainPixels, minimapFootprint, type MinimapTransform
 } from "../engine/minimap";
 import type { GameEntity } from "../engine/world";
@@ -161,19 +161,24 @@ export class MinimapRenderer {
     if (key === this.cameraKey) return;
     this.cameraKey = key;
     const ctx = this.view;
-    const rect = minimapCameraRect(this.transform, camera, viewport.width, viewport.height);
+    const corners=minimapCameraCorners(this.transform,camera,viewport.width,viewport.height);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.save();
     this.traceMap(ctx, this.transform);
     ctx.clip();
     ctx.fillStyle = "#ffffff0c";
-    ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+    ctx.beginPath();
+    for (const [i,point] of corners.entries()) {
+      if(i)ctx.lineTo(point.x,point.y);else ctx.moveTo(point.x,point.y);
+    }
+    ctx.closePath();
+    ctx.fill();
     ctx.strokeStyle = "#05080c";
     ctx.lineWidth = 3 * this.pixelRatio;
-    ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    ctx.stroke();
     ctx.strokeStyle = "#fff6dc";
     ctx.lineWidth = Math.max(1, this.pixelRatio);
-    ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    ctx.stroke();
     ctx.restore();
   }
 

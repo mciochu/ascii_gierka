@@ -102,6 +102,7 @@ type PointerSession = {
   additive: boolean;
   toggle: boolean;
   direction?:"up"|"right"|"down"|"left";
+  nextRotate?:number;
 };
 
 const viewport = document.querySelector<HTMLDivElement>("#map-viewport")!;
@@ -238,6 +239,7 @@ const touchGesture=new TouchGesture();
 const touchIds=new Set<number>();
 let holdTimer=0;
 let touchBuild:{start:InputPoint;point:InputPoint;line:boolean;worldStart:InputPoint;worldPoint:InputPoint}|null=null;
+let touchLineHandle:"start"|"end"|null=null;
 let pendingBuildPreview:InputPoint|null=null;
 let pendingCursor:InputPoint|null=null;
 let mobileAddMode=false;
@@ -739,7 +741,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
 }
 
 function issueFormationOrder(x: number, y: number, queued: boolean): void {
-  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"move",ids,x,y,queued});return;
+  const ids=selectedUnits().map(u=>u.id);if(ids.length)void sendCommand({type:"move",ids,x,y,queued});return;
 }
 
 function renderOrderFeedback():void{
@@ -764,11 +766,11 @@ function renderOrderFeedback():void{
 }
 
 function issueAttackOrder(target: GameEntity): void {
-  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"attack",ids,target:target.id});return;
+  const ids=selectedUnits().map(u=>u.id);if(ids.length)void sendCommand({type:"attack",ids,target:target.id});return;
 }
 
 function issueAttackMove(x: number, y: number): void {
-  const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"attack-move",ids,x,y});setMode("select");return;
+  const ids=selectedUnits().map(u=>u.id);if(ids.length)void sendCommand({type:"attack-move",ids,x,y});setMode("select");return;
 }
 
 
@@ -800,7 +802,7 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
     return;
   }
   if(mode==="patrol"){
-    const ids=selectedUnits().slice(0,64).map(u=>u.id);
+    const ids=selectedUnits().map(u=>u.id);
     if(ids.length&&worldToCell(world.grid,point)?.walkable){void sendCommand({type:"patrol",ids,...point});setMode("select");}
     else setStatus("Wskaż dostępny teren dla patrolu.");
     return;
@@ -883,7 +885,7 @@ function handleContextMotion(session:PointerSession):void{
   gestureMenu.dataset.direction=direction??"";
   if(!direction)return;
   const anchor={x:session.startX,y:session.startY};
-  if(direction==="up")rotateCamera(1,anchor);
+  if(direction==="up"){rotateCamera(1,anchor);session.nextRotate=performance.now()+700;}
   else if(direction==="right")zoomAt(zoom>.9?.72:zoom>.6?.47:1.15,anchor.x,anchor.y);
   else if(direction==="down")toggleFlatten();
   else toggleHud();
@@ -924,6 +926,10 @@ function confirmBuildLine(building: NonNullable<ReturnType<typeof lineType>>, st
 }
 
 function setTouchBuild(start: InputPoint, point: InputPoint, line: boolean): void {
+  if(line&&touchBuild?.line){
+    if(touchLineHandle==="start"){start=point;point=touchBuild.point;}
+    else if(touchLineHandle==="end")start=touchBuild.start;
+  }
   touchBuild = {start,point,line,worldStart:screenToWorld(start.x,start.y),worldPoint:screenToWorld(point.x,point.y)};
   const confirm = contextContent.querySelector<HTMLButtonElement>("#confirm-touch-build");
   if (confirm) confirm.hidden = false;
@@ -932,6 +938,7 @@ function setTouchBuild(start: InputPoint, point: InputPoint, line: boolean): voi
 
 function clearTouchBuild(): void {
   touchBuild = null;
+  touchLineHandle=null;
   pendingBuildPreview = null;
   const confirm = contextContent.querySelector<HTMLButtonElement>("#confirm-touch-build");
   if (confirm) confirm.hidden = true;
@@ -978,6 +985,10 @@ canvas.addEventListener("pointerdown", (event) => {
     const point = eventPoint(event);
     const intent = mode === "build" ? (lineType(selectedBuildItemId) ? "line" : "build") :
       mode === "select" && mobileBoxMode ? "box" : "map";
+    if(intent==="line"&&touchBuild?.line&&!touchGesture.size){
+      const startDistance=pointDistance(point,touchBuild.start),endDistance=pointDistance(point,touchBuild.point);
+      touchLineHandle=Math.min(startDistance,endDistance)>24?null:startDistance<endDistance?"start":"end";
+    }
     touchIds.add(event.pointerId);
     touchGesture.start(event.pointerId,point,performance.now(),intent);
     window.clearTimeout(holdTimer);
@@ -1021,7 +1032,7 @@ canvas.addEventListener("pointermove", (event) => {
         break;
       case "box": showClientBox(gesture.start,gesture.point);break;
       case "build": case "line":
-        if(mode==="build")setTouchBuild(gesture.start,gesture.point,gesture.kind==="line"&&pointDistance(gesture.start,gesture.point)>=inputSettings.touchSlop);
+        if(mode==="build")setTouchBuild(gesture.start,gesture.point,gesture.kind==="line"&&(!!touchLineHandle||pointDistance(gesture.start,gesture.point)>=inputSettings.touchSlop));
         break;
     }
     return;
@@ -1063,7 +1074,8 @@ function finishPointer(event: PointerEvent): void {
     switch(action.kind){
       case "box": if(mode==="select")selectClientBox(action.start,point,mobileAddMode);break;
       case "build": case "line":
-        if(mode==="build")setTouchBuild(action.start,point,action.kind==="line"&&pointDistance(action.start,point)>=inputSettings.touchSlop);
+        if(mode==="build")setTouchBuild(action.start,point,action.kind==="line"&&(!!touchLineHandle||pointDistance(action.start,point)>=inputSettings.touchSlop));
+        touchLineHandle=null;
         break;
       case "tap": handleLeftClick(point.x,point.y,mobileQueueMode,mobileAddMode,"touch");break;
     }
@@ -1174,10 +1186,7 @@ function zoomAt(nextZoom: number, clientX?: number, clientY?: number): void {
   const rect = canvas.getBoundingClientRect();
   const px = clientX === undefined ? rect.width / 2 : clientX - rect.left;
   const py = clientY === undefined ? rect.height / 2 : clientY - rect.top;
-  const focus = screenToWorld(
-    clientX === undefined ? rect.left + px : clientX,
-    clientY === undefined ? rect.top + py : clientY
-  );
+  const focus=viewportToWorld({x:px,y:py},selectionCamera());
   const offset = worldToViewport(focus, {
     position: { x: 0, y: 0 },
     pivot: MAP_PIVOT,
@@ -1805,7 +1814,7 @@ window.addEventListener("keydown", (event) => {
     if(key===(modern?"e":"c"))rotateCamera(1);
     if(key==="f7"&&event.shiftKey&&selectedUnits().length){event.preventDefault();setMode("patrol");}
     if(key==="l")centerOnLord();
-    const ids=selectedUnits().slice(0,64).map(unit=>unit.id);
+    const ids=selectedUnits().map(unit=>unit.id);
     if(key==="backspace"&&ids.length){event.preventDefault();void sendCommand({type:"stop",ids});}
     const stance=key===(modern?"r":"q")?"stand-ground":key===(modern?"t":"w")?"defensive":key===(modern?"y":"e")?"aggressive":null;
     if(stance&&ids.length)void sendCommand({type:"stance",ids,stance});
@@ -1882,7 +1891,7 @@ canvas.addEventListener("wheel", (event) => {
 
 
 function issueMoatWork(units: GameEntity[], target: GameEntity, mode: "dig" | "fill"): void {
- void sendCommand({type:"moat",ids:units.slice(0,64).map(u=>u.id),building:target.id,mode});return;
+ void sendCommand({type:"moat",ids:units.map(u=>u.id),building:target.id,mode});return;
 }
 
 
@@ -1926,7 +1935,7 @@ function canTargetPlatform(units:GameEntity[],building:GameEntity):boolean{
   return garrisonCapacity(building)>0&&units.some(u=>canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&u.garrisonId!==building.id);
 }
 function issueGarrison(units:GameEntity[],building:GameEntity,point?:{x:number;y:number}):boolean{
- void sendCommand({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id,...(point?{point}:{})});return true;
+ void sendCommand({type:"garrison",ids:units.map(u=>u.id),building:building.id,...(point?{point}:{})});return true;
 }
 function panCamera(deltaSeconds: number): void {
   if(!dialogOverlay.hidden||document.hidden)return;
@@ -1956,6 +1965,10 @@ app.ticker.add((ticker) => {
   const deltaSeconds = Math.min(ticker.deltaMS / 1000, 0.05);
   // Camera navigation remains available during pause; simulation and unit motion do not.
   panCamera(deltaSeconds);
+  const context=pointerSession;
+  if(context?.direction==="up"&&context.nextRotate&&performance.now()>=context.nextRotate){
+    rotateCamera(1,{x:context.startX,y:context.startY});context.nextRotate=performance.now()+700;
+  }
   if(pendingBuildPreview){const point=pendingBuildPreview;pendingBuildPreview=null;updateBuildPreview(point.x,point.y);}
   if(pendingCursor){const point=pendingCursor;pendingCursor=null;refreshContextCursor(point);}
   minimapRefresh += ticker.deltaMS / 1000;

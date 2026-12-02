@@ -408,7 +408,7 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
   if(["move","attack","stop","attack-move","patrol","stance","garrison","moat"].includes(c.type)){
-   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxOrders||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
+   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxUnits||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
    if(c.type!=="stop"&&units.some(u=>u.siegeBuildRemaining>0||u.siegeJobId))fail("Jednostka zajęta budową machiny.");

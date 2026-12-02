@@ -12,7 +12,7 @@ export class LobbyClient {
   private endpoint=import.meta.env.BASE_URL+"api/lobby/";
   private async request<T>(action:string,body:object,keepalive=false):Promise<T>{
     let response:Response;
-    try{response=await fetch(this.endpoint+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",keepalive,signal:keepalive?undefined:AbortSignal.timeout(8000)});}
+    try{response=await fetch(this.endpoint+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),cache:"no-store",keepalive,signal:AbortSignal.timeout(8000)});}
     catch{throw new LobbyRequestError(0,"Brak połączenia z serwerem lobby.");}
     const data=await response.json().catch(()=>null);
     if(!response.ok||!data)throw new LobbyRequestError(response.status,data?.error??"Serwer lobby jest niedostępny.");
@@ -22,8 +22,8 @@ export class LobbyClient {
   create(nick:string,name:string,visibility:RoomVisibility="public",scenario?:ScenarioConfig,aiCount=0){return this.request<LobbySession>("create",{nick,name,visibility,scenario,aiCount});}
   join(nick:string,code:string){return this.request<LobbySession>("join",{nick,code:normalizeCode(code)});}
   start(session:LobbySession){return this.request<{room:LobbyRoom}>("start",{code:session.room.code,token:session.token});}
-  match(session:LobbySession){return this.request<{match:MatchSnapshot}>("match",{code:session.room.code,token:session.token});}
-  command(session:LobbySession,command:MatchCommand){return this.request<{match:MatchSnapshot}>("command",{code:session.room.code,token:session.token,command});}
+  match(session:LobbySession){return this.request<{match:MatchSnapshot;lastSequence:number}>("match",{code:session.room.code,token:session.token});}
+  command(session:LobbySession,command:MatchCommand,sequence:number){return this.request<{match:MatchSnapshot}>("command",{code:session.room.code,token:session.token,command,sequence});}
   state(session:LobbySession){return this.request<{room:LobbyRoom}>("state",{code:session.room.code,token:session.token});}
   ready(session:LobbySession,ready:boolean){return this.request<{room:LobbyRoom}>("ready",{code:session.room.code,token:session.token,ready});}
   leave(session:LobbySession){return this.request<{ok:boolean}>("leave",{code:session.room.code,token:session.token},true);}

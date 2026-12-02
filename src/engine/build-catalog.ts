@@ -27,7 +27,7 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
     id: "castle", name: "Budowle zamkowe", shortName: "ZAMEK", glyph: "♜",
     description: "Fortyfikacje, wieże i infrastruktura obronna.",
     items: [
-      { id: "watchtower", name: "Wieża strażnicza", glyph: "🗼", cost: "70 drewna · 30 kamienia", implemented: true, note: "Ostrzał obronny i dwa miejsca na załogę." },
+      { id: "watchtower", name: "Wieża strażnicza", glyph: "🗼", cost: "70 drewna · 30 kamienia", implemented: true, note: "Dwa miejsca dla obrońców; ostrzał prowadzą jednostki w załodze." },
       { id: "wall-high", name: "Mur wysoki", glyph: "🧱", cost: "5 drewna · 20 kamienia", implemented: true, note: "Blokuje ruch na polu siatki; wysoka, wytrzymała fortyfikacja." },
       { id: "wall-low", name: "Mur niski", glyph: "▤", cost: "3 drewna · 12 kamienia", implemented: true, note: "Niższa fortyfikacja blokująca przejście piesze." },
       specialItem("stairs"),

@@ -2,7 +2,7 @@
 import type {GameEntity} from "./world.ts";
 import {advanceBattle,advanceCombatMovement,type BattleContext} from "./battle.ts";
 import {MovementCrowd} from "./movement.ts";
-import {advanceGarrisons,advanceMoatWork} from "./fortress-work.ts";
+import {advanceGarrisons,advanceMoatWork,advanceCrownTravel,advanceGarrisonExits,advanceMining} from "./fortress-work.ts";
 
 export interface WorldStepHooks {
  removeDefeated(entities:GameEntity[]):void;
@@ -22,7 +22,10 @@ export function advanceWorldFrame(context:BattleContext,delta:number,cursor:numb
   advanceCombatMovement(context.grid,unit,delta,crowd,()=>{if(plans<=0)return false;plans--;return true;});
   if(before.x!==unit.x||before.y!==unit.y)hooks.moved?.(unit,before);
  }
- advanceGarrisons(context.grid,context.entities,hooks.garrisonMoved);
+ advanceGarrisonExits(context.grid,context.entities,delta,hooks.garrisonMoved);
+ advanceCrownTravel(context.grid,context.entities,delta,hooks.garrisonMoved);
+ advanceGarrisons(context.grid,context.entities,hooks.garrisonMoved,delta);
+ advanceMining(context.grid,context.entities,delta);
  advanceMoatWork(context.grid,context.entities,delta,hooks.completeMoat,hooks.fillMoat,hooks.dugMoat);
  return units.length?(cursor+4)%units.length:0;
 }

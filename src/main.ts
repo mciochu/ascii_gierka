@@ -1,9 +1,12 @@
-import {unitInsideFootprint,resolveProductionPlacement} from "./engine/construction";
+import {buildingNotices,type BuildingNotice} from "./ui/building-status";
+import {buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
+import {renderCost} from "./ui/cost-display";
+import {validateBuild,wallLine} from "./engine/construction";
 import {garrisonCapacity} from "./engine/battle";
 import {takeGameRuntime} from "./runtime/game-runtime";
 import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
-import {createActionIcon} from "./ui/action-icons";
+import {createActionIcon,hydrateIcons} from "./ui/action-icons";
 import {SessionWorld} from "./rendering/session-world";
 import {supportedBuild,sessionBuildingId,renderSessionInspector} from "./ui/session-inspector";
 import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./engine/game-definitions";
@@ -29,7 +32,6 @@ import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
-import { distance } from "./engine/unit-ai";
 import {
   createWorld, drawFootprintOutline,
   type GameEntity} from "./engine/world";
@@ -37,10 +39,6 @@ import {
   TAX_RULES,type TaxLevel,type RationLevel
 } from "./engine/simulation";
 import { BUILD_CATEGORIES, findBuildCategory, findBuildItem } from "./ui/catalog";
-import {
-  canPlaceFortification,
-  type FortificationKind
-} from "./engine/fortifications";
 import {
   ISO_PROJECTION,
   viewportToWorld,
@@ -50,10 +48,7 @@ import {
   worldToViewport
 } from "./engine/grid";
 import {
-  buildingAllowedTerrainForId,
-  buildingFootprintForId,
-  resolveFootprintPlacement,
-  type FootprintPlacement
+  buildingFootprintForId,type FootprintPlacement
 } from "./engine/placement";
 
 function ensureSessionPrepared(runtime: ReturnType<typeof takeGameRuntime>): asserts runtime is NonNullable<ReturnType<typeof takeGameRuntime>> {
@@ -229,6 +224,11 @@ const cameraBookmarks = new Map<number, CameraState>();
 let minimapRefresh = 0;
 const villagerViews = new Map<string, GlyphDisplay>();
 
+let notices:BuildingNotice[]=[];let showBuildingNotices=true;try{showBuildingNotices=localStorage.getItem("dominium.hud.building-notices")!=="0";}catch{}
+const noticeLayer=document.createElement("div");noticeLayer.className="building-notices";noticeLayer.setAttribute("aria-hidden","true");viewport.append(noticeLayer);
+const noticeNodes=new Map<string,HTMLElement>();let noticeRefresh=0;
+const warningButton=document.createElement("button");warningButton.className="building-warning-button";warningButton.hidden=true;warningButton.type="button";statusMessage.after(warningButton);let noticeCursor=0;
+warningButton.onclick=()=>{const warnings=notices.filter(n=>n.priority<6);if(!warnings.length)return;const n=warnings[noticeCursor++%warnings.length]!;const e=entities.find(e=>e.id===n.id);if(e){setMode("select");centerCameraOnPoint(e);replaceSelection([e]);setStatus(e.name+": "+n.text);}};
 let lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
 
 function setStatus(message: string): void {
@@ -240,37 +240,14 @@ function allSelected(): GameEntity[] {
 }
 
 
-function isFortificationSiteOccupied(
-  kind: FortificationKind,
-  tile: { col: number; row: number },
-  point: { x: number; y: number }
-): boolean {
-  return entities.some((entity) => {
-    if (!entity.fortificationKind) {
-      return entity.kind === "unit" && Math.hypot(entity.x - point.x, entity.y - point.y) < 38;
-    }
-    if (entity.gridCol !== tile.col || entity.gridRow !== tile.row) return false;
-    return !((kind === "bridge" || kind === "drawbridge") && entity.fortificationKind === "moat");
-  });
-}
-
 function selectedUnits(): GameEntity[] {
   return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player" && entity.unitClass!=="dogs");
 }
-
-function resolveStructureFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
-  const tile = worldToCell(world.grid, point);
-  if (!tile) return null;
-  return resolveFootprintPlacement(
-    world.grid, tile.col, tile.row, buildingFootprintForId(itemId), buildingAllowedTerrainForId(itemId)
-  );
+function previewValidation(itemId:string,point:{x:number;y:number}){
+ const p=sessionState.players[sessionState.self]!;
+ return validateBuild(world.grid,entities,{team:"player",stock:p.stock,worksites:p.economy?.worksites??[],paused:sessionState.paused},scenarioHunting(scenario),sessionBuildingId(itemId),point.x,point.y);
 }
 
-function hasUnitInsideFootprint(placement:FootprintPlacement):boolean{return unitInsideFootprint(world.grid,entities,placement);}
-
-function canPlaceBuildPreview(itemId: string, point: { x: number; y: number }): boolean {
-  if(itemId==="crenellations")return !!wallAt(point)&&!wallAt(point)?.crenellated&&sessionState.players[sessionState.self]!.stock.stone>=5;const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],p=sessionState.players[sessionState.self]!,keep=sessionState.entities.find(e=>e.side===sessionState!.self&&e.type==="keep"),t=worldToCell(world.grid,point);if(!rule||!supportedBuild(itemId)||!keep||!t||sessionState.paused||distance(keep,point)>650||p.stock.wood<rule.wood||p.stock.stone<rule.stone||p.stock.gold<rule.gold)return false;if(FORTIFICATION_BUILDING_IDS.includes(itemId))return (itemId!=="bridge"&&itemId!=="drawbridge"||entities.some(e=>e.fortificationKind==="moat"&&e.gridCol===t.col&&e.gridRow===t.row))&&canPlaceFortification(world.grid,t.col,t.row,FORTIFICATION_KIND_BY_ITEM[itemId])&&!isFortificationSiteOccupied(FORTIFICATION_KIND_BY_ITEM[itemId]!,t,point);if(itemId==="tar-pit"&&p.stock.pitch<1)return false;if(itemId==="stairs"&&!entities.some(e=>e.team==="player"&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&distance(e,point)<=world.grid.tileWidth*1.1))return false;const fp=buildPreviewFootprint(itemId,point);return !!fp&&!hasUnitInsideFootprint(fp);
-}
 
 function syncBuildPreviewFootprint(
   footprint: FootprintPlacement | null,
@@ -291,14 +268,13 @@ function syncBuildPreviewFootprint(
   }
 }
 
-function buildPreviewFootprint(itemId: string, point: { x: number; y: number }): FootprintPlacement | null {
-  if (FORTIFICATION_BUILDING_IDS.includes(itemId) || itemId==="crenellations") return null;
-  const id=sessionBuildingId(itemId),rule=MATCH_BUILDINGS[id];
-  if(rule&&(rule.production||rule.storage||id==="market"||id==="ox-tether")){
-   const own=sessionState.players[sessionState.self]!;
-   return resolveProductionPlacement(world.grid,entities,{worksites:own.economy?.worksites??[]},scenarioHunting(sessionState.scenario??DEFAULT_SCENARIO),id,point.x,point.y)?.footprint??null;
-  }
-  return resolveStructureFootprint(id,point);
+function buildPreviewFootprint(itemId:string,point:{x:number;y:number}):FootprintPlacement|null{
+ const tile=worldToCell(world.grid,point);if(!tile)return null;
+ const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],size=rule??buildingFootprintForId(itemId),width=size.width,height=size.height;
+ const col=tile.col-Math.floor((width-1)/2),row=tile.row-Math.floor((height-1)/2),cells=[];
+ for(let y=row;y<row+height;y++)for(let x=col;x<col+width;x++)if(worldPositionForCell(world.grid,x,y))cells.push({col:x,row:y});
+ if(!cells.length)return null;
+ return {col,row,width,height,cells,center:{x:point.x+(width%2===0?world.grid.tileWidth/2:0),y:point.y+(height%2===0?world.grid.tileHeight/2:0)}};
 }
 
 function updateBuildPreview(clientX: number, clientY: number): void {
@@ -320,13 +296,21 @@ function updateBuildPreview(clientX: number, clientY: number): void {
     return;
   }
 
-  const valid = canPlaceBuildPreview(selectedBuildItemId, point);
+  placementCount=1;
+  const validation=previewValidation(selectedBuildItemId,point),valid=validation.ok;
+  placementReason=validation.ok?"Można budować.":validation.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();
   const item = findBuildItem(selectedBuildItemId);
   const glyph = item?.glyph ?? "◇";
   const color = valid ? "#9aa36d" : "#96372f";
-  const footprint = buildPreviewFootprint(selectedBuildItemId, point);
+  const footprint = validation.ok&&validation.footprint?validation.footprint:buildPreviewFootprint(selectedBuildItemId, point);
   const anchor = footprint?.center ?? point;
-  syncBuildPreviewFootprint(footprint, color);
+  if(pointerSession?.kind==="select"&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)&&Math.hypot(clientX-pointerSession.startX,clientY-pointerSession.startY)>5){
+   const points=wallLine(world.grid,screenToWorld(pointerSession.startX,pointerSession.startY),point);placementCount=Math.max(1,points.length);refreshBuildCosts();
+   const key=selectedBuildItemId+":"+points.map(p=>p.x+","+p.y).join(";")+":"+JSON.stringify(sessionState.players[sessionState.self]!.stock);
+   if(key!==buildPreviewFootprintKey){for(const marker of buildPreviewFootprintMarks)marker.destroy();buildPreviewFootprintMarks=[];buildPreviewFootprintKey=key;
+   let blocked=false;const max=affordableCount(buildingCost(selectedBuildItemId)??{},sessionState.players[sessionState.self]!.stock);
+   for(const [i,p] of points.entries()){const v=previewValidation(selectedBuildItemId,p);blocked ||= !v.ok||i>=max;const fp=buildPreviewFootprint(selectedBuildItemId,p);if(fp)buildPreviewFootprintMarks.push(...drawFootprintOutline(buildPreviewLayer,world.grid,fp,{color:blocked?"#96372f":"#9aa36d",alpha:.5}));}}
+  }else syncBuildPreviewFootprint(footprint, color);
 
   if (!buildPreviewRing) {
     buildPreviewRing = addGlyph(buildPreviewLayer, {
@@ -357,7 +341,8 @@ function setMode(next: ToolMode): void {
     setStatus("Gra jest wstrzymana — nie można rozpoczynać budowania ani wydawać rozkazów.");
     next = "select";
   }
-  mode = next;
+  const wasBuilding=mode==="build";mode = next;
+  if(wasBuilding&&next!=="build"){selectedBuildItemId=null;placementReason="";placementCount=1;renderBuildCategory();}
   buildPreviewLayer.visible = mode === "build";
   if (mode === "build" && lastBuildPreviewClient) {
     updateBuildPreview(lastBuildPreviewClient.x, lastBuildPreviewClient.y);
@@ -379,7 +364,8 @@ function setMode(next: ToolMode): void {
 
 function renderBuildCategory(): void {
   buildingSection.hidden = true;
-  contextContent.classList.remove("building-inspector", "orders-inspector");
+  contextContent.classList.remove("building-inspector", "orders-inspector","build-placement");
+  if(mode==="build"&&selectedBuildItemId){renderPlacementPanel();return;}
   const category = findBuildCategory(activeCategoryId) ?? BUILD_CATEGORIES[0]!;
   contextTitle.textContent = category.name.toLocaleUpperCase("pl-PL");
   contextSubtitle.textContent = category.description;
@@ -414,7 +400,7 @@ function renderBuildCategory(): void {
     button.classList.toggle("selected", selectedBuildItemId === item.id);
     button.dataset.buildId = item.id;
     button.setAttribute("aria-pressed", String(selectedBuildItemId === item.id));
-    const details = [item.name, item.cost, !supportedBuild(item.id)?"Jeszcze niedostępne w sesji":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
+    const price=buildingCost(item.id)??{};const details = [item.name, costText(price),shortageMessage(price,sessionState.players[sessionState.self]!.stock), !supportedBuild(item.id)?"Jeszcze niedostępne w sesji":!item.implemented&&"Planowane", item.note].filter(Boolean).join(" · ");
     button.title = details;
     button.setAttribute("aria-label", details);
     const glyph = document.createElement("span");
@@ -423,7 +409,7 @@ function renderBuildCategory(): void {
     glyph.append(createActionIcon(item.id,category.id));
     const label = document.createElement("b");
     label.textContent = item.name.replace(/ \([^)]*\)$/, "");
-    button.append(glyph, label);
+    const costs=document.createElement("div");renderCost(costs,price,sessionState.players[sessionState.self]!.stock);button.classList.toggle("cost-blocked",!!shortageMessage(price,sessionState.players[sessionState.self]!.stock));button.append(glyph, label,costs);
     button.addEventListener("click", () => selectBuildItem(item.id));
     list.append(button);
   }
@@ -433,6 +419,28 @@ function renderBuildCategory(): void {
   }
 }
 
+let placementReason="",placementCount=1;
+function renderPlacementPanel():void{
+ const id=selectedBuildItemId;if(!id)return;const item=findBuildItem(id),rule=MATCH_BUILDINGS[sessionBuildingId(id)],price=buildingCost(id)??{};
+ contextContent.classList.remove("build-catalog","orders-inspector","building-inspector");contextContent.classList.add("build-placement");buildPager.hidden=true;
+ contextTitle.textContent=item?.name??id;contextSubtitle.textContent="Budowanie · "+(rule?(rule.width+" × "+rule.height+" pól"):"Ulepszenie");
+ const header=document.createElement("div");header.className="placement-heading";header.append(createActionIcon(id));const desc=document.createElement("span");desc.textContent=item?.note??"Wskaż pole na mapie.";header.append(desc);
+ const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anuluj";cancel.onclick=()=>{setMode("select");};header.append(cancel);
+ lastCostKey="";const costs=document.createElement("div");costs.id="placement-cost";renderCost(costs,price,sessionState.players[sessionState.self]!.stock,true);
+ const status=document.createElement("div");status.id="placement-reason";status.setAttribute("role","status");contextContent.replaceChildren(header,costs,status);refreshBuildCosts();
+}
+let lastCostKey="";
+function refreshBuildCosts(){
+ const stock=sessionState.players[sessionState.self]!.stock;
+ if(contextContent.classList.contains("build-placement")&&selectedBuildItemId){
+ const cost=buildingCost(selectedBuildItemId)??{},element=document.querySelector<HTMLElement>("#placement-cost"),status=document.querySelector<HTMLElement>("#placement-reason");const key=JSON.stringify([selectedBuildItemId,placementCount,stock]);
+ if(element&&key!==lastCostKey){renderCost(element,cost,stock,true,placementCount);lastCostKey=key;}
+ const message=[placementCount>1?"Plan: "+placementCount+" pól · zasoby na "+affordableCount(cost,stock,placementCount):"",shortageMessage(cost,stock,placementCount),placementReason].filter(Boolean).join(" · ")||"Wybierz pole · dostępnych: "+affordableCount(cost,stock);
+ if(status&&status.textContent!==message)status.textContent=message;
+ }else if(contextContent.classList.contains("build-catalog")){
+ for(const b of contextContent.querySelectorAll<HTMLButtonElement>("[data-build-id]")){const price=buildingCost(b.dataset.buildId!)??{},cost=b.querySelector<HTMLElement>(".cost-strip"),key=JSON.stringify(Object.keys(price).map(k=>stock[k as Resource]));if(cost&&b.dataset.stockKey!==key){b.dataset.stockKey=key;renderCost(cost,price,stock);const lack=shortageMessage(price,stock);b.classList.toggle("cost-blocked",!!lack);const item=findBuildItem(b.dataset.buildId!);b.title=[item?.name,costText(price),lack,item?.note].filter(Boolean).join(" · ");b.setAttribute("aria-label",b.title);}}
+ }
+}
 function selectBuildItem(itemId: string): void {
   if(!supportedBuild(itemId)){setStatus("Ta mechanika nie jest jeszcze dostępna we wspólnym silniku.");return;}
   const item = findBuildItem(itemId);
@@ -441,15 +449,15 @@ function selectBuildItem(itemId: string): void {
     setStatus("Gra jest wstrzymana — wznów symulację, aby rozpocząć budowanie.");
     return;
   }
-  selectedBuildItemId = itemId;
-  renderBuildCategory();
+  selectedIds.clear();selectionOverlay.setSelection([]);
+  placementReason="";placementCount=1;selectedBuildItemId = itemId;
   if (!item.implemented) {
     setMode("select");
     setStatus(item.name + ": " + (item.note ?? "Mechanika nie jest jeszcze dostępna."));
     return;
   }
-  setMode("build");
-  setStatus([item.name, item.cost, "Wybierz odpowiednie pole na mapie."].filter(Boolean).join(" · "));
+  setMode("build");renderPlacementPanel();
+  setStatus([item.name,costText(buildingCost(itemId)??{}),shortageMessage(buildingCost(itemId)??{},sessionState.players[sessionState.self]!.stock)||"Wybierz odpowiednie pole na mapie."].join(" · "));
 }
 
 function setResources(): void {
@@ -475,13 +483,27 @@ function updateScribe(): void {
   const unemployed = document.querySelector<HTMLElement>("#scribe-unemployed");
   if (unemployed) unemployed.textContent = hudState.unemployed + " PRZY OGNISKU";
   if (face) {
-    face.textContent = hudState.popularity >= 65 ? "☺" : hudState.popularity >= 50 ? "◡" : "☹";
+    if(!face.querySelector("svg"))face.replaceChildren(createActionIcon("ui:popularity"));
     face.style.color = hudState.popularity >= 50 ? "#d1b16e" : "#96372f";
   }
 }
 
 function selectionCamera() {
   return { position:{x:worldRoot.position.x,y:worldRoot.position.y}, pivot:MAP_PIVOT, zoom,flat:flatProjection };
+}
+function updateBuildingNotices(snapshot:MatchSnapshot){
+ notices=buildingNotices(snapshot,world.grid.tileWidth);
+ const count=notices.filter(n=>n.priority<6).length;warningButton.hidden=!showBuildingNotices||!count;
+ const label="Problemy: "+count;if(warningButton.dataset.label!==label){warningButton.dataset.label=label;warningButton.replaceChildren(createActionIcon("ui:warning"),document.createTextNode(label));warningButton.title="Przejdź do kolejnego problemu w osadzie";}
+}
+function renderBuildingNotices(){
+ noticeLayer.hidden=!showBuildingNotices||!hudVisible||zoom<.35;if(noticeLayer.hidden)return;
+ const camera=selectionCamera(),visible=notices.map(n=>({n,p:worldToViewport(n,camera)})).filter(({p})=>p.x>15&&p.y>25&&p.x<viewport.clientWidth-15&&p.y<viewport.clientHeight-15).slice(0,30);
+ const active=new Set(visible.map(({n})=>n.id));
+ for(const [id,node] of noticeNodes)if(!active.has(id)){node.remove();noticeNodes.delete(id);}
+ for(const {n,p} of visible){let node=noticeNodes.get(n.id);if(!node){node=document.createElement("span");node.className="building-notice";noticeNodes.set(n.id,node);noticeLayer.append(node);}
+ const key=n.icon+":"+n.text+":"+n.level;if(node.dataset.key!==key){node.dataset.key=key;node.dataset.level=n.level;node.replaceChildren(createActionIcon(n.icon));node.title=n.text;}
+ node.style.transform="translate("+Math.round(p.x-9)+"px,"+Math.round(p.y-25)+"px)";}
 }
 function renderSelectionOverlay():void {
   selectionOverlay.render(world.grid,selectionCamera(),flattenLatched||temporaryFlatten);
@@ -526,7 +548,7 @@ function renderSelectionPanel(): void {
   contextContent.classList.remove("build-catalog");
   buildPager.hidden = true;
   buildingSection.hidden = true;
-  contextContent.classList.remove("building-inspector", "orders-inspector");
+  contextContent.classList.remove("building-inspector", "orders-inspector","build-placement");
   const selection = allSelected();
   selectedCountLabel.textContent = String(selection.length);
 
@@ -534,7 +556,7 @@ function renderSelectionPanel(): void {
     if (hud.dataset.mobilePanel === "selected") {
       contextTitle.textContent = "BRAK ZAZNACZENIA";
       contextSubtitle.textContent = "DOTKNIJ OBIEKT NA MAPIE, ABY ZOBACZYĆ JEGO SZCZEGÓŁY";
-      contextContent.innerHTML = '<div class="empty-context"><span>⚑</span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub żołnierza na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';
+      contextContent.innerHTML = '<div class="empty-context"><span data-hud-icon="ui:select"></span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub żołnierza na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';hydrateIcons(contextContent);
     } else {
       renderBuildCategory();
     }
@@ -675,23 +697,6 @@ function issueAttackMove(x: number, y: number): void {
 
 
 
-const FORTIFICATION_BUILDING_IDS = ["wall-high", "wall-low", "gate-small", "gate-large", "moat-plan", "bridge", "drawbridge"];
-const FORTIFICATION_KIND_BY_ITEM: Record<string, FortificationKind> = {
-  "wall-high": "wall-high", "wall-low": "wall-low",
-  "gate-small": "gate-small", "gate-large": "gate-large", "moat-plan": "moat-plan",
-  bridge: "bridge", drawbridge:"drawbridge"
-};
-
-
-
-
-function wallAt(point:{x:number;y:number}):GameEntity|undefined {
-  const tile=worldToCell(world.grid,point);
-  return entities.find(e=>e.team==="player"&&e.health>0&&e.gridCol===tile?.col&&e.gridRow===tile?.row&&(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low"));
-}
-
-
-
 function undoLastBuild(): void {
   void sendCommand({type:"undo-build"});return;
 }
@@ -707,7 +712,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
   const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
 
   if (mode === "build") {
-    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId))void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y});return;
+    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId)){const v=previewValidation(selectedBuildItemId,point);if(!v.ok){setStatus(v.reason);placementReason=v.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();return;}void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y},additive);}return;
 }
   if (mode === "demolish") {
     demolishAt(point.x, point.y);
@@ -869,6 +874,9 @@ function finishPointer(event: PointerEvent): void {
     canvas.style.cursor = mode === "select" ? "default" : mode === "attack-move" ? "crosshair" : mode === "build" ? "copy" : "not-allowed";
     return;
   }
+  if(mode==="build"&&selectedBuildItemId&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)&&Math.hypot(event.clientX-session.startX,event.clientY-session.startY)>5){
+    const building=selectedBuildItemId as "wall-high"|"wall-low"|"moat-plan";void sendCommand({type:"build-line",building,start:screenToWorld(session.startX,session.startY),end:screenToWorld(event.clientX,event.clientY)});return;
+  }
   if (session.moved && mode === "select") {
     const bounds=canvas.getBoundingClientRect();
     selectBox({x:session.startX-bounds.left,y:session.startY-bounds.top},
@@ -960,7 +968,7 @@ function setMobilePanel(panel: "build" | "selected" | "manage" | "map" | null): 
     button.classList.toggle("active", active);
     button.setAttribute("aria-expanded", String(active));
   });
-  if (panel === "selected") renderSelectionPanel();
+  if (panel === "selected"){if(mode==="build")setMode("select");renderSelectionPanel();}
   else if (panel === "build") renderBuildCategory();
   renderMinimap();
 }
@@ -1050,7 +1058,8 @@ function toggleFlatten(): void {
 function openDialog(title: string, kicker: string, html: string): void {
   dialogTitle.textContent = title;
   dialogKicker.textContent = kicker;
-  dialogContent.innerHTML = html;
+  dialogContent.innerHTML = html;hydrateIcons(dialogContent);
+  for(const button of dialogContent.querySelectorAll<HTMLButtonElement>("[data-dialog-action]")){const id=({slower:"cmd:minus",faster:"cmd:plus",flatten:"ui:view-flat",hud:"ui:hud-hide",save:"ui:save",load:"ui:load",menu:"ui:exit"} as Record<string,string>)[button.dataset.dialogAction!];if(id){if(["slower","faster"].includes(button.dataset.dialogAction!))button.replaceChildren(createActionIcon(id));else button.prepend(createActionIcon(id));}}
   dialogOverlay.hidden = false;
   document.querySelector<HTMLButtonElement>("#dialog-close")?.focus();
 }
@@ -1143,7 +1152,7 @@ function openOptions(): void {
     '<label class="dialog-stat"><small>FAKTURA TERENU · <output data-effulgence-value="texture">' + wholeNumber(effulgenceSettings.terrainTexture) + '%</output></small><input type="range" min="0" max="100" step="5" value="' + effulgenceSettings.terrainTexture + '" data-effulgence-texture></label>' +
     '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
     '</div><p class="dialog-note">Każdy znak jest osobnym, pełnokolorowym glifem GPU. Kształt obiektu budują litery i symbole, a jego kontur podkreślają cień, materiał, kierunek światła i wysokość. Gęstość dotyczy maski pojedynczego glifu; kamera nie zamienia znaków na inne symbole. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
-    '<h3>Gospodarka</h3><div class="dialog-grid">' +
+    '<label class="dialog-stat"><small>OZNACZENIA BUDYNKÓW</small><input type="checkbox" data-building-notices'+(showBuildingNotices?' checked':'')+'> Włączone</label><h3>Gospodarka</h3><div class="dialog-grid">' +
     '<label class="dialog-stat"><small>RACJE ŻYWNOŚCIOWE</small><select data-option-ration>' + rationOptions + '</select></label>' +
     '<label class="dialog-stat"><small>PODATKI I ŁAPÓWKI</small><select data-option-tax>' + taxOptions + '</select></label>' +
     '</div><h3>Skróty</h3><div class="dialog-row"><span>LPM</span><b>Wybór / rozkaz / budowa</b></div>' +
@@ -1281,6 +1290,7 @@ catalogObserver.observe(contextContent);
 
 document.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((button) => {
   button.addEventListener("click", () => {
+    if(mode==="build")setMode("select");
     activeCategoryId = button.dataset.category ?? "castle";
     buildPage = 0;
     selectedBuildItemId = null;
@@ -1325,6 +1335,7 @@ dialogContent.addEventListener("input", (event) => {
 });
 dialogContent.addEventListener("change", (event) => {
   const control = event.target as HTMLSelectElement | HTMLInputElement;
+  if(control.matches("[data-building-notices]")){showBuildingNotices=(control as HTMLInputElement).checked;try{localStorage.setItem("dominium.hud.building-notices",showBuildingNotices?"1":"0");}catch{}updateBuildingNotices(sessionState);renderBuildingNotices();return;}
   if (updateEffulgenceControl(control)) return;
   if (control.matches("[data-option-ration]")) {
     setRation(Number(control.value));
@@ -1340,7 +1351,7 @@ function togglePause(): void {
 
     if(!gameRuntime.pause){setStatus("Czas meczu kontroluje serwer.");return;}
     applySessionSnapshot(gameRuntime.pause(!paused));
-    const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.innerHTML=paused?"<span>▶</span><small>WZNÓW</small>":"<span>Ⅱ</span><small>PAUZA</small>";button.classList.toggle("paused",paused);}
+    const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.querySelector("span")?.replaceChildren(createActionIcon(paused?"cmd:play":"cmd:pause"));const small=button.querySelector("small");if(small)small.textContent=paused?"WZNÓW":"PAUZA";button.classList.toggle("paused",paused);}
     updateSelection();setStatus(paused?"Symulacja zatrzymana.":"Symulacja wznowiona.");return;
 
 }
@@ -1594,6 +1605,7 @@ app.ticker.add((ticker) => {
   const deltaSeconds = Math.min(ticker.deltaMS / 1000, 0.05);
   // Camera navigation remains available during pause; simulation and unit motion do not.
   panCamera(deltaSeconds);
+  noticeRefresh+=ticker.deltaMS;if(noticeRefresh>=100){noticeRefresh=0;renderBuildingNotices();}
   minimapRefresh += ticker.deltaMS / 1000;
   if (minimapRefresh >= 0.15) {
     minimapRefresh = 0;
@@ -1638,7 +1650,7 @@ function renderCampfire(snapshot:MatchSnapshot):void{
 }
 function applySessionSnapshot(snapshot:MatchSnapshot):void{
  if(snapshot.tick<sessionState.tick&&snapshot.phase!=="finished")return;
- sessionState=snapshot;const p=snapshot.players[snapshot.self]!;
+ sessionState=snapshot;updateBuildingNotices(snapshot);const p=snapshot.players[snapshot.self]!;
  restoreFireSystem(fireSystem,world.grid,snapshot.fires??[]);syncFireVisuals();
  const changed=replicatedWorld!.apply(snapshot);
  hudState.gold=p.stock.gold;hudState.wood=p.stock.wood;hudState.stone=p.stock.stone;hudState.food=foodTotal(p.stock);
@@ -1646,7 +1658,8 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
  hudState.month=p.month;hudState.popularity=p.popularity;if(p.economy){hudState.tax=p.economy.tax;hudState.ration=p.economy.ration;}
  renderCivilianViews(snapshot.civilians??[]);renderCampfire(snapshot);
  paused=snapshot.paused||snapshot.phase==="finished"||!!p.eliminated;
- setResources();
+ setResources();refreshBuildCosts();
+ for(const [id,n] of [["iron",p.stock.iron],["pitch",p.stock.pitch],["idle",p.population-p.employed]] as const){const el=document.querySelector<HTMLElement>("#"+id+"-value");if(el)el.textContent=wholeStock(n);}
  const month=document.querySelector<HTMLElement>("#month-value"),population=document.querySelector<HTMLElement>("#population-value");
  if(month)month.textContent="M"+hudState.month;
  const popularity=document.querySelector<HTMLElement>("#popularity-value");if(popularity)popularity.textContent=wholeNumber(p.popularity);if(population)population.textContent=p.population+"/"+p.housing;
@@ -1657,29 +1670,37 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
  // changes to actual available actions; update the health meter in-place.
  const key=JSON.stringify([selection.map(e=>{
    const r=replicatedWorld!.records.get(e.id),rule=r&&MATCH_BUILDINGS[r.type];
-   const available=rule?.source?Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).map(([id,u])=>p.population-p.employed>0&&p.stock.gold>=u.goldCost&&[...u.requirements,...(id==="knights"?["horse"]:[])].every(k=>p.stock[k as Resource]>=1)):null;
-   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,e.health<e.maxHealth,available,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
+   const available=rule?.source?[p.population-p.employed,snapshot.entities.filter(u=>u.side===snapshot.self&&u.kind==="unit").length,...Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).flatMap(([id,u])=>[p.stock.gold,...[...u.requirements,...(id==="knights"?["horse"]:[])].map(k=>p.stock[k as Resource])])]:null;
+   return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor((r?.progress??0)),r?.specialStock,p.economy?.worksites.find(w=>w.id===e.id)?.inputBuffer,p.economy?.worksites.find(w=>w.id===e.id)?.pendingOutputs,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,r?.miningTargetId,Math.floor(r?.miningProgress??0),r?.crownRemaining,e.health<e.maxHealth?[Math.floor(e.health),p.stock.wood,p.stock.stone,p.stock.gold]:null,available,rule?.storage?[p.stock.wood,p.stock.stone]:null,r?.type==="market"?p.stock:null,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,rule?.storage?p.economy?.storages.find(s=>s.id===e.id):null,r?.type==="market"?p.economy?.marketOrders:null];
  }),paused]);
  if(selection.length&&key!==sessionPanelKey&&!contextContent.contains(document.activeElement)){sessionPanelKey=key;updateSelection();}
- else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;}
+ else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;if(selection.length===1){const e=selection[0]!;for(const label of contextContent.querySelectorAll<HTMLElement>("[data-session-health]"))label.textContent=Math.round(e.health*100)/100+"/"+Math.round(e.maxHealth*100)/100+" HP";}}
 
  if(snapshot.paused&&gameRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
  if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
-async function sendCommand(command:MatchCommand):Promise<void>{
+async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>{
  if(gameRuntime.closed||paused)return;
  if(pendingCommands>=64){setStatus("Kolejka rozkazów jest pełna.");return;}
  pendingCommands++;sessionBusy=true;sessionEpoch++;
  const runtime=gameRuntime;
  const task=commandTail.then(async()=>{
   if(runtime.closed)return;
-  try{applySessionSnapshot(await runtime.command(command));setStatus(command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano jednostkę.":"Rozkaz przyjęty.");if(command.type==="build")setMode("select");}
+  try{const before=new Set(sessionState.entities.map(e=>e.id));const next=await runtime.command(command);applySessionSnapshot(next);const built=command.type==="build-line"?next.entities.filter(e=>e.side===next.self&&e.type===command.building&&!before.has(e.id)).length:0;setStatus(command.type==="build-line"?"Wzniesiono "+built+" pól · "+costText(Object.fromEntries(Object.entries(buildingCost(command.building)??{}).map(([k,n])=>[k,n*built]))):command.type==="build"?"Wzniesiono budynek.":command.type==="recruit"?"Zrekrutowano: "+next.entities.filter(e=>e.side===next.self&&e.type===command.unit&&!before.has(e.id)).length:"Rozkaz przyjęty.");if((command.type==="build"||command.type==="build-line")&&!repeatBuild)setMode("select");}
   catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
   // The shared command queue waits for the authoritative acknowledgement.
  }).finally(()=>{pendingCommands--;sessionBusy=pendingCommands>0;});
  commandTail=task;await task;
 }
+function installHudIcons(){
+ hydrateIcons();
+ for(const button of document.querySelectorAll<HTMLButtonElement>("[data-category]"))button.querySelector("span")?.replaceChildren(createActionIcon("cmd:"+button.dataset.category!));
+ for(const [id,key] of Object.entries({"undo-button":"ui:undo","demolish-button":"ui:demolish","rank-button":"ui:ranking","diplomacy-button":"ui:diplomacy","options-button":"ui:settings","book-button":"ui:report","pause-button":"pause"}))document.querySelector("#"+id+" span")?.replaceChildren(createActionIcon(key));
+ for(const [id,key] of Object.entries({build:"cmd:castle",selected:"ui:select",manage:"ui:report",map:"ui:map"}))document.querySelector('#mobile-dock [data-mobile-panel="'+id+'"] span')?.replaceChildren(createActionIcon(key));
+ for(const el of document.querySelectorAll<HTMLElement>(".resource-symbol")){const id=el.nextElementSibling?.querySelector("b")?.id.replace("-value","");if(id){el.replaceChildren(createActionIcon("res:"+id));const parent=el.parentElement!;parent.tabIndex=0;parent.setAttribute("role","button");parent.addEventListener("click",renderReports);parent.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();renderReports();}});}}
+}
 function initializeSession():void{
+ installHudIcons();
 
  document.querySelector<HTMLElement>(".map-location b")!.textContent=(SCENARIO_CATALOG.find(s=>s.id===scenario.id)?.name??scenario.id)+(gameRuntime.mode==="remote"?" · Sieć":sessionState.players.length===1?" · Rozbudowa":" · AI");
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";

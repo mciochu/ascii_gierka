@@ -101,6 +101,7 @@ function isCombustibleOnTile(
   if (tileAt(grid, col, row)?.terrain === "tar") return true;
   return entities.some((entity) => {
     if (entity.health <= 0 || entity.kind !== "building" || isFireproofBuilding(entity)) return false;
+    if(entity.footprintCol!==undefined&&entity.footprintRow!==undefined)return col>=entity.footprintCol&&col<entity.footprintCol+(entity.footprintWidth??1)&&row>=entity.footprintRow&&row<entity.footprintRow+(entity.footprintHeight??1);
     const tile = worldToCell(grid, entity);
     return tile?.col === col && tile.row === row;
   });
@@ -127,13 +128,16 @@ export function advanceFireSystem(
     if (entity.health <= 0) continue;
     const tile = worldToCell(grid, entity);
     if (!tile) continue;
-    const cellKey = key(tile.col, tile.row);
-    const occupants = entityTiles.get(cellKey) ?? [];
-    occupants.push(entity);
-    entityTiles.set(cellKey, occupants);
+    if(entity.kind==="building"&&isFireproofBuilding(entity))continue;
+    const cols=entity.kind==="building"?(entity.footprintWidth??1):1,rows=entity.kind==="building"?(entity.footprintHeight??1):1;
+    for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+     const cellKey=key((entity.kind==="building"?entity.footprintCol??tile.col:tile.col)+col,(entity.kind==="building"?entity.footprintRow??tile.row:tile.row)+row);
+     if(!state.cells.has(cellKey))continue;const occupants=entityTiles.get(cellKey)??[];occupants.push(entity);entityTiles.set(cellKey,occupants);
+    }
   }
 
   const defeated: GameEntity[] = [];
+  const damagedBuildings=new Set<string>();
   for (const cell of [...state.cells.values()]) {
     const cellKey = key(cell.col, cell.row);
     const tile = tileAt(grid, cell.col, cell.row);
@@ -147,6 +151,7 @@ export function advanceFireSystem(
       cell.damageTimer -= 1;
       const damage = Math.max(1, Math.ceil(cell.intensity / 30));
       for (const entity of entityTiles.get(cellKey) ?? []) {
+        if(entity.kind==="building"){if(damagedBuildings.has(entity.id))continue;damagedBuildings.add(entity.id);}
         entity.health -= damage;
         if (entity.health <= 0) defeated.push(entity);
       }

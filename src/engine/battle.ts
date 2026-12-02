@@ -2,13 +2,12 @@
 import type {GameEntity} from "./world.ts";
 import {worldToCell,type WorldGrid} from "./grid.ts";
 import {advanceUnitRoute,tickMovementOrder,installRoute,enqueueMovementOrder,planMovementRoute,MovementCrowd} from "./movement.ts";
-import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance} from "./unit-ai.ts";
-import {advanceFireSystem,canCatchFire,fireCells,igniteFire,type FireSystemState} from "./fire-system.ts";
+import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance,combatElevation} from "./unit-ai.ts";
+import {advanceFireSystem,canCatchFire,igniteFire,type FireSystemState} from "./fire-system.ts";
 import {advanceProjectile,projectileDuration,projectilePointAt} from "./projectiles.ts";
-import {specialBuildingType,specialSpec,horseStockAfter,withinRadius} from "./special-buildings.ts";
+import {specialBuildingType,specialSpec,crownProfile,horseStockAfter,withinRadius} from "./special-buildings.ts";
 import {canShootWhileMoving,unitAttackInterval,armorDamageMultiplier} from "./warfare.ts";
 import {setFortificationGate} from "./fortifications.ts";
-import {worldPositionForCell} from "./grid.ts";
 
 export function structureType(e:GameEntity):string{return e.structureType??e.id;}
 export interface BattleProjectile {
@@ -19,6 +18,7 @@ export interface BattleHooks {
  projectileMoved?(projectile:BattleProjectile,point:{x:number;y:number},target:GameEntity):void;
  projectileRemoved?(projectile:BattleProjectile):void;
  visibility?(entity:GameEntity,index:CombatSpatialIndex<GameEntity>):void;
+ gateOccupied?(gate:GameEntity):boolean;
  gatesChanged?():void;
  fireChanged?():void;
  fillMoat?(unit:GameEntity,moat:GameEntity):void;
@@ -40,7 +40,7 @@ export function advanceBattleProjectiles(projectiles:BattleProjectile[],delta:nu
   hooks.projectileMoved?.(p,point,target);
   if(progress<1)continue;
   const shelter=target.garrisonId?entityById.get(target.garrisonId):undefined;
-  target.health-=p.damage*(shelter?.crenellated?0.4:shelter?0.65:1);
+  target.health-=p.damage*(shelter?.crenellated?0.4:shelter?crownProfile(structureType(shelter)).damageTaken:1);
   if(p.incendiary&&(target.kind==="unit"||canCatchFire(target))){
    const tile=worldToCell(grid,target);if(tile)igniteFire(fireSystem,tile.col,tile.row,45);
    if(specialBuildingType(structureType(target))==="tar-pit"){if(tile)igniteFire(fireSystem,tile.col,tile.row,95);target.health=0;}
@@ -61,7 +61,7 @@ export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeco
   if (unit.health <= 0 || unit.garrisonId || (!unit.moveTarget && !unit.movementOrders?.length)) return;
   const before = { x: unit.x, y: unit.y };
   const budget = (unit.moveSpeed ?? 92) * deltaSeconds;
-  if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId) {
+  if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId && !unit.miningTargetId) {
     tickMovementOrder(grid, unit, budget, deltaSeconds, allowPlan);
   } else {
     const destination = unit.movementQueue?.at(-1) ?? unit.moveTarget;
@@ -69,7 +69,7 @@ export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeco
     if (result === "blocked") {
       installRoute(unit, []);
       if (unit.attackTargetId) unit.combatRouteGoal = undefined;
-      else if (!unit.attackMoveTarget && !unit.stanceReturnTarget && destination) enqueueMovementOrder(unit, destination, false);
+      else if (!unit.attackMoveTarget && !unit.stanceReturnTarget && !unit.miningTargetId && destination) enqueueMovementOrder(unit, destination, false);
     }
     if (result === "arrived" && !unit.attackTargetId && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
   }
@@ -95,25 +95,36 @@ export function advanceSpecialBuildings(grid:WorldGrid,entities:GameEntity[],fir
     if(building.kind!=="building"||building.health<=0)continue;
     const type=specialBuildingType(structureType(building)),spec=specialSpec(structureType(building));
     if(!type||!spec)continue;
-    if(type==="stables"||type==="dog-kennel"){const next=horseStockAfter(building.specialStock??0,building.specialProgress??0,delta,spec.capacity??4,type==="stables"?30:20);building.specialStock=next.stock;building.specialProgress=next.progress;}
-    if(type==="oil-cauldron")building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
+    if((type==="stables"||type==="dog-kennel")&&!building.productionPaused){const next=horseStockAfter(building.specialStock??0,building.specialProgress??0,delta,spec.capacity??4,type==="stables"?30:20);building.specialStock=next.stock;building.specialProgress=next.progress;}
+    if(type==="oil-cauldron"){
+      building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
+      const charge=building.oilPreparation;
+      if(charge){
+        const engineer=entities.find(e=>e.id===charge.engineerId&&e.team===building.team&&e.unitClass==="engineers"&&e.health>0&&!e.siegeJobId&&!e.garrisonId&&!e.garrisonTargetId&&withinRadius(e,building,75));
+        if(!engineer)building.oilPreparation=undefined;
+        else{
+          charge.remaining-=delta;
+          if(charge.remaining<=1e-8){
+            for(const enemy of entities){
+              if(enemy.kind!=="unit"||!isHostile(building,enemy)||enemy.garrisonId||!withinRadius(enemy,building,spec.range??0))continue;
+              enemy.health-=spec.damage??60;
+              const tile=worldToCell(grid,enemy);if(tile)igniteFire(fireSystem,tile.col,tile.row,55);
+            }
+            building.oilPreparation=undefined;building.attackCooldown=spec.interval??4;
+          }
+        }
+      }
+    }
     if(type==="wolf-pit"||type==="tar-pit"){
       const tile=worldToCell(grid,building);
       if(!tile)continue;
       if(type==="wolf-pit"){
-        const enemy=entities.find(e=>e.kind==="unit"&&e.team!==building.team&&e.team!=="neutral"&&e.health>0&&worldToCell(grid,e)===tile);
+        const enemy=entities.find(e=>e.kind==="unit"&&e.team!==building.team&&e.team!=="neutral"&&e.health>0&&!e.garrisonId&&worldToCell(grid,e)===tile);
         if(enemy){enemy.health-=spec.damage??90;building.health=0;if(enemy.health<=0)defeated.push(enemy);}
       }else if(fireSystem.cells.has(tile.col+","+tile.row)){igniteFire(fireSystem,tile.col,tile.row,90);building.health=0;}
       if(building.health<=0)defeated.push(building);
     }
-    if(type==="well"||type==="water-pot"||type==="apothecary"){
-      building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
-      if(building.attackCooldown>0)continue;building.attackCooldown=spec.interval??1;
-      if(type==="apothecary"){
-        const patient=entities.find(e=>e.kind==="unit"&&e.team===building.team&&e.health>0&&e.health<e.maxHealth&&withinRadius(e,building,spec.range??150));
-        if(patient)patient.health=Math.min(patient.maxHealth,patient.health+8);
-      }else for(const fire of fireCells(fireSystem)){const p=worldPositionForCell(grid,fire.col,fire.row);if(p&&withinRadius(p,building,spec.range??150)){fire.intensity-=25;if(fire.intensity<=0)fireSystem.cells.delete(fire.col+","+fire.row);break;}}
-    }
+
   }
   for(const e of entities){if(e.unitClass==="dogs"&&e.health>0){e.specialProgress=Math.max(0,(e.specialProgress??20)-delta);if(!e.specialProgress)e.health=0;}if(e.health<=0)defeated.push(e);}
 }
@@ -139,7 +150,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
       const tile = worldToCell(grid, unit);
       return tile?.col === gateTile.col && tile?.row === gateTile.row;
     });
-    if (hostileOnGate) continue;
+    if (hostileOnGate || hooks.gateOccupied?.(gate)) continue;
     const hostileApproaching = opposingUnits.some((unit) => {
       const tile = worldToCell(grid, unit);
       return !!tile && Math.abs(tile.col - gateTile.col) <= 6 && Math.abs(tile.row - gateTile.row) <= 6;
@@ -153,33 +164,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
   for (const projectile of projectiles) {
     pendingProjectileDamage.set(projectile.targetId, (pendingProjectileDamage.get(projectile.targetId) ?? 0) + projectile.damage);
   }
-  // Watchtowers automatically defend nearby friendly territory. Fortification
-  // and terrain cells participate in the same path/line-of-sight grid.
-  for (const tower of entities) {
-    const towerSpec=specialSpec(structureType(tower));
-    const isTower = structureType(tower)==="watchtower"||tower.id.startsWith("watchtower-") || tower.id.startsWith("bot-watchtower-") || (specialBuildingType(structureType(tower))?.startsWith("tower")===true);
-    if (!isTower || tower.health <= 0) continue;
-    tower.attackCooldown = Math.max(0, (tower.attackCooldown ?? 0) - deltaSeconds);
-    if (tower.attackCooldown > 0) continue;
-    const candidates = aliveUnits.filter(unit=>unit.team!==tower.team);
-    let target: GameEntity | undefined;
-    let bestDistanceSquared = (towerSpec?.range??280)**2;
-    for (const candidate of candidates) {
-      if (candidate.health <= (pendingProjectileDamage.get(candidate.id) ?? 0) || !combatIndex.visibleTo(grid,candidate,tower.team)) continue;
-      const dx = candidate.x - tower.x;
-      const dy = candidate.y - tower.y;
-      const distanceSquared = dx * dx + dy * dy;
-      if (distanceSquared >= bestDistanceSquared) continue;
-      // Elevated defenders shoot across ground obstacles.
-      target = candidate;
-      bestDistanceSquared = distanceSquared;
-    }
-    if (!target) { tower.attackCooldown = 0.2; continue; }
-    const damage=towerSpec?.damage??12;
-    hooks.launch(tower, target, damage);
-    pendingProjectileDamage.set(target.id, (pendingProjectileDamage.get(target.id) ?? 0) + damage);
-    tower.attackCooldown = towerSpec?.interval??1.2;
-  }
+  // Towers provide garrison capacity and protection; ranged soldiers supply their own fire.
 
   advanceBattleProjectiles(projectiles,deltaSeconds,defeated,entityById,fireSystem,grid,hooks);
   advanceSpecialBuildings(grid,entities,fireSystem,deltaSeconds,defeated);
@@ -198,7 +183,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
   }
   let routeBudget = 8; // bound expensive replanning per simulation frame
   for (const unit of entities) {
-    if (!canFight(unit) || unit.moatWorkTargetId || unit.garrisonTargetId) continue;
+    if (!canFight(unit) || unit.moatWorkTargetId || unit.miningTargetId || unit.garrisonTargetId || unit.garrisonExit || unit.crownRoute?.length) continue;
     unit.attackCooldown = Math.max(0, (unit.attackCooldown ?? 0) - deltaSeconds);
     unit.combatThinkCooldown = Math.max(0, (unit.combatThinkCooldown ?? 0) - deltaSeconds);
     unit.combatBlockedCooldown = Math.max(0,(unit.combatBlockedCooldown??0)-deltaSeconds);
@@ -243,7 +228,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
       const shot = combatIndex.nearest(grid, unit, {x:unit.x,y:unit.y});
       if (shot && canStrike(grid, unit, shot)) {
         const fear = hooks.fearMultiplier(unit);
-        const uphill = (worldToCell(grid,unit)?.elevation ?? 0) < (worldToCell(grid,shot)?.elevation ?? 0) ? 0.5 : 1;
+        const uphill = combatElevation(grid,unit)<combatElevation(grid,shot)?0.5:1;
         hooks.launch(unit, shot, (unit.attackDamage ?? 9) * fear * uphill *
           armorDamageMultiplier(unit.unitClass, shot.unitClass, true));
         unit.attackCooldown = unitAttackInterval(unit.unitClass);
@@ -311,9 +296,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
       }
       continue;
     }
-    const unitTile = worldToCell(grid, unit);
-    const targetTile = worldToCell(grid, target);
-    const elevationDifference = (unitTile?.elevation ?? 0) - (targetTile?.elevation ?? 0);
+    const elevationDifference= combatElevation(grid,unit)-combatElevation(grid,target);
     {
       unit.moveTarget = undefined;
       unit.movementQueue = [];
@@ -323,7 +306,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
         const isRanged = ranged;
         const uphillPenalty = isRanged && elevationDifference < 0 ? 0.5 : 1;
         const armorMultiplier = armorDamageMultiplier(unit.unitClass, target.unitClass, isRanged);
-        const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier * (unit.unitClass==="miners"&&target.kind==="building"&&(target.fortificationKind||garrisonCapacity(target)>0)?8:1);
+        const damage = (unit.attackDamage ?? 9) * fearDamage * uphillPenalty * armorMultiplier;
         if (isRanged) {
           hooks.launch(unit, target, damage);
           unit.attackCooldown = unitAttackInterval(unit.unitClass);

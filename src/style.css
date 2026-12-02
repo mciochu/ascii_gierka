@@ -906,3 +906,9 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .map-hint { display: none; }
   .minimap { min-height: 80px; }
 }
+
+/* Shared HUD SVGs, including the menu before the game renderer is loaded. */
+.action-icon{display:inline-block;width:1em;height:1em;vertical-align:-.13em;flex-shrink:0;color:inherit;pointer-events:none}
+[data-hud-icon]>.action-icon{width:1em;height:1em;vertical-align:middle}
+.start-emblem>.action-icon{width:36px;height:36px}.demo-map-icon>.action-icon{width:40px;height:40px}
+.mp-avatar>.action-icon{width:23px;height:23px}.mp-heading>span>.action-icon{width:26px;height:26px}.mp-card-title>span>.action-icon{width:22px;height:22px}

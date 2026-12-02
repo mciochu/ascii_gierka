@@ -1,10 +1,10 @@
 import {advanceWorldFrame} from "./game-core.ts";
-import {advanceGarrisons,advanceMoatWork,assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,leaveGarrisonCore,finishMoatWorkCore} from "./fortress-work.ts";
+import {assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,requestGarrisonExit,finishMoatWorkCore,assignMiningCore,isMiningTarget,cancelCrownTravel} from "./fortress-work.ts";
 import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeFortificationFromTile,setFortificationGate} from "./fortifications.ts";
 import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
-import {attachConstruction,detachConstruction,resolveProductionPlacement,spendConstruction,unitInsideFootprint} from "./construction.ts";
+import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,findProductionSource,wallLine} from "./construction.ts";
 import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
 import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
@@ -13,23 +13,33 @@ import {createBattleProjectile} from "./battle.ts";
 import {createFireSystemState,serializeFireSystem} from "./fire-system.ts";
 import {getFearDamageMultiplier,getPopularityModifiers,TAX_RULES,setWorksiteEnabled,simulationCampfire,restoreFactionCampfire} from "./simulation.ts";
 import {specialSpec} from "./special-buildings.ts";
-import {createFactionSimulation,advanceSimulation,addWorksite,removeWorksite,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,setHovelCapacity} from "./simulation.ts";
+import {createFactionSimulation,advanceSimulation,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,loseVillager,releaseInvalidStorageReservations} from "./simulation.ts";
 import {advanceCivilianWorld} from "./civilian-world.ts";
-import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,STORAGE_MODULE_COST,expandStorage,storageUsedSlots,depositResource,addStorage,removeStorage,getResourceTotal,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
-import {calculateRepairCost} from "./town-rules.ts";
+import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,expandStorage,storageUsedSlots,storageCommittedSlots,depositResource,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
+import {buildingCost,recruitCost,repairCost,siegeCost,storageExpansionCost,shortageMessage} from "./action-costs.ts";
 import {formationDestinations} from "./movement.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "./economy-rules.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "./grid.ts";
 import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,buildingAllowedTerrainForId} from "./placement.ts";
 import {unitCombatStats} from "./warfare.ts";
-import {MATCH_BUILDINGS,MATCH_UNITS,OUTPUT_VARIANTS,MATCH_MAP,createMatchStock,foodTotal} from "./game-definitions.ts";
-import {CombatSpatialIndex} from "./unit-ai.ts";
+import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,UNIT_LIMIT,MATCH_UNITS,OUTPUT_VARIANTS,canonicalBuildingId,createMatchStock} from "./game-definitions.ts";
+import {CombatSpatialIndex,canStrike} from "./unit-ai.ts";
+import {createResourceNodes} from "./resource-nodes.ts";
 
-const STEP=0.1, MAX_UNITS=100, MAX_BUILDINGS=70, MAX_ORDERS=64;
+const STEP=0.1, MAX_UNITS=UNIT_LIMIT, MAX_BUILDINGS=BUILD_LIMIT, MAX_ORDERS=64;
 const teamOf=side=>side===0?"player":side===1?"enemy":"faction:"+side;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const has=(obj,key)=>typeof key==="string"&&Object.hasOwn(obj,key);
+const isBridge=e=>e.type==="bridge"||e.type==="drawbridge";
+const sameCell=(a,b)=>a.gridCol===b.gridCol&&a.gridRow===b.gridRow;
+const publicStock=Object.fromEntries(Object.keys(createMatchStock()).map(id=>[id,0]));
+function footprintsTouch(a,b){
+ const ax=a.footprintCol+a.footprintWidth,ay=a.footprintRow+a.footprintHeight;
+ const bx=b.footprintCol+b.footprintWidth,by=b.footprintRow+b.footprintHeight;
+ return (ax===b.footprintCol||bx===a.footprintCol)&&Math.max(a.footprintRow,b.footprintRow)<Math.min(ay,by)||
+  (ay===b.footprintRow||by===a.footprintRow)&&Math.max(a.footprintCol,b.footprintCol)<Math.min(ax,bx);
+}
 export class MatchError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const fail=(msg,status)=>{throw new MatchError(msg,status);};
 const baseGrids=new Map();
@@ -67,15 +77,21 @@ export function createGameSession(players,now=0,options={}){
  const scenario={...DEFAULT_SCENARIO,...options.scenario};
  if(Array.isArray(players))scenario.participants=players.length;
  validateScenario(scenario);
- const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:650};
+ const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:BUILD_TERRITORY};
  if(!Array.isArray(players)||(players.length<1||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od jednego do czterech różnych uczestników.");
  const grid=gridForMatch(scenario),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
  const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<grid.columns*grid.tileWidth&&y<grid.rows*grid.tileHeight;
  const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",eliminated:false,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50,buildHistory:[]}));
  let serial=0,tick=0,elapsed=0,last=now,carry=0,winner=null,reason="",paused=false,phase="playing",routeCursor=0,projectileSerial=0;
+ const nodes=createResourceNodes(grid),hunting=scenarioHunting(scenario);
+ const gathering={
+  available:(source,point)=>nodes.available(source,point,elapsed),
+  find:(site,source)=>findProductionSource(grid,hunting,site.productionType,site,point=>nodes.available(source,point,elapsed)),
+  harvest:(source,point)=>nodes.harvest(source,point,elapsed),
+ };
  const find=id=>entities.get(id);
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
- function buildingAt(type,side,x,y,initial=false){
+ function buildingAt(type,side,x,y,initial=false,validated){
   const r=MATCH_BUILDINGS[type],t=worldToCell(grid,{x,y});if(!t)return null;
   if(/^(wall-|gate-)/.test(type)||["moat-plan","bridge","drawbridge"].includes(type)){
    if(!canPlaceFortification(grid,t.col,t.row,type)||(type==="moat-plan"&&!isDiggableTerrain(t.terrain)))return null;
@@ -87,8 +103,8 @@ export function createGameSession(players,now=0,options={}){
   }
   if(type==="stairs"&&!owned(side,"building").some(e=>(e.fortificationKind==="wall-high"||e.fortificationKind==="wall-low")&&distance(e,{x,y})<=grid.tileWidth*1.1))return null;
   const allowed=buildingAllowedTerrainForId(type)??(r.production&&PRODUCTION_RECIPES[r.production].source==="oasis"?"oasis":undefined);
-  if(!initial&&allowed&&t.terrain!==allowed)return null;
-  let footprint=resolveFootprintPlacement(grid,t.col,t.row,r,allowed);
+  if(!initial&&!validated&&allowed&&t.terrain!==allowed)return null;
+  let footprint=validated?.footprint??resolveFootprintPlacement(grid,t.col,t.row,r,allowed);
   if(initial&&!footprint){
    for(let radius=1;radius<=20&&!footprint;radius++)for(let dy=-radius;dy<=radius&&!footprint;dy++)for(let dx=-radius;dx<=radius&&!footprint;dx++){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
@@ -96,19 +112,21 @@ export function createGameSession(players,now=0,options={}){
    }
   }
   if(!footprint)return null;
-  if(!initial&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&footprint.cells.some(c=>c.col===Math.floor(e.x/25)&&c.row===Math.floor(e.y/25))))return null;
+  if(!initial&&!validated&&unitInsideFootprint(grid,[...entities.values()],footprint))return null;
   const e={id:"e"+(++serial),side,kind:"building",type,x:footprint.center.x,y:footprint.center.y,hp:r.hp,maxHp:r.hp,size:r.size,width:r.width,height:r.height,passable:r.passable,output:r.production?PRODUCTION_RECIPES[r.production].output.resource:undefined,cooldown:0,progress:0,cycles:0,workers:0,gateOpen:false};
   if(!reserveBuildingFootprint(grid,e,footprint))return null;
   coreEntity(e);entities.set(e.id,e);return e;
  }
- function spawn(type,side,origin){
+ function spawn(type,side,origin,maxDistance=Infinity){
   const center=worldToCell(grid,origin);if(!center)return null;
   const occupied=new Set([...entities.values()].filter(e=>e.kind==="unit"&&e.hp>0).map(e=>Math.floor(e.x/25)+":"+Math.floor(e.y/25)));
   for(let radius=1;radius<=12;radius++)for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
    if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
    const col=center.col+dx,row=center.row+dy,t=tileAt(grid,col,row);
    if(!t?.walkable||occupied.has(col+":"+row))continue;
-   const r=unitCombatStats(type),p=worldPositionForCell(grid,col,row);
+   const p=worldPositionForCell(grid,col,row);
+   if(distance(p,origin)>maxDistance)continue;
+   const r=unitCombatStats(type);
    const e={id:"e"+(++serial),side,kind:"unit",type,...p,hp:r.health,maxHp:r.health,size:1,cooldown:0,path:[],goal:null,target:null,repath:0};
    coreEntity(e);entities.set(e.id,e);return e;
   }
@@ -141,17 +159,27 @@ export function createGameSession(players,now=0,options={}){
  function refreshEconomy(s){
   const state=s.economy;
   s.stock.gold=state.gold;
-  s.stock.horse=owned(s.side,"building").filter(b=>b.type==="stables").reduce((n,b)=>n+(b.specialStock??0),0);
-  for(const id of Object.keys(RESOURCE_DEFINITIONS))s.stock[id]=getResourceTotal(state.logistics,id);
+  const buildings=owned(s.side,"building");
+  s.stock.horse=buildings.reduce((n,b)=>n+(b.type==="stables"?b.specialStock??0:0),0);
+  for(const id of Object.keys(RESOURCE_DEFINITIONS))s.stock[id]=0;
+  for(const storage of state.logistics.storages)for(const [id,n] of Object.entries(storage.inventory))if(Object.hasOwn(RESOURCE_DEFINITIONS,id))s.stock[id]+=n;
   s.population=state.population;s.housing=state.housing;s.employed=state.population-state.unemployed;
-  for(const e of owned(s.side,"building")){
-   const site=state.worksites.find(w=>w.id===e.id);
+  const sites=new Map(state.worksites.map(w=>[w.id,w]));
+  for(const e of buildings){
+   const site=sites.get(e.id);
    if(site){e.workers=site.workerIds.length;e.progress=site.productionProgress??0;e.waiting=site.waitingReason??"";e.output=site.outputVariant??e.output;}
   }
  }
  function debit(s,cost){
   for(const [id,n] of Object.entries(cost)){if(!n)continue;if(id==="gold")s.economy.gold-=n;else if(id==="horse"){let remaining=n;for(const b of owned(s.side,"building").filter(b=>b.type==="stables")){const used=Math.min(remaining,b.specialStock??0);b.specialStock-=used;remaining-=used;if(!remaining)break;}}else if(!spendStoredResource(s.economy,id,n))throw Error("Validated inventory spend failed");}
   refreshEconomy(s);
+ }
+ function availableStock(s){
+  const stock={...s.stock};
+  for(const storage of s.economy.logistics.storages)for(const reservation of Object.values(storage.reservations??{})){
+   if(reservation.direction==="input")for(const item of reservation.items)stock[item.resource]-=item.amount;
+  }
+  return stock;
  }
  for(const s of sides){
   const buildings=owned(s.side,"building"),keep=buildings.find(b=>b.type==="keep");
@@ -161,38 +189,95 @@ export function createGameSession(players,now=0,options={}){
   });
   const dir=scenarioStarts(scenario)[s.side].dir;
   s.economy=createFactionSimulation({x:keep.x+dir*100,y:keep.y+75},12,20,s.stock.gold,storages);
-  for(const e of buildings)attachWorksite(s,e,undefined,true);
+  for(const e of buildings)attachWorksite(s,e,MATCH_BUILDINGS[e.type].production?findProductionSource(grid,hunting,MATCH_BUILDINGS[e.type].production,e)??undefined:undefined,true);
   refreshEconomy(s);
  }
- if(options.checkpoint)restoreCheckpoint(options.checkpoint);
+ if(options.checkpoint){
+  restoreCheckpoint(options.checkpoint);
+  for(const s of sides){
+   const buildings=owned(s.side,"building");
+   if(!buildings.some(e=>e.type==="keep"))s.economy.keepLost=true;
+   for(const e of buildings)if(["well","water-pot","apothecary","stables"].includes(e.type)&&!s.economy.worksites.some(w=>w.id===e.id))attachWorksite(s,e,undefined);
+   for(const site of s.economy.worksites){
+    const source=site.productionType&&PRODUCTION_RECIPES[site.productionType].source;
+    if(source==="forest"||source==="deer")site.sourceRequired=true;
+   }
+   releaseInvalidStorageReservations(s.economy);
+   syncResourceCounters(s.economy);syncPopulationCounters(s.economy);refreshEconomy(s);
+  }
+ }
+ function disconnectedModules(parent,except){
+  if(!parent||parent.hp<=0)return [];
+  const unseen=new Set(owned(parent.side,"building").filter(e=>e.storageParentId===parent.id&&e.id!==except));
+  const connected=[parent];
+  for(let i=0;i<connected.length;i++)for(const module of unseen){
+   if(!footprintsTouch(connected[i],module))continue;
+   unseen.delete(module);connected.push(module);
+  }
+  return [...unseen];
+ }
  function detachBuilding(e){
   const s=sides[e.side];
   if(e.storageParentId){
    const storage=s.economy.logistics.storages.find(o=>o.id===e.storageParentId);
-   if(storage){storage.capacitySlots=Math.max(DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-STORAGE_MODULE_CAPACITY);storage.moduleCount=Math.max(0,storage.moduleCount-1);
+   if(storage){
+    const disconnected=disconnectedModules(find(e.storageParentId),e.id);
+    for(const module of disconnected){releaseBuildingFootprint(grid,module);entities.delete(module.id);}
+    const count=1+disconnected.length;
+    storage.capacitySlots=Math.max(DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-count*STORAGE_MODULE_CAPACITY);storage.moduleCount=Math.max(0,storage.moduleCount-count);
     // A destroyed extension loses only goods exceeding the remaining capacity.
+    // Shipments remain on their carriers and will reserve space again.
+    if(storageCommittedSlots(storage)>storage.capacitySlots)delete storage.reservations;
     const inventory=storage.inventory;storage.inventory={};
-    for(const [resource,amount] of Object.entries(inventory)){
-     const kept=depositResource(storage,resource,amount);let remaining=amount-kept;
-     for(const other of s.economy.logistics.storages)if(other!==storage&&remaining>0)remaining-=depositResource(other,resource,remaining);
-    }
+    for(const resource of Object.keys(RESOURCE_DEFINITIONS))if(inventory[resource])depositResource(storage,resource,inventory[resource]);
    }
   }else if(e.construction?.storageId){
    for(const module of [...entities.values()].filter(o=>o.storageParentId===e.id)){releaseBuildingFootprint(grid,module);entities.delete(module.id);}
   }
-  detachConstruction(s.economy,e.construction??{});s.buildHistory=(s.buildHistory??[]).filter(id=>id!==e.id&&entities.has(id));refreshEconomy(s);
+  detachConstruction(s.economy,e.construction??{});
+  releaseInvalidStorageReservations(s.economy);
+  if(e.type==="keep")s.economy.keepLost=true;
+  if(e.type==="market"&&!owned(s.side,"building").some(b=>b.type==="market"))s.marketOrders={};
+  if(e.type==="quarry")for(const site of s.economy.worksites)if(site.oxTetherFor===e.id)site.oxTetherFor=null;
+  s.buildHistory=(s.buildHistory??[]).filter(id=>id!==e.id&&entities.has(id));refreshEconomy(s);
+ }
+ function removeBuilding(building){
+  const live=[...entities.values()];
+  const deck=building.type==="moat"?live.find(e=>isBridge(e)&&sameCell(e,building)):undefined;
+  if(deck){
+   removeFortificationFromTile(grid,deck);
+   entities.delete(deck.id);detachBuilding(deck);
+  }
+  building.hp=0;
+  if(building.fortificationKind)removeFortificationFromTile(grid,building);else releaseBuildingFootprint(grid,building);
+  releaseGarrisonCore(grid,live,building);
+  finishMoatWorkCore(live,building.id);
+  for(const unit of live)if(unit.miningTargetId===building.id)orderStop(unit);
+  if(isBridge(building)&&!worldToCell(grid,building)?.walkable){
+   const tile=worldToCell(grid,building);
+   for(const unit of live)if(unit.kind==="unit"&&!unit.garrisonId&&worldToCell(grid,unit)===tile)unit.hp=0;
+   for(const s of sides)for(const villager of [...s.economy.villagers]){
+    if(worldToCell(grid,villager)===tile)loseVillager(s.economy,villager.id);
+   }
+  }
+  entities.delete(building.id);detachBuilding(building);
+ }
+ function civiliansOnTile(tile){
+  return sides.some(s=>!s.eliminated&&s.economy.villagers.some(v=>worldToCell(grid,v)===tile));
  }
  function expandWarehouse(s,parent){
   const storage=s.economy.logistics.storages.find(o=>o.id===parent?.id);
   if(!parent||parent.side!==s.side||!storage)fail("Wymagany własny magazyn.",403);
   if(owned(s.side,"building").length>=rules.maxBuildings)fail("Limit budynków.");
+  const shortage=shortageMessage(storageExpansionCost,availableStock(s));if(shortage)fail(shortage);
   const anchors=[parent,...owned(s.side,"building").filter(e=>e.storageParentId===parent.id)];
   let placement;
   for(const a of anchors){
    for(let dy=-2;dy<=a.footprintHeight&&!placement;dy++)for(let dx=-2;dx<=a.footprintWidth&&!placement;dx++){
     if(!((dx===-2||dx===a.footprintWidth)&&dy>=0&&dy<=a.footprintHeight-2||(dy===-2||dy===a.footprintHeight)&&dx>=0&&dx<=a.footprintWidth-2))continue;
     const candidate=resolveFootprintPlacement(grid,a.footprintCol+dx,a.footprintRow+dy,{width:2,height:2});
-    if(candidate&&candidate.col===a.footprintCol+dx&&candidate.row===a.footprintRow+dy&&!unitInsideFootprint(grid,[...entities.values()],candidate))placement=candidate;
+    if(candidate&&candidate.col===a.footprintCol+dx&&candidate.row===a.footprintRow+dy&&!unitInsideFootprint(grid,[...entities.values()],candidate)&&
+      candidate.cells.every(cell=>!civiliansOnTile(tileAt(grid,cell.col,cell.row))))placement=candidate;
    }
    if(placement)break;
   }
@@ -200,17 +285,23 @@ export function createGameSession(players,now=0,options={}){
   const type=storage.type+"-module",rule=MATCH_BUILDINGS[type];
   const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:2,width:2,height:2,storageParentId:parent.id});
   if(!reserveBuildingFootprint(grid,e,placement))fail("Pole zajęte.");
-  if(!spendConstruction(s.economy,{...STORAGE_MODULE_COST,gold:0})){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
+  if(!spendConstruction(s.economy,{...storageExpansionCost,gold:0})){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
   // WASM operations reconcile the economy object; resolve the live storage again.
   expandStorage(s.economy.logistics.storages.find(o=>o.id===parent.id));entities.set(e.id,e);s.buildHistory.push(e.id);refreshEconomy(s);
  }
  function demolish(s,b,ratio){
-  if(!b||b.side!==s.side||b.kind!=="building"||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
+  if(!b||b.side!==s.side||b.kind!=="building"||b.hp<=0||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
   if(b.type==="moat"&&[...entities.values()].some(e=>["bridge","drawbridge"].includes(e.type)&&e.gridCol===b.gridCol&&e.gridRow===b.gridRow))fail("Najpierw usuń most.");
   const storage=s.economy.logistics.storages.find(o=>o.id===b.id);
-  if(storage&&(Object.values(storage.inventory).some(n=>n>0)||owned(s.side,"building").some(e=>e.storageParentId===b.id)))fail("Najpierw opróżnij magazyn i usuń jego moduły.");
+  if(storage&&(storageUsedSlots(storage)>0||owned(s.side,"building").some(e=>e.storageParentId===b.id)))fail("Najpierw opróżnij magazyn i usuń jego moduły.");
+  if(storage&&storageCommittedSlots(storage)>0)fail("Poczekaj na zakończenie dostaw do magazynu.");
   const plan=structuredClone(s.economy.logistics);
-  if(b.storageParentId){const parent=plan.storages.find(o=>o.id===b.storageParentId);if(!parent||storageUsedSlots(parent)>parent.capacitySlots-STORAGE_MODULE_CAPACITY)fail("Najpierw opróżnij dodatkowe pola magazynu.");parent.capacitySlots-=STORAGE_MODULE_CAPACITY;}
+  if(b.storageParentId){
+   const parent=plan.storages.find(o=>o.id===b.storageParentId);
+   if(disconnectedModules(find(b.storageParentId),b.id).length)fail("Najpierw usuń dalsze moduły magazynu.");
+   if(!parent||storageCommittedSlots(parent)>parent.capacitySlots-STORAGE_MODULE_CAPACITY)fail("Najpierw opróżnij dodatkowe pola magazynu.");
+   parent.capacitySlots-=STORAGE_MODULE_CAPACITY;
+  }
   const rule=MATCH_BUILDINGS[b.type],eligible=(s.buildHistory??[]).includes(b.id);
   if(eligible)for(const resource of ["wood","stone"]){
    let remaining=Math.floor(rule[resource]*ratio);
@@ -219,7 +310,7 @@ export function createGameSession(players,now=0,options={}){
   }
   for(const target of plan.storages){const live=s.economy.logistics.storages.find(o=>o.id===target.id);if(live)live.inventory=target.inventory;}
   if(eligible)s.economy.gold+=Math.floor(rule.gold*ratio);
-  releaseGarrisonCore(grid,[...entities.values()],b);b.hp=0;if(b.fortificationKind)removeFortificationFromTile(grid,b);else releaseBuildingFootprint(grid,b);entities.delete(b.id);detachBuilding(b);
+  removeBuilding(b);
  }
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function resolveOutcome(why){const survivors=sides.filter(s=>!s.eliminated);if(survivors.length===0||(sides.length>1&&survivors.length===1))finish(survivors[0]?.side??"draw",why);}
@@ -230,35 +321,54 @@ export function createGameSession(players,now=0,options={}){
   paused=phase==="playing"&&sides.some(s=>!s.eliminated&&!s.connected);
  }
  function launch(unit,target,damage,live){const p=createBattleProjectile(unit,target,damage,live);p.id="p"+(++projectileSerial);p.sourceId=unit.id;projectiles.push(p);}
+ const siegeCrew=machine=>(machine.siegeEngineerIds??[machine.siegeEngineerId]).map(find);
+ function abandonSiegeBuild(machine){
+  if(!(machine?.siegeBuildRemaining>0))return;
+  for(const engineer of siegeCrew(machine))if(engineer?.siegeJobId===machine.id)engineer.siegeJobId=undefined;
+  entities.delete(machine.id);
+  for(let i=projectiles.length-1;i>=0;i--)if(projectiles[i].targetId===machine.id)projectiles.splice(i,1);
+ }
  function advanceSiege(){
   for(const machine of entities.values())if(machine.siegeBuildRemaining>0&&machine.hp>0){
-   const engineer=find(machine.siegeEngineerId);if(!engineer||engineer.hp<=0){machine.hp=0;continue;}
+   const crew=siegeCrew(machine);
+   if(!crew.length||crew.some(engineer=>!engineer||engineer.hp<=0)){abandonSiegeBuild(machine);continue;}
    machine.siegeBuildRemaining=Math.max(0,machine.siegeBuildRemaining-STEP);
-   if(machine.siegeBuildRemaining<=1e-8){machine.siegeBuildRemaining=0;machine.siegeEngineerId=undefined;engineer.hp=0;}
+   if(machine.siegeBuildRemaining<=1e-8){
+    machine.siegeBuildRemaining=0;machine.siegeEngineerId=undefined;machine.siegeEngineerIds=undefined;
+    for(const engineer of crew){engineer.siegeJobId=undefined;engineer.hp=0;}
+   }
   }
   for(const engineer of entities.values())if(engineer.siegeJobId&&(!find(engineer.siegeJobId)||find(engineer.siegeJobId).hp<=0))engineer.siegeJobId=undefined;
  }
  function tickOnce(){
   tick++;elapsed+=STEP;advanceSiege();
+  if(tick%600===0)nodes.prune(elapsed);
   for(const s of sides){
    if(s.eliminated)continue;
+   if(tick%20===1)for(const site of s.economy.worksites.filter(w=>w.oxTetherFor!==undefined)){if(!s.economy.worksites.some(w=>w.id===site.oxTetherFor&&w.productionType==="quarry")){const quarry=s.economy.worksites.filter(w=>w.productionType==="quarry"&&distance(w,site)<=150).sort((a,b)=>distance(a,site)-distance(b,site))[0];site.oxTetherFor=quarry?.id??null;}}
    advanceSimulation(s.economy,STEP);
    if(tick>=s.nextMarketTick){s.nextMarketTick=tick+50;if(owned(s.side,"building").some(e=>e.type==="market"))s.economy.gold=runMarketOrders(s.economy.logistics,s.economy.gold,s.marketOrders);}
-   advanceCivilianWorld(s.economy,grid,STEP);
+   advanceCivilianWorld(s.economy,grid,STEP,{team:teamOf(s.side),entities:[...entities.values()],fireSystem,gathering});
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
   if(tick%50===0)for(const s of sides)if(s.controller==="ai"&&!s.eliminated)advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
-  const live=[...entities.values()];
+  const live=[...entities.values()],fearMultipliers=sides.map(s=>getFearDamageMultiplier(s.economy.fear));
   routeCursor=advanceWorldFrame({grid,entities:live,fireSystem,projectiles,hooks:{
     launch:(unit,target,damage)=>launch(unit,target,damage,live),
-    fearMultiplier:unit=>getFearDamageMultiplier(sides[unit.side].economy.fear),
+    fearMultiplier:unit=>fearMultipliers[unit.side],
+    gateOccupied:gate=>civiliansOnTile(worldToCell(grid,gate)),
     isBot:()=>false
   }},STEP,routeCursor,{
     removeDefeated:()=>{}, // dead records are removed atomically after the frame
-    completeMoat:e=>{if(!completeMoatState(grid,e))return false;e.type="moat";e.structureType="moat";return true;},
+    completeMoat:e=>{
+     const tile=worldToCell(grid,e);
+     if(civiliansOnTile(tile)||live.some(u=>u.kind==="unit"&&u.health>0&&!u.garrisonId&&worldToCell(grid,u)===tile))return false;
+     if(!completeMoatState(grid,e))return false;e.type="moat";e.structureType="moat";return true;
+    },
     fillMoat:e=>{entities.delete(e.id);detachBuilding(e);const i=live.indexOf(e);if(i>=0)live.splice(i,1);}
   });
   for(const s of sides)refreshEconomy(s);
+  for(const e of entities.values())if(e.kind==="building"&&e.hp<=0)removeBuilding(e);
   const deadLords=new Set([...entities.values()].filter(e=>e.type==="lord"&&e.hp<=0).map(e=>e.side));
   for(const side of deadLords)eliminate(side);
   removeDead();
@@ -266,10 +376,12 @@ export function createGameSession(players,now=0,options={}){
  }
  function removeDead(){
   for(const e of entities.values())if(e.hp<=0){
-   if(e.kind==="building"){
-    releaseGarrisonCore(grid,[...entities.values()],e);if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);detachBuilding(e);
+   if(e.kind==="building")removeBuilding(e);
+   else{
+    if(e.siegeJobId)abandonSiegeBuild(find(e.siegeJobId));
+    if(e.siegeBuildRemaining>0)abandonSiegeBuild(e);
+    entities.delete(e.id);
    }
-   entities.delete(e.id);
   }
 
  }
@@ -290,21 +402,45 @@ export function createGameSession(players,now=0,options={}){
    if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxOrders||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
-   if(units.some(u=>u.siegeBuildRemaining>0||u.siegeJobId))fail("Jednostka zajęta budową machiny.");
+   if(c.type!=="stop"&&units.some(u=>u.siegeBuildRemaining>0||u.siegeJobId))fail("Jednostka zajęta budową machiny.");
    if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0||!new CombatSpatialIndex([...entities.values()]).visibleTo(grid,target,units[0].team)))fail("Nieprawidłowy cel ataku.");
-   const leaveGarrison=unit=>leaveGarrisonCore(grid,[...entities.values()],unit);
+   const live=[...entities.values()],stayOnGround=()=>{};
    if(c.type==="garrison"){const b=find(c.building);if(!b||!garrisonCapacity(b)||b.side!==side&&!["wall-high","wall-low"].includes(b.fortificationKind))fail("Nieprawidłowa fortyfikacja.");const result=issueGarrisonCore(grid,[...entities.values()],units,b);if(!units.some(u=>u.garrisonTargetId===b.id||u.garrisonId===b.id))fail(result);return;}
    if(c.type==="moat"){const b=find(c.building);if(!b||!["dig","fill"].includes(c.mode)||!units.map(u=>assignMoatWorkCore(grid,[...entities.values()],u,b,c.mode)).some(Boolean))fail("Brak dostępnej pracy przy fosie.");return;}
    if(c.type==="stance"&&!["stand-ground","defensive","aggressive"].includes(c.stance))fail("Nieprawidłowa postawa.");
-   if(c.type==="attack")for(const u of units)orderAttack(grid,u,target,leaveGarrison);
-   if(c.type==="stop")for(const u of units)orderStop(u);
-   if(c.type==="stance")for(const u of units)orderStance(u,c.stance);
-   if(c.type==="move"||c.type==="attack-move")for(const {unit,point} of formationDestinations(grid,units,c)){if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,leaveGarrison);else orderAttackMove(unit,point,leaveGarrison);}
+   if(c.type==="attack"){
+    let accepted=0;
+    for(const u of units){
+     if(isSiegeMachine(u.type)&&(target.kind!=="building"||u.type==="siege-tower"))continue;
+     if(u.type==="miners"&&isMiningTarget(target)){if(assignMiningCore(grid,u,target))accepted++;continue;}
+     if(u.garrisonEntryPoint||u.crownRoute?.length)continue;
+     if((!u.garrisonId||!canStrike(grid,u,target))&&!requestGarrisonExit(grid,live,u))continue;
+     orderAttack(grid,u,target,stayOnGround);accepted++;
+    }
+    if(!accepted)fail("Brak dostępnej drogi lub odpowiedniej jednostki do ataku.");
+   }
+   if(c.type==="stop"||c.type==="stance")for(const u of units){
+    if(c.type==="stop"&&u.siegeJobId)abandonSiegeBuild(find(u.siegeJobId));
+    if(c.type==="stop"&&u.siegeBuildRemaining>0){abandonSiegeBuild(u);continue;}
+    if(u.garrisonEntryPoint)continue;
+    if(!u.garrisonExit)cancelCrownTravel(live,u);
+    if(c.type==="stop")orderStop(u);else orderStance(u,c.stance);
+   }
+   if(c.type==="move"||c.type==="attack-move"){
+    let accepted=0;
+    for(const {unit,point} of formationDestinations(grid,units,c)){
+     if(!requestGarrisonExit(grid,live,unit))continue;
+     if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,stayOnGround);else orderAttackMove(unit,point,stayOnGround);
+     accepted++;
+    }
+    if(!accepted)fail("Brak dostępnej drogi lub zejścia z fortyfikacji.");
+   }
    return;
   }
   if(c.type==="set-tax"){
+   if(s.economy.keepLost)fail("Wymagany własny donżon.");
    if(!has(TAX_RULES,c.tax))fail("Nieprawidłowy poziom podatku.");s.economy.tax=c.tax;return;
   }
   if(c.type==="set-ration"){
@@ -312,7 +448,9 @@ export function createGameSession(players,now=0,options={}){
   }
   if(c.type==="set-worksite"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||!s.economy.worksites.some(w=>w.id===b.id))fail("Wymagane własne miejsce pracy.",403);
-   if(typeof c.enabled!=="boolean")fail("Nieprawidłowy stan pracy.");setWorksiteEnabled(s.economy,b.id,c.enabled);refreshEconomy(s);return;
+   if(typeof c.enabled!=="boolean")fail("Nieprawidłowy stan pracy.");setWorksiteEnabled(s.economy,b.id,c.enabled);
+   if(b.type==="stables")b.productionPaused=!c.enabled;
+   releaseInvalidStorageReservations(s.economy);refreshEconomy(s);return;
   }
   if(c.type==="set-market-order"){
    const b=find(c.building);if(!b||b.side!==side||b.type!=="market")fail("Wymagany własny rynek.",403);
@@ -322,47 +460,56 @@ export function createGameSession(players,now=0,options={}){
    s.marketOrders=normalizeMarketThresholds({...s.marketOrders,[c.resource]:{buy:c.buy,sell:c.sell}});return;
   }
   if(c.type==="release-garrison"){
-   const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.",403);releaseGarrisonCore(grid,[...entities.values()],b);return;
+   const b=find(c.building);if(!b||b.side!==side||!garrisonCapacity(b))fail("Wymagana własna fortyfikacja.",403);
+   const live=[...entities.values()],crew=live.filter(u=>u.garrisonId===b.id&&u.side===side);
+   if(!crew.map(u=>requestGarrisonExit(grid,live,u)).some(Boolean))fail("Brak załogi lub dostępnego zejścia.");
+   return;
   }
   if(c.type==="construct-siege"){
    const engineer=find(c.engineer);if(!engineer||engineer.side!==side||engineer.type!=="engineers"||engineer.hp<=0)fail("Wymagany własny inżynier.",403);
-   if(engineer.siegeJobId||!isSiegeMachine(c.machine))fail("Nieprawidłowa budowa machiny.");
+   if(engineer.garrisonId||engineer.garrisonTargetId||engineer.siegeJobId||!isSiegeMachine(c.machine))fail("Nieprawidłowa budowa machiny.");
    if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");const spec=SIEGE_MACHINES[c.machine];
-   if(s.stock.wood<spec.wood||s.stock.gold<spec.gold)fail("Brak drewna lub złota.");
-   const machine=spawn(c.machine,side,engineer);if(!machine||distance(machine,engineer)>75){if(machine)entities.delete(machine.id);fail("Brak miejsca na machinę przy inżynierze.");}
+   const assistants=owned(side,"unit").filter(u=>u!==engineer&&u.type==="engineers"&&!u.siegeJobId&&!u.garrisonId&&!u.garrisonTargetId&&distance(u,engineer)<=100)
+    .sort((a,b)=>distance(a,engineer)-distance(b,engineer)||a.id.localeCompare(b.id));
+   const crew=[engineer,...assistants].slice(0,spec.crew);
+   if(crew.length<spec.crew)fail("Wymagana liczba inżynierów w pobliżu: "+spec.crew+".");
+   const shortage=shortageMessage(siegeCost(c.machine),availableStock(s));if(shortage)fail(shortage);
+   const machine=spawn(c.machine,side,engineer,75);if(!machine)fail("Brak miejsca na machinę przy inżynierze.");
    if(!spendConstruction(s.economy,spec)){entities.delete(machine.id);fail("Brak surowców.");}
-   orderStop(engineer);engineer.siegeJobId=machine.id;machine.siegeBuildRemaining=spec.seconds;machine.siegeEngineerId=engineer.id;refreshEconomy(s);return;
+   for(const builder of crew){orderStop(builder);builder.siegeJobId=machine.id;}
+   machine.siegeBuildRemaining=spec.seconds;machine.siegeEngineerIds=crew.map(builder=>builder.id);refreshEconomy(s);return;
   }
   if(c.type==="expand-storage"){expandWarehouse(s,find(c.building));return;}
   if(c.type==="undo-build"){const id=s.buildHistory?.at(-1);if(!id)fail("Brak budowy do cofnięcia.");demolish(s,find(id),1);return;}
+  if(c.type==="build-line"){
+   if(!["wall-high","wall-low","moat-plan"].includes(c.building))fail("Niedozwolony typ ciągu budowli.");
+   const points=wallLine(grid,c.start,c.end,rules.maxOrders);if(!points.length)fail("Nieprawidłowy ciąg budowli.");
+   let placed=0,firstError;for(const p of points){try{command(side,{type:"build",building:c.building,...p});placed++;}catch(e){if(!(e instanceof MatchError))throw e;firstError=e;break;}}
+   if(!placed)throw firstError;return;
+  }
   if(c.type==="build"){
-   if(c.building==="crenellations"){
-    const tile=worldToCell(grid,c),wall=owned(side,"building").find(e=>["wall-high","wall-low"].includes(e.fortificationKind)&&e.gridCol===tile?.col&&e.gridRow===tile?.row&&!e.crenellated);
-    if(!wall||!spendConstruction(s.economy,{wood:0,stone:5,gold:0}))fail("Blanki wymagają własnego muru i 5 kamienia.");wall.crenellated=true;wall.maxHealth+=100;wall.health+=100;refreshEconomy(s);return;
-   }
-   if(!has(MATCH_BUILDINGS,c.building)||c.building==="keep"||c.building==="moat"||c.building.endsWith("-module")||!point(c.x,c.y))fail("Nieprawidłowa budowla.");
-   const rule=MATCH_BUILDINGS[c.building],buildings=owned(side,"building");
-   if(buildings.length>=rules.maxBuildings)fail("Limit budynków.");
-   const keep=buildings.find(b=>b.type==="keep");
-   if(!keep||distance(keep,c)>rules.territory)fail("Buduj w obrębie 26 pól od własnego donżonu.");
-   if(s.stock.wood<rule.wood||s.stock.stone<rule.stone||s.stock.gold<rule.gold)fail("Brak surowców.");
-   const production=rule.production||rule.storage||c.building==="market"||c.building==="ox-tether";
-   const placement=production?resolveProductionPlacement(grid,[...entities.values()],s.economy,scenarioHunting(scenario),c.building,c.x,c.y):null;
-   if(production&&!placement)fail("Nieprawidłowy teren lub brak źródła surowców.");
-   const e=buildingAt(c.building,side,c.x,c.y);if(!e)fail("Pole zajęte lub niedostępne.");
-   if(!spendConstruction(s.economy,{wood:rule.wood,stone:rule.stone,gold:rule.gold,pitch:c.building==="tar-pit"?1:0})){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
+   const type=canonicalBuildingId(c.building);
+   const civilians=sides.flatMap(p=>p.eliminated?[]:p.economy.villagers);
+   const placement=validateBuild(grid,[...entities.values()],{team:teamOf(side),stock:availableStock(s),worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory,civilians},hunting,type,c.x,c.y);
+   if(!placement.ok)fail(placement.reason);
+   if(placement.upgradeId){const wall=find(placement.upgradeId);if(!spendConstruction(s.economy,{wood:0,stone:5,gold:0}))fail("Brak kamienia.");wall.crenellated=true;wall.maxHealth+=100;wall.health+=100;refreshEconomy(s);return;}
+   const price=buildingCost(type);
+   const e=buildingAt(type,side,placement.point.x,placement.point.y,false,placement);if(!e)fail("Pole zajęte lub niedostępne.");
+   if(!spendConstruction(s.economy,price)){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
    attachWorksite(s,e,placement?.source);s.buildHistory.push(e.id);refreshEconomy(s);return;
   }
   if(c.type==="recruit"){
+   if(c.quantity!==undefined&&(!Number.isInteger(c.quantity)||c.quantity<1||c.quantity>64))fail("Nieprawidłowa liczba jednostek.");
+   if(c.quantity>1){let recruited=0,error;for(let i=0;i<c.quantity;i++){try{command(side,{...c,quantity:1});recruited++;}catch(e){if(!(e instanceof MatchError))throw e;error=e;break;}}if(!recruited)throw error;return;}
    if(!has(MATCH_UNITS,c.unit))fail("Nieznany typ jednostki.");
    const recipe=MATCH_UNITS[c.unit],b=find(c.building);
    if(!b||b.side!==side||b.kind!=="building"||b.hp<=0||MATCH_BUILDINGS[b.type]?.source!==recipe.source)fail("Wymagany własny budynek rekrutacji.",403);
    if(owned(side,"unit").length>=rules.maxUnits)fail("Limit jednostek.");
-   const req=[...recipe.requirements,...(c.unit==="knights"?["horse"]:[])];
-   if(s.population-s.employed<1||s.stock.gold<recipe.goldCost||req.some(r=>s.stock[r]<1))fail("Brak złota, mieszkańców lub wyposażenia.");
+   const price=recruitCost(c.unit),shortage=shortageMessage(price,availableStock(s));if(shortage)fail(shortage);
+   if(s.population-s.employed<1)fail("Brak wolnych mieszkańców.");
    if(!s.economy.villagers.some(v=>v.status==="idle"))fail("Brak wolnego mieszkańca przy ognisku.");
    const recruited=spawn(c.unit,side,b);if(!recruited)fail("Brak miejsca przy budynku.");
-   if(!recruitFromCampfire(s.economy)){entities.delete(recruited.id);fail("Brak wolnego mieszkańca przy ognisku.");}debit(s,{gold:recipe.goldCost,...Object.fromEntries(req.map(r=>[r,1]))});return;
+   if(!recruitFromCampfire(s.economy)){entities.delete(recruited.id);fail("Brak wolnego mieszkańca przy ognisku.");}debit(s,price);return;
   }
   if(c.type==="output"){
    const b=find(c.building);
@@ -371,12 +518,12 @@ export function createGameSession(players,now=0,options={}){
   }
   if(c.type==="special"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building")fail("Wymagany własny budynek.",403);
-   activateSpecial(grid,[...entities.values()],fireSystem,b,{launch:(unit,target,damage)=>launch(unit,target,damage,[...entities.values()]),spendPitch:()=>spendStoredResource(s.economy,"pitch",1),spawnDog:(building)=>spawn("dogs",side,building)});refreshEconomy(s);return;
+   const result=activateSpecial(grid,[...entities.values()],fireSystem,b,{launch:(unit,target,damage)=>launch(unit,target,damage,[...entities.values()]),spendPitch:()=>spendStoredResource(s.economy,"pitch",1),spawnDog:(building)=>owned(side,"unit").length<rules.maxUnits?spawn("dogs",side,building):undefined});if(!result.ok)fail(result.message);refreshEconomy(s);return;
   }
   if(c.type==="gate"){
    const b=find(c.building);if(!b||b.side!==side||!(b.type.startsWith("gate-")||b.type==="drawbridge"))fail("Wymagana własna brama.",403);
    const tile=worldToCell(grid,b);
-   if(b.gateOpen&&[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&worldToCell(grid,e)===tile))fail("Brama jest zajęta.");
+   if(b.gateOpen&&(civiliansOnTile(tile)||[...entities.values()].some(e=>e.kind==="unit"&&e.hp>0&&worldToCell(grid,e)===tile)))fail("Brama jest zajęta.");
    setFortificationGate(grid,b,!b.gateOpen);return;
   }
   if(c.type==="trade"){
@@ -386,11 +533,11 @@ export function createGameSession(players,now=0,options={}){
    if(!result.ok)fail(result.message);s.economy.gold=result.gold;syncResourceCounters(s.economy);refreshEconomy(s);return;
   }
   if(c.type==="repair"){
-   const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.hp>=b.maxHp)fail("Nieprawidłowa naprawa.");
+   const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||b.hp<=0||b.hp>=b.maxHp)fail("Nieprawidłowa naprawa.");
    if([...entities.values()].some(e=>e.side!==side&&e.kind==="unit"&&e.hp>0&&distance(e,b)<150))fail("Odpędź przeciwnika przed naprawą.");
-   const rule=MATCH_BUILDINGS[b.type],cost=calculateRepairCost(b.type==="keep"?{wood:0,stone:30,gold:0}:rule,b.hp,b.maxHp);
+   const cost=repairCost(b.type,b.hp,b.maxHp);
    if(!cost)fail("Nieprawidłowa naprawa.");const {wood,stone,gold}=cost;
-   if(s.stock.wood<wood||s.stock.stone<stone||s.stock.gold<gold)fail("Brak surowców na naprawę.");
+   const shortage=shortageMessage(cost,availableStock(s));if(shortage)fail(shortage);
    debit(s,{wood,stone,gold});b.hp=b.maxHp;return;
   }
   if(c.type==="demolish"){demolish(s,find(c.building),0.5);return;}
@@ -398,33 +545,35 @@ export function createGameSession(players,now=0,options={}){
  }
  const reportCache=new Map();
  function economyReport(s){
-  const state=s.economy,key=[Math.floor(tick/10),state.tax,state.ration,state.population,state.food,state.gold,state.blessedShare,state.fear].join(":");
+  const state=s.economy,key=[Math.floor(tick/10),state.tax,state.ration,state.population,state.food,state.gold,state.blessedShare,state.fear,state.keepLost].join(":");
   let cached=reportCache.get(s.side);if(cached?.key!==key){cached={key,modifiers:getPopularityModifiers(structuredClone(state))};reportCache.set(s.side,cached);}
   return {modifiers:{...cached.modifiers},monthlyHistory:structuredClone(state.monthlyHistory??[]),fear:state.fear,blessedShare:state.blessedShare,foodTypes:state.foodTypes,unemployed:state.unemployed,spawnProgress:state.spawnProgress,campfire:{...simulationCampfire(state)}};
  }
  function snapshot(side){
   if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);
   const index=new CombatSpatialIndex([...entities.values()]);
-  const team=teamOf(side);
+  const team=teamOf(side),teamSide=side;
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...s.stock},population:s.population,housing:s.housing,employed:s.employed,connected:s.connected,popularity:s.economy.popularity,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??""})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),inventory:{...w.inventory}}))}}:{})})),
+  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),inventory:{...w.inventory}}))}}:{})})),
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,crenellated,workProgress,storageParentId,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined}))};
  }
  function checkpoint(){
   const base=baseGridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId"];
   const changes=[];for(let i=0;i<grid.tiles.length;i++)if(tileKeys.some(k=>grid.tiles[i][k]!==base.tiles[i][k]))changes.push([i,{...grid.tiles[i]}]);
-  return structuredClone({version:1,scenario,rules,tick,elapsed,carry,winner,reason,phase,routeCursor,serial,projectileSerial,changes,
+  return structuredClone({version:1,scenario,rules,tick,elapsed,carry,winner,reason,phase,routeCursor,serial,projectileSerial,changes,naturalResources:nodes.checkpoint(elapsed),
     sides:sides.map(s=>({...s,campfire:simulationCampfire(s.economy)})),entities:[...entities.values()],projectiles,fire:{spreadTick:fireSystem.spreadTick,cells:serializeFireSystem(fireSystem)}});
  }
  function restoreCheckpoint(raw){
   const cp=validateCheckpoint(raw,scenario);
+  nodes.restore(cp.naturalResources);
   const fresh=gridForMatch(scenario);grid.tiles=fresh.tiles;
   for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
   entities.clear();for(const e of cp.entities)entities.set(e.id,bindHealth(e));
+  for(const e of entities.values())if(e.garrisonId&&!e.garrisonType)e.garrisonType=entities.get(e.garrisonId)?.structureType;
   for(let i=0;i<sides.length;i++){
    const record=cp.sides[i];Object.assign(sides[i],record);sides[i].buildHistory??=[];delete sides[i].campfire;
    restoreFactionCampfire(sides[i].economy,record.campfire);
@@ -445,18 +594,50 @@ function validateCheckpoint(raw,scenario){
  const cp=structuredClone(raw),finite=n=>typeof n==="number"&&Number.isFinite(n),nonnegative=n=>finite(n)&&n>=0,integer=n=>Number.isSafeInteger(n)&&n>=0;
  const validPoint=p=>p&&finite(p.x)&&finite(p.y)&&p.x>=0&&p.y>=0&&p.x<scenario.size*25&&p.y<scenario.size*25;
  if(![cp.tick,cp.serial,cp.routeCursor].every(integer)||![cp.elapsed,cp.carry].every(nonnegative)||cp.carry>=1||!["playing","finished"].includes(cp.phase)||!(cp.winner===null||cp.winner==="draw"||integer(cp.winner)&&cp.winner<(scenario.participants??2))||typeof cp.reason!=="string")invalid();
+ const nodeKeys=new Set();
+ if(cp.naturalResources!==undefined){
+  if(!Array.isArray(cp.naturalResources)||cp.naturalResources.length>scenario.size**2*2)invalid();
+  for(const record of cp.naturalResources){
+   if(!Array.isArray(record)||record.length!==2)invalid();
+   const [key,times]=record,match=typeof key==="string"&&/^(forest|deer):(0|[1-9][0-9]*)$/.exec(key);
+   if(!match||+match[2]>=scenario.size**2||nodeKeys.has(key)||!Array.isArray(times)||times.length<1||times.length>(match[1]==="forest"?1:2)||times.some(time=>!finite(time)||time<=cp.elapsed))invalid();
+   nodeKeys.add(key);
+  }
+ }
  if(!Array.isArray(cp.sides)||cp.sides.length!==(scenario.participants??2)||!Array.isArray(cp.entities)||!Array.isArray(cp.changes)||!Array.isArray(cp.projectiles)||!Array.isArray(cp.fire?.cells)||!integer(cp.fire.spreadTick))invalid();
- const ids=new Set();
+ const ids=new Set(),entityById=new Map();
  for(const e of cp.entities){
   if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||!integer(e.side)||e.side>=cp.sides.length||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==teamOf(e.side))invalid();
-  if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();ids.add(e.id);
+  if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();ids.add(e.id);entityById.set(e.id,e);
  }
  for(let i=0;i<cp.sides.length;i++){
   const p=cp.sides[i],e=p?.economy;
   if(!p||p.side!==i||typeof p.id!=="string"||!validPoint(p.campfire)||!e||!nonnegative(e.gold)||!nonnegative(e.housing)||!Array.isArray(e.villagers)||!Array.isArray(e.worksites)||!Array.isArray(e.logistics?.storages))invalid();
   if(!has(TAX_RULES,e.tax)||![0,0.5,1,1.5,2].includes(e.ration))invalid();
-  for(const storage of e.logistics.storages)if(!ids.has(storage.id)||!nonnegative(storage.capacitySlots)||!storage.inventory||Object.values(storage.inventory).some(n=>!nonnegative(n)))invalid();
-  if(e.worksites.some(w=>!ids.has(w.id)))invalid();
+  const storeIds=new Set(),workerIds=new Set(e.villagers.map(v=>v?.id)),reservations=new Set();
+  if(workerIds.size!==e.villagers.length||e.villagers.some(v=>!v||typeof v.id!=="string"||!validPoint(v)||
+    v.health!==undefined&&(!finite(v.health)||v.health<=0)||v.illUntil!==undefined&&!nonnegative(v.illUntil)))invalid();
+  for(const storage of e.logistics.storages){
+   const entity=entityById.get(storage?.id);
+   if(!entity||entity.kind!=="building"||entity.side!==i||MATCH_BUILDINGS[entity.type].storage!==storage.type||
+     storeIds.has(storage.id)||!integer(storage.capacitySlots)||storage.capacitySlots===0||
+     !storage.inventory||typeof storage.inventory!=="object"||Array.isArray(storage.inventory))invalid();
+   storeIds.add(storage.id);
+   for(const [id,n] of Object.entries(storage.inventory))if(!has(RESOURCE_DEFINITIONS,id)||RESOURCE_DEFINITIONS[id].storage!==storage.type||!nonnegative(n))invalid();
+   if(storage.reservations!==undefined&&(!storage.reservations||typeof storage.reservations!=="object"||Array.isArray(storage.reservations)))invalid();
+   const reserved={};
+   for(const [workerId,reservation] of Object.entries(storage.reservations??{})){
+    if(!workerIds.has(workerId)||reservations.has(workerId)||!reservation||!["input","output"].includes(reservation.direction)||
+      !Array.isArray(reservation.items)||!reservation.items.length)invalid();
+    reservations.add(workerId);
+    for(const item of reservation.items){
+     if(!item||!has(RESOURCE_DEFINITIONS,item.resource)||RESOURCE_DEFINITIONS[item.resource].storage!==storage.type||!nonnegative(item.amount)||item.amount===0)invalid();
+     if(reservation.direction==="input")reserved[item.resource]=(reserved[item.resource]??0)+item.amount;
+    }
+   }
+   if(storageCommittedSlots(storage)>storage.capacitySlots||Object.entries(reserved).some(([resource,amount])=>amount>(storage.inventory[resource]??0)+1e-8))invalid();
+  }
+  if(e.worksites.some(w=>{const building=entityById.get(w?.id);return !building||building.side!==i||building.kind!=="building";}))invalid();
  }
  if(new Set(cp.sides.map(s=>s.id)).size!==cp.sides.length)invalid();
  const seen=new Set();

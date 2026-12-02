@@ -144,7 +144,7 @@ test("panel budynku pozwala wstrzymać i wznowić pracę oraz odsyła mieszkańc
 
 test("interfejs nie przypisuje klawisza X do burzenia, a kamera zachowuje północ u góry", () => {
   assert.doesNotMatch(html, /Burzenie \(X\)/);
-  assert.match(html, /class="map-compass"[\s\S]*?<b>↑<\/b>/);
+  assert.match(html, /class="map-compass"[\s\S]*?<b data-hud-icon="ui:north"><\/b>/);
   assert.match(main,/const MAP_PIVOT = \{x:world\.grid\.columns\*world\.grid\.tileWidth\/2,y:world\.grid\.rows\*world\.grid\.tileHeight\/2\}/);
   assert.doesNotMatch(main, /function updateCompass\(|function rotateMap\(/);
 });
@@ -186,7 +186,7 @@ test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy"
   assert.match(html, /class="bottom-hud mobile-sheet-closed" data-mobile-panel="build"/);
   assert.match(html, /class="mobile-sheet-header"[\s\S]*id="mobile-sheet-close"/);
   assert.match(main, /function setMobilePanel\(/);
-  assert.match(main, /if \(panel === "selected"\) renderSelectionPanel\(\)/);
+  assert.match(main, /if \(panel === "selected"\)\{[^}]*renderSelectionPanel\(\)/);
   assert.match(main, /BRAK ZAZNACZENIA/);
   assert.match(main, /Nic nie zaznaczono/);
   assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed", String\(mobilePanMode\)\)/);
@@ -207,13 +207,13 @@ test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzanie
 });
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
-  assert.match(main,/function canPlaceBuildPreview\(/);assert.match(main,/function updateBuildPreview\(/);
+  assert.match(main,/const validation=previewValidation\(selectedBuildItemId,point\),valid=validation.ok/);assert.match(main,/function updateBuildPreview\(/);
   assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
   assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
   assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);
-  assert.match(main,/MATCH_BUILDINGS\[sessionBuildingId\(itemId\)\]/);
-  assert.match(main,/resolveProductionPlacement\(world.grid,entities/);
-  assert.match(engine,/resolveProductionPlacement\(grid,/);
+  assert.match(main,/validateBuild\(world.grid,entities/);
+  assert.match(engine,/validateBuild\(grid,/);
+  assert.match(read("src/engine/construction.ts"),/resolveProductionPlacement\(grid,live,own,hunting/);
  });
 
 
@@ -227,7 +227,7 @@ test("etap 4 pokazuje fizyczne magazyny, pojemność i moduły obok magazynu", (
 test("etap 4 ma transport wejść i wyjść przez fizyczny magazyn, bez teleportowania surowców", () => {
   assert.match(civilian,/pickupProductionInput\(simulation, villager\.id\)/);assert.match(civilian,/completeProductionInputDelivery\(simulation, villager\.id\)/);
   assert.match(civilian,/status === "fetching-input/);assert.match(civilian,/status === "hauling-output/);
-  assert.match(civilian,/storeResource\(simulation, storage\.id/);assert.match(civilian,/advanceProduction\(simulation, gameDelta\)/);
+  assert.match(civilian,/storeResource\(simulation, storage\.id/);assert.match(civilian,/advanceProduction\(simulation, gameDelta, services\?\.gathering\)/);
   assert.match(engine,/advanceCivilianWorld\(s.economy,grid/);assert.doesNotMatch(main,/advanceCivilianWorld\(/);
  });
 

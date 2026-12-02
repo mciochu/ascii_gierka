@@ -2,16 +2,17 @@ import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPo
 import type { GameEntity } from "./world.ts";
 import {isSiegeMachine} from "./siege.ts";
 import { routeToExact } from "./movement.ts";
+import {crownProfile} from "./special-buildings.ts";
 export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers","catapult","trebuchet"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "garrisonId" | "siegeBuildRemaining">;
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "garrisonType" | "siegeBuildRemaining">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
   target.health > 0 && target.team !== "neutral" && unit.team !== "neutral" && unit.team !== target.team &&
-  (!isSiegeMachine(unit.unitClass)||target.kind==="building") && target.fortificationKind !== "moat" && target.fortificationKind !== "moat-plan";
+  (!isSiegeMachine(unit.unitClass)||target.kind==="building") && !(unit.unitClass==="miners"&&target.kind==="building"&&(["wall-high","wall-low","gate-small","gate-large"].includes(target.fortificationKind??"")||target.structureType==="watchtower"||target.structureType?.startsWith("tower"))) && target.fortificationKind !== "moat" && target.fortificationKind !== "moat-plan";
 export const distance = (a: WorldPoint, b: WorldPoint): number => Math.hypot(a.x-b.x,a.y-b.y);
 
 /** Building combat uses its occupied perimeter, not its inaccessible center. */
@@ -23,10 +24,13 @@ export function nearestAttackPoint(grid: WorldGrid, unit: WorldPoint, target: Co
 }
 
 export function attackRange(grid: WorldGrid, unit: CombatUnit, target: CombatUnit): number {
-  const base=(unit.attackRange??52)+(unit.garrisonId&&isRangedUnit(unit)?grid.tileWidth*4:0);
+  const base=(unit.attackRange??52)+(unit.garrisonId&&isRangedUnit(unit)?grid.tileWidth*crownProfile(unit.garrisonType).rangeCells:0);
   if (!isRangedUnit(unit)) return base;
   const a=worldToCell(grid,unit), b=worldToCell(grid,target);
   return base+Math.max(0,(a?.elevation??0)-(b?.elevation??0))*grid.tileWidth*2;
+}
+export function combatElevation(grid:WorldGrid,entity:CombatUnit):number{
+ return (worldToCell(grid,entity)?.elevation??0)+(entity.garrisonId?crownProfile(entity.garrisonType).height:0);
 }
 
 export function attackDistance(grid: WorldGrid, unit: CombatUnit, target: CombatUnit): number {
@@ -59,7 +63,7 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
 /** Melee awareness is local even in aggressive stance. Ranged units use actual
  * shot range, never an unlimited search or automatic pursuit. */
 export function acquisitionRadius(grid: WorldGrid, unit: CombatUnit): number {
-  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*(unit.garrisonId?12:8);
+  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*(unit.garrisonId?crownProfile(unit.garrisonType).visionCells:8);
   if (unit.holdPosition || unit.stance==="stand-ground") return unit.attackRange??52;
   return Math.max(unit.attackRange??52,grid.tileWidth*(unit.stance==="aggressive"?8:6));
 }
@@ -101,8 +105,8 @@ export class CombatSpatialIndex<T extends CombatUnit> {
   /** Assassins are concealed from hostile troops until an observer approaches.
    * Query nearby buckets only; no global per-soldier detection scan. */
   visibleTo(grid: WorldGrid, target: CombatUnit, observerTeam: CombatUnit["team"]): boolean {
-    if(target.unitClass!=="assassins" || target.team===observerTeam || observerTeam==="neutral") return true;
-    const radius=grid.tileWidth*4, radius2=radius*radius;
+    if((target.unitClass!=="assassins"&&target.structureType!=="wolf-pit") || target.team===observerTeam || observerTeam==="neutral") return true;
+    const radius=grid.tileWidth*(target.structureType==="wolf-pit"?1.5:4), radius2=radius*radius;
     const detects=(observer:T):boolean=>observer.team===observerTeam&&observer.health>0&&
       (observer.x-target.x)**2+(observer.y-target.y)**2<=radius2;
     for(let y=Math.floor((target.y-radius)/this.cellSize);y<=Math.floor((target.y+radius)/this.cellSize);y++)

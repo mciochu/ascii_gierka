@@ -94,24 +94,23 @@ export function createLobbyStore({now=Date.now,codeGenerator=()=>Array.from({len
       if(!room.match)fail(409,"Mecz nie został rozpoczęty.");
       const side=room.match.sideOf(p.id);if(side===undefined)fail(403,"Nie jesteś graczem tego meczu.");
       room.match.advance(now(),room.players.filter(q=>q.seen>=now()-15000).map(q=>q.id));
-      if(action==="socket-auth")return {match:room.match.snapshot(side),lastSequence:p.sequence??0};
-      if(action==="socket-command"){
+      if(action==="socket-auth"||action==="match")return {match:room.match.snapshot(side),lastSequence:p.sequence??0};
+      if(action==="socket-command"||action==="command"){
         const seq=body.sequence,last=p.sequence??0;
+        const reply=ack=>{
+          if(action==="command"&&!ack.ok)fail(ack.status,ack.message);
+          return {ack,match:room.match.snapshot(side)};
+        };
         if(!Number.isSafeInteger(seq)||seq<1)fail(400,"Nieprawidłowy numer rozkazu.");
-        if(seq<=last){const ack=p.commandResults?.get(seq);if(!ack)fail(409,"Potwierdzenie rozkazu wygasło.");return {ack,match:room.match.snapshot(side)};}
+        if(seq<=last){const ack=p.commandResults?.get(seq);if(!ack)fail(409,"Potwierdzenie rozkazu wygasło.");return reply(ack);}
         if(seq!==last+1)fail(409,"Nieprawidłowa kolejność rozkazów.");
         let ack={sequence:seq,ok:true,status:200};
         const timestamp=now();const bucket=p.commandBucket??={tokens:32,time:timestamp};bucket.tokens=Math.min(32,bucket.tokens+Math.max(0,timestamp-bucket.time)*0.02);bucket.time=timestamp;
         try{if(bucket.tokens<1)fail(429,"Limit rozkazów.");bucket.tokens--;room.match.command(side,body.command);}
         catch(error){if(!(error instanceof MatchError||error instanceof LobbyError))throw error;ack={sequence:seq,ok:false,status:error.status,message:error.message};}
         p.sequence=seq;p.commandResults??=new Map();p.commandResults.set(seq,ack);if(p.commandResults.size>128)p.commandResults.delete(p.commandResults.keys().next().value);
-        return {ack,match:room.match.snapshot(side)};
+        return reply(ack);
       }
-      if(action==="command"){
-        if(p.lastCommand!==undefined&&now()-p.lastCommand<80)fail(429,"Zbyt wiele rozkazów. Spróbuj ponownie.");
-        p.lastCommand=now();room.match.command(side,body.command);
-      }
-      return {match:room.match.snapshot(side)};
     }
     if(action==="ready"){if(room.match)fail(409,"Mecz już rozpoczęty.");if(typeof body.ready!=="boolean")fail(400,"Nieprawidłowy stan gotowości.");p.ready=body.ready;}
     else if(action!=="state")fail(404,"Nieznana operacja.");

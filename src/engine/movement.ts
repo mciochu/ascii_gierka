@@ -112,7 +112,10 @@ export function planMovementRoute(grid:WorldGrid,start:WorldPoint,desired:WorldP
 }
 
 export function installRoute(unit:MovingUnit,route:readonly WorldPoint[]):void {
-  unit.moveTarget=route[0];unit.movementQueue=route.slice(1);
+  // Some goals are mutable buildings. Store coordinates only so a route
+  // cannot alias a warehouse inventory or carry it across the WASM boundary.
+  const [first,...remaining]=route.map(({x,y})=>({x,y}));
+  unit.moveTarget=first;unit.movementQueue=remaining;
 }
 
 export interface OrderedUnit extends MovingUnit {
@@ -127,7 +130,7 @@ export function clearMovementOrder(unit:OrderedUnit):void {
 export function enqueueMovementOrder(unit:OrderedUnit,point:WorldPoint,queued:boolean):void {
   if(!queued)clearMovementOrder(unit);
   const orders=(unit.movementOrders??=[]);
-  if(orders.length<200)orders.push({...point});
+  if(orders.length<200)orders.push({x:point.x,y:point.y});
 }
 export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,delta:number,allowPlan:()=>boolean):MovementResult{
   if(!unit.movementOrders?.length)return "arrived";
@@ -220,4 +223,20 @@ export function repairInvalidPosition(grid:WorldGrid,unit:WorldPoint,reserved?:S
   const point=destinationCandidates(grid,unit,10,reserved)[0];
   if(!point)return false;
   unit.x=point.x;unit.y=point.y;reserved?.add(pointKey(grid,point));return true;
+}
+
+/** One search for an entire set of accessible entrance cells, rather than a
+ * separate expensive A* for each cell on an obstructed building perimeter. */
+export function routeToAny(grid:WorldGrid,start:WorldPoint,goals:readonly WorldPoint[],maxVisited=18000):WorldPoint[]|null{
+ if(!worldToCell(grid,start)?.walkable||!goals.length)return null;
+ const candidates=goals.filter(p=>worldToCell(grid,p)?.walkable);
+ if(!candidates.length)return null;
+ for(const p of candidates){if(walkableSegment(grid,start,p))return dist(start,p)<1e-6?[]:[p];}
+ const raw=findGridPath(grid,start,candidates[0]!,maxVisited,candidates);
+ if(!raw)return null;if(!raw.length)return [];
+ const tile=worldToCell(grid,start)!,center=worldPositionForCell(grid,tile.col,tile.row)!;
+ const from=walkableSegment(grid,start,raw[0]!)?start:center;
+ const route=smoothRoute(grid,from,raw);
+ if(from===center&&dist(start,center)>1e-6)route.unshift(center);
+ let previous=start;return route.every(p=>{const ok=walkableSegment(grid,previous,p);previous=p;return ok;})?route:null;
 }

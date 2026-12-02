@@ -7,13 +7,15 @@ import {validateBuild,attachConstruction} from "../src/engine/construction.ts";
 import {createScenarioGrid,scenarioHunting} from "../src/maps/session-scenarios.ts";
 import {reserveBuildingFootprint} from "../src/engine/placement.ts";
 import {applyFortificationToTile} from "../src/engine/fortifications.ts";
-import {worldPositionForCell,worldToCell} from "../src/engine/grid.ts";
+import {measurePathSearches,worldPositionForCell,worldToCell} from "../src/engine/grid.ts";
 import {syncPopulationCounters,syncResourceCounters} from "../src/engine/simulation.ts";
+import {createSnapshotDelta} from "../src/networking/snapshot-delta.ts";
 await initRustEngine(await readFile(new URL("../public/wasm/dominium_engine.wasm",import.meta.url)));
 const total=Number(process.argv[2]??100),size=Number(process.argv[3]??400),participants=4;
-assert.ok(Number.isInteger(total)&&total>=32&&total<=500);
+assert.ok(Number.isInteger(total)&&total>=32&&total<=1000);
 const scenario={id:"frontier-balanced",size,participants},players=Array.from({length:participants},(_,i)=>({id:"p"+i,nick:"P"+i}));
 const base=createScenarioGrid(scenario),grid=createScenarioGrid(scenario),cp=createGameSession(players,0,{scenario}).checkpoint();
+const hunting=scenarioHunting(scenario);
 for(const [i,tile] of cp.changes)grid.tiles[i]={...tile};
 const mix=["hovel","wall-low","woodcutter","apple-orchard","wall-high","bowyer","wheat-farm","mill","bakery","wall-low","watchtower","well","hop-farm","brewery","inn","wall-high","market"];
 for(const s of cp.sides){
@@ -33,7 +35,8 @@ for(const s of cp.sides){
   for(const type of [mix[(i-start)%mix.length],"wall-low"]){
    const rule=MATCH_BUILDINGS[type];
    for(const p of candidates){
-    const place=validateBuild(grid,cp.entities,{team:keep.team,stock:s.stock,worksites:econ.worksites,maxBuildings:target+1},scenarioHunting(scenario),type,p.x,p.y);
+    if(!worldToCell(grid,p)?.buildable)continue;
+    const place=validateBuild(grid,cp.entities,{team:keep.team,stock:s.stock,worksites:econ.worksites,maxBuildings:target+1},hunting,type,p.x,p.y);
     if(!place.ok)continue;
     const entity={id:"e"+(++cp.serial),side:s.side,team:keep.team,kind:"building",type,structureType:type,x:place.footprint?.center.x??place.point.x,y:place.footprint?.center.y??place.point.y,health:rule.hp,maxHealth:rule.hp,size:rule.size,width:rule.width,height:rule.height,passable:rule.passable,workers:0,progress:0};
     if(type.startsWith("wall-")){entity.fortificationKind=type;const t=worldToCell(grid,entity);entity.gridCol=t.col;entity.gridRow=t.row;assert.ok(applyFortificationToTile(grid,entity));}else assert.ok(reserveBuildingFootprint(grid,entity,place.footprint));
@@ -46,8 +49,28 @@ for(const s of cp.sides){
  }
 }
 cp.changes=[];for(let i=0;i<grid.tiles.length;i++){const a=base.tiles[i],b=grid.tiles[i];if(["terrain","walkable","buildable","structureId","fortificationId"].some(k=>a[k]!==b[k]))cp.changes.push([i,b]);}
-const session=restoreGameSession(cp,0),ids=players.map(p=>p.id),times=[],snapshots=[],bytes=[];
-for(let i=1;i<=200;i++){let t=performance.now();session.advance(i*100,ids);if(i>20){times.push(performance.now()-t);t=performance.now();const snap=session.snapshot(0);snapshots.push(performance.now()-t);bytes.push(Buffer.byteLength(JSON.stringify(snap)));}}
-const snap=session.snapshot(0),summarize=a=>({mean:+(a.reduce((x,y)=>x+y,0)/a.length).toFixed(2),p95:+[...a].sort((a,b)=>a-b)[Math.floor(a.length*.95)].toFixed(2),max:+Math.max(...a).toFixed(2)});
-console.log(JSON.stringify({requested:total,buildings:snap.entities.filter(e=>e.kind==="building").length,workers:snap.civilians.length,size,participants,limit:BUILD_LIMIT*participants,syntheticBeyondLimit:total>BUILD_LIMIT*participants,tickMs:summarize(times),snapshotMs:summarize(snapshots),meanFullBytes:Math.round(bytes.reduce((a,b)=>a+b,0)/bytes.length),rssMiB:Math.round(process.memoryUsage().rss/1048576),scope:"headless synthetic fixture, 20 s simulation, not FPS"}));
+const session=restoreGameSession(cp,0),ids=players.map(p=>p.id),times=[],snapshots=[],fullBytes=[],wireBytes=[];
+for(let i=1;i<=20;i++)session.advance(i*100,ids);
+let previous=session.snapshot(0),rss=process.memoryUsage().rss;
+const stopCounting=measurePathSearches(),startCpu=process.cpuUsage(),started=performance.now();
+for(let i=21;i<=200;i++){
+ let t=performance.now();session.advance(i*100,ids);times.push(performance.now()-t);
+ t=performance.now();const snap=session.snapshot(0);snapshots.push(performance.now()-t);
+ const full={kind:"snapshot",revision:i,match:snap};
+ const message=i%50===0?full:{kind:"delta",revision:i,baseRevision:i-1,delta:createSnapshotDelta(previous,snap)};
+ fullBytes.push(Buffer.byteLength(JSON.stringify(full)));wireBytes.push(Buffer.byteLength(JSON.stringify(message)));
+ previous=snap;
+ if(i%10===0)rss=Math.max(rss,process.memoryUsage().rss);
+}
+const wallMs=performance.now()-started,cpu=process.cpuUsage(startCpu),pathSearches=stopCounting();
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const summarize=a=>{
+ const sorted=[...a].sort((x,y)=>x-y),q=p=>sorted[Math.ceil(p*a.length)-1];
+ return Object.fromEntries(Object.entries({mean:mean(a),median:q(.5),p95:q(.95),p99:q(.99),max:q(1)}).map(([k,v])=>[k,+v.toFixed(2)]));
+};
+console.log(JSON.stringify({requested:total,buildings:previous.entities.filter(e=>e.kind==="building").length,
+ workers:previous.civilians.length,size,participants,limit:BUILD_LIMIT*participants,syntheticBeyondLimit:total>BUILD_LIMIT*participants,
+ tickMs:summarize(times),snapshotMs:summarize(snapshots),meanFullBytes:Math.round(mean(fullBytes)),
+ meanWireBytes:Math.round(mean(wireBytes)),pathSearches,rssMiB:Math.round(rss/1048576),
+ cpuMs:Math.round((cpu.user+cpu.system)/1000),wallMs:Math.round(wallMs),scope:"headless synthetic fixture, 20 simulated seconds, one viewer"}));
 

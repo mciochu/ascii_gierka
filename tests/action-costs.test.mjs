@@ -63,3 +63,13 @@ test("garrison occupancy alone never adds a map badge; real building warnings re
   view.fires=[{col:4,row:4,intensity:25}];assert.equal(buildingNotices(view)[0].text,"Pożar");
  }
 });
+
+test("building warnings stay in HUD without a map badge layer or frame updates",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
+ const css=readFileSync(new URL("../src/interface.css",import.meta.url),"utf8");
+ assert.doesNotMatch(main,/renderBuildingNotices|noticeLayer|noticeNodes|noticeRefresh/);
+ assert.doesNotMatch(css,/\.building-notices?\b/);
+ assert.match(main,/warningButton.onclick/);
+ assert.match(main,/notices=buildingNotices/);
+});

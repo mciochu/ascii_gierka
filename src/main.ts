@@ -226,8 +226,6 @@ let minimapRefresh = 0;
 const villagerViews = new Map<string, GlyphDisplay>();
 
 let notices:BuildingNotice[]=[];let showBuildingNotices=true;try{showBuildingNotices=localStorage.getItem("dominium.hud.building-notices")!=="0";}catch{}
-const noticeLayer=document.createElement("div");noticeLayer.className="building-notices";noticeLayer.setAttribute("aria-hidden","true");viewport.append(noticeLayer);
-const noticeNodes=new Map<string,HTMLElement>();let noticeRefresh=0;
 const warningButton=document.createElement("button");warningButton.className="building-warning-button";warningButton.hidden=true;warningButton.type="button";statusMessage.after(warningButton);let noticeCursor=0;
 warningButton.onclick=()=>{const warnings=notices.filter(n=>n.priority<6);if(!warnings.length)return;const n=warnings[noticeCursor++%warnings.length]!;const e=entities.find(e=>e.id===n.id);if(e){setMode("select");centerCameraOnPoint(e);replaceSelection([e]);setStatus(e.name+": "+n.text);}};
 let lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
@@ -496,15 +494,6 @@ function updateBuildingNotices(snapshot:MatchSnapshot){
  notices=buildingNotices(snapshot,world.grid.tileWidth);
  const count=notices.filter(n=>n.priority<6).length;warningButton.hidden=!showBuildingNotices||!count;
  const label="Problemy: "+count;if(warningButton.dataset.label!==label){warningButton.dataset.label=label;warningButton.replaceChildren(createActionIcon("ui:warning"),document.createTextNode(label));warningButton.title="Przejdź do kolejnego problemu w osadzie";}
-}
-function renderBuildingNotices(){
- noticeLayer.hidden=!showBuildingNotices||!hudVisible||zoom<.35;if(noticeLayer.hidden)return;
- const camera=selectionCamera(),visible=notices.map(n=>({n,p:worldToViewport(n,camera)})).filter(({p})=>p.x>15&&p.y>25&&p.x<viewport.clientWidth-15&&p.y<viewport.clientHeight-15).slice(0,30);
- const active=new Set(visible.map(({n})=>n.id));
- for(const [id,node] of noticeNodes)if(!active.has(id)){node.remove();noticeNodes.delete(id);}
- for(const {n,p} of visible){let node=noticeNodes.get(n.id);if(!node){node=document.createElement("span");node.className="building-notice";noticeNodes.set(n.id,node);noticeLayer.append(node);}
- const key=n.icon+":"+n.text+":"+n.level;if(node.dataset.key!==key){node.dataset.key=key;node.dataset.level=n.level;node.replaceChildren(createActionIcon(n.icon));node.title=n.text;}
- node.style.transform="translate("+Math.round(p.x-9)+"px,"+Math.round(p.y-25)+"px)";}
 }
 function renderSelectionOverlay():void {
   selectionOverlay.render(world.grid,selectionCamera(),flattenLatched||temporaryFlatten);
@@ -1164,7 +1153,7 @@ function openOptions(): void {
     '<label class="dialog-stat"><small>FAKTURA TERENU · <output data-effulgence-value="texture">' + wholeNumber(effulgenceSettings.terrainTexture) + '%</output></small><input type="range" min="0" max="100" step="5" value="' + effulgenceSettings.terrainTexture + '" data-effulgence-texture></label>' +
     '<label class="dialog-stat effulgence-toggle"><small>ANIMACJA WODY I DYMU</small><input type="checkbox" data-effulgence-shimmer' + (effulgenceSettings.shimmerEnabled ? ' checked' : '') + '> Włączone</label>' +
     '</div><p class="dialog-note">Każdy znak jest osobnym, pełnokolorowym glifem GPU. Kształt obiektu budują litery i symbole, a jego kontur podkreślają cień, materiał, kierunek światła i wysokość. Gęstość dotyczy maski pojedynczego glifu; kamera nie zamienia znaków na inne symbole. Jasność krajobrazu, poświata ognia i animacja wody oraz dymu są sterowane osobno.</p>' +
-    '<label class="dialog-stat"><small>OZNACZENIA BUDYNKÓW</small><input type="checkbox" data-building-notices'+(showBuildingNotices?' checked':'')+'> Włączone</label><h3>Gospodarka</h3><div class="dialog-grid">' +
+    '<label class="dialog-stat"><small>OSTRZEŻENIA W HUD</small><input type="checkbox" data-building-notices'+(showBuildingNotices?' checked':'')+'> Włączone</label><h3>Gospodarka</h3><div class="dialog-grid">' +
     '<label class="dialog-stat"><small>RACJE ŻYWNOŚCIOWE</small><select data-option-ration>' + rationOptions + '</select></label>' +
     '<label class="dialog-stat"><small>PODATKI I ŁAPÓWKI</small><select data-option-tax>' + taxOptions + '</select></label>' +
     '</div><h3>Skróty</h3><div class="dialog-row"><span>LPM</span><b>Wybór / rozkaz / budowa</b></div>' +
@@ -1347,7 +1336,7 @@ dialogContent.addEventListener("input", (event) => {
 });
 dialogContent.addEventListener("change", (event) => {
   const control = event.target as HTMLSelectElement | HTMLInputElement;
-  if(control.matches("[data-building-notices]")){showBuildingNotices=(control as HTMLInputElement).checked;try{localStorage.setItem("dominium.hud.building-notices",showBuildingNotices?"1":"0");}catch{}updateBuildingNotices(sessionState);renderBuildingNotices();return;}
+  if(control.matches("[data-building-notices]")){showBuildingNotices=(control as HTMLInputElement).checked;try{localStorage.setItem("dominium.hud.building-notices",showBuildingNotices?"1":"0");}catch{}updateBuildingNotices(sessionState);return;}
   if (updateEffulgenceControl(control)) return;
   if (control.matches("[data-option-ration]")) {
     setRation(Number(control.value));
@@ -1617,7 +1606,6 @@ app.ticker.add((ticker) => {
   const deltaSeconds = Math.min(ticker.deltaMS / 1000, 0.05);
   // Camera navigation remains available during pause; simulation and unit motion do not.
   panCamera(deltaSeconds);
-  noticeRefresh+=ticker.deltaMS;if(noticeRefresh>=100){noticeRefresh=0;renderBuildingNotices();}
   minimapRefresh += ticker.deltaMS / 1000;
   if (minimapRefresh >= 0.15) {
     minimapRefresh = 0;

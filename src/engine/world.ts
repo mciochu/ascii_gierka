@@ -308,7 +308,6 @@ export function createFortification(
       const rightDoor = addGlyph(group, { char: "╲", x: 3, y: 0, size: 10, color: "#bd8b55", weight: "bold", alpha: 0, material: "building" });
       rightDoor.label = "gate-open-right";
     }
-    if (kind === "wall-high") addGlyph(group, { char: "╥", x: 0, y: -5, size: 10, color: "#e0dfd0", alpha: 0.9, material: "building" });
   }
   // Fortifications occupy one 25×25 map cell; clip all custom glyphs to that cell.
   applyGlyphClipBounds(group, {
@@ -456,7 +455,7 @@ export function drawFootprintOutline(
 export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number):void{
   const type=target.structureType??target.fortificationKind;
   if(!type||type==="keep")return;
-  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen));
+  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated));
   if(!model)return;
   if(hasVectorGeometry(target.group)){replaceVectorGeometry(target.group,model);return;}
   for(const child of [...target.group.children])if(!child.label?.startsWith("footprint-outline:"))child.destroy({children:true});

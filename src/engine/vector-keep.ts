@@ -5,8 +5,10 @@ interface KeepVisual {art:Graphics;front?:Graphics;spec:BuildingGeometrySpec;mod
 const states=new WeakMap<Container,KeepVisual>();
 function paint(art:Graphics,spec:BuildingGeometrySpec,mode:ProjectionMode,rise=0,part:"all"|"body"|"front"="all"):void{
   art.clear();
-  for(const surface of spec.surfaces){
-    if(mode==="top-down"&&!surface.topDown)continue;
+  // In the flat camera, roof surfaces must cover equipment below them even
+  // if the equipment was authored later. Stable sorting preserves coplanar details.
+  const surfaces=mode==="top-down"?spec.surfaces.filter(s=>s.topDown).sort((a,b)=>Math.min(...a.vertices.map(v=>v.z))-Math.min(...b.vertices.map(v=>v.z))):spec.surfaces;
+  for(const surface of surfaces){
     if(part==="front"&&!surface.foreground||part==="body"&&surface.foreground)continue;
     const points=surface.vertices.flatMap(v=>{const p=spatialPointOnCameraPlane({...v,z:v.z+rise},mode);return [p.x,p.y];});
     art.poly(points).fill(surface.fill).stroke({color:surface.stroke,width:surface.width,join:"round"});

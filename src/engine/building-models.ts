@@ -114,7 +114,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    const h=u*.70;for(const x of [.22,.72])for(const y of [.20,.72])post(x,y,0,h);
    beam(.22,.74,.72,.74,0,h);beam(.72,.74,.22,.74,0,h);beam(.74,.20,.74,.74,h,0);
    box(.22,.20,.78,.78,h,h+u*.22,W);gable(.20,.20,.80,.80,h+u*.22,h+u*.34,T);
-   const cx=.5,cy=.81,z=h+u*.15;for(const [dx,dz] of [[-.40,0],[.40,0],[0,u*.43],[0,-u*.43]]){poly("detail",[[cx-.025,cy,z],[cx+dx-.025,cy,z+dz],[cx+dx+.035,cy,z+dz],[cx+.025,cy,z]],A);}
+   const cx=.5,cy=.81,z=h+u*.15;for(const [dx,dz] of [[-.40,0],[.40,0],[0,u*.43],[0,-u*.43]]){const bx=dz===0?0:.027,bz=dx===0?0:u*.035;poly("detail",[[cx-bx,cy,z-bz],[cx+dx-bx,cy,z+dz-bz],[cx+dx+bx,cy,z+dz+bz],[cx+bx,cy,z+bz]],A);}
    fy(.46,.54,cy,z-2,z+2,D,"detail");break;}
  case "bakery":shed(.08,.10,.92,.78,u*.34,T);stone(.55,.18,.85,.55,u*.24);door(.62,.77,.55,u*.15);chimney(.63,.24,u*.24);crate(.15,.72,.18,0,u*.12,A);break;
  case "brewery":house(.08,.08,.88,.65,u*.31,T);barrel(.23,.78);barrel(.50,.78);barrel(.77,.78);break;

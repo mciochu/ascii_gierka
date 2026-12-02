@@ -33,6 +33,7 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  ...Object.fromEntries((["chapel","church","inn","good","bad"] as const).map(id=>[id,build(id,TOWN_BUILD_COSTS[id],100)])),
  "wall-high":build("wall-high",FORTIFICATION_COSTS["wall-high"],360,{width:1,height:1,size:1}),
  "wall-low":build("wall-low",FORTIFICATION_COSTS["wall-low"],240,{width:1,height:1,size:1}),
+ crenellations:build("crenellations",FORTIFICATION_COSTS.crenellations,FORTIFICATION_HEALTH.crenellations,{width:1,height:1,size:1}),
  "gate-small":build("gate-small",FORTIFICATION_COSTS["gate-small"],320,{width:1,height:1,size:1}),
  "gate-large":build("gate-large",FORTIFICATION_COSTS["gate-large"],420,{width:1,height:1,size:1}),
  ...Object.fromEntries((["moat-plan","moat","bridge","drawbridge"] as const).map(id=>[id,build(id,FORTIFICATION_COSTS[id],FORTIFICATION_HEALTH[id],{width:1,height:1,size:1})])),

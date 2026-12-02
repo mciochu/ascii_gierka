@@ -126,7 +126,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  };
  const field=(c:number)=>{top(.04,.04,.96,.96,.2,shade(c,-30));for(let i=0;i<6;i++)top(.12,.12+i*.135,.88,.17+i*.135,.5,c);};
  const barrel=(x:number,y:number,z=0)=>cylinder(x,y,.075,.075,z,z+u*.13,W,8);
- const tent=(x:number,y:number,X:number,Y:number,h=u*.32,c=A)=>{gable(x,y,X,Y,0,h,c);};
+
  const rack=(x=.12,y=.69,X=.88)=>{post(x,y,0,u*.25);post(X-.055,y,0,u*.25);fy(x,X,y,u*.18,u*.22,W,"detail");};
  const cross=(x:number,y:number,z:number)=>{box(x-.018,y-.018,x+.018,y+.018,z,z+u*.16,A);fy(x-.07,x+.07,y+.018,z+u*.095,z+u*.125,A,"detail");};
  top(0,0,1,1,0,0x897456,"foundation");

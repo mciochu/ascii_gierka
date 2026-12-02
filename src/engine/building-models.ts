@@ -9,10 +9,10 @@ const known=new Set<string>(types);
 const cache=new Map<string,BuildingGeometrySpec>();
 const shade=(c:number,n:number)=>[16,8,0].reduce((v,s)=>v|(Math.max(0,Math.min(255,((c>>s)&255)+n))<<s),0);
 
-export function architecturalGeometry(raw:string,cols:number,rows:number,open=false):BuildingGeometrySpec|undefined{
+export function architecturalGeometry(raw:string,cols:number,rows:number,open=false,crenellated=false):BuildingGeometrySpec|undefined{
  const type=raw.replace(/-module$/,"");
  if(!known.has(type)||!Number.isFinite(cols)||!Number.isFinite(rows)||cols<=0||rows<=0)return;
- const key=type+":"+cols+":"+rows+":"+open,old=cache.get(key);if(old)return old;
+ const key=type+":"+cols+":"+rows+":"+open+":"+crenellated,old=cache.get(key);if(old)return old;
  const width=cols*TILE_WIDTH,depth=rows*TILE_HEIGHT,u=Math.min(width,depth),surfaces:BuildingSurface[]=[];
  let height=0,deck:number|undefined,front=false;
  const p=(x:number,y:number,z:number):Point3D=>({x:(x-.5)*width,y:(y-.5)*depth,z});
@@ -342,7 +342,19 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  case "bad":case "bad-things":post(.25,.32,0,u*.65);post(.72,.32,0,u*.65);beam(.25,.32,.72,.32,u*.65,u*.65);beam(.52,.32,.52,.32,u*.65,u*.40,D);break;
  case "stairs":for(let i=0;i<5;i++)box(.13,.10+i*.16,.87,.26+i*.16,0,(5-i)*u*.10,S);break;
  case "wolf-pit":case "tar-pit":top(.08,.08,.92,.92,.1,type==="tar-pit"?D:0x6a5842);if(type==="wolf-pit")for(let i=0;i<3;i++)top(.12+i*.27,.10,.18+i*.27,.90,.2,W);break;
- case "wall-high":case "wall-low":{const h=u*(type==="wall-high"?1.0:.52);stone(.02,.02,.98,.98,h);for(const x of [.08,.40,.72])box(x,.78,x+.20,.97,h,h+u*.15,S);break;}
+ case "wall-high":case "wall-low":{
+   const high=type==="wall-high",h=u*(high?1.0:.52),cap=high?u*.09:u*.055;
+   // The standard wall is a clean, continuous stone run. Blank crenellations
+   // are a separate paid wall upgrade and appear only when that upgrade exists.
+   stone(0,0,1,1,h);
+   box(0,.82,1,1,h,h+cap,shade(S,16));
+   if(crenellated){
+     const step=high?.25:.34,merlon=high?.12:.16;
+     for(let x=0;x<1-1e-6;x+=step)box(x,.76,Math.min(1,x+merlon),1,h+cap,h+cap+u*(high?.13:.06),S);
+   }
+   top(0,.82,1,.85,h+cap+u*.008,0xd4c19b,"parapet");
+   break;
+ }
  case "gate-small":case "gate-large":{
    const h=u*(type==="gate-large"?1.17:1.04);
    stone(.03,.05,.27,.95,h);stone(.73,.05,.97,.95,h);

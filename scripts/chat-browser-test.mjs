@@ -25,9 +25,10 @@ try{
    await page.goto(base,{waitUntil:"domcontentloaded",timeout:30000});
    await page.locator("#demo-maps-button").click({timeout:20000});
    await page.locator('[data-demo-map="0"]').click({timeout:20000});
+   await page.locator("#app:not(.game-loading)").waitFor({state:"visible",timeout:60000});
    await page.locator("#map-viewport canvas").first().waitFor({state:"visible",timeout:60000});
    await page.locator("#mode-label").waitFor({state:"visible",timeout:30000});
-   await page.screenshot({path:resolve(out,width+"-game.png"),timeout:30000});
+   if(scenario!=="controls")await page.screenshot({path:resolve(out,width+"-game.png"),timeout:30000});
    result.loaded=true;
    if(scenario==="controls"){
     const canvas=page.locator("#map-viewport canvas").first(),r=await canvas.boundingBox();

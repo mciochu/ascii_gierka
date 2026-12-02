@@ -23,7 +23,7 @@ if [[ -z "${DOMINIUM_URL:-}" ]]; then
   ready=0
   for i in {1..30}; do
     kill -0 "$pid" 2>/dev/null || { cat "$DOMINIUM_TEST_OUTPUT/server.log"; exit 1; }
-    if grep -q '^DOMINIUM static server on ' "$DOMINIUM_TEST_OUTPUT/server.log" && curl -fsS "$DOMINIUM_URL" >/dev/null; then
+    if [[ -f "$DOMINIUM_TEST_OUTPUT/server.log" ]] && grep -q '^DOMINIUM static server on ' "$DOMINIUM_TEST_OUTPUT/server.log" && curl -fsS "$DOMINIUM_URL" >/dev/null; then
       ready=1
       break
     fi

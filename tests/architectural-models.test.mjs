@@ -28,6 +28,14 @@ test("representative production and tower silhouettes are distinct",()=>{
  const hashes=keys.map(k=>JSON.stringify(architecturalGeometry(k,4,4).surfaces));
  assert.equal(new Set(hashes).size,keys.length);
 });
+test("plain walls stay clean; crenellations appear only as their separate wall add-on",()=>{
+ const plain=architecturalGeometry("wall-high",1,1);
+ const upgraded=architecturalGeometry("wall-high",1,1,false,true);
+ assert.ok(upgraded.surfaces.length>plain.surfaces.length);
+ assert.equal(plain,architecturalGeometry("wall-high",1,1,false,false));
+ assert.notEqual(plain,upgraded);
+ assert.ok(upgraded.height>plain.height);
+});
 test("ordinary architecture switches projection; gate changes without recreating a container",()=>{
  const root=new Container(),m=architecturalGeometry("gate-large",1,1),art=drawVectorGeometry(root,m);
  const isoMinY=art.getLocalBounds().minY;setVectorKeepProjection(root,true);

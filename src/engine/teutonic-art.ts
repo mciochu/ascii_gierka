@@ -283,7 +283,8 @@ function drawUnitToken(
     material: "unit",
     height: 0.76,
     stroke: "#080907",
-    strokeWidth: 0.7,
+    strokeWidth: 0.9,
+    brightness: 1.08,
     visualLift: 5,
     ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
   });
@@ -448,6 +449,8 @@ function drawTopDownStructure(
         material: "building",
         height: stone ? 0.58 : roof ? 0.46 : 0.42,
         brightness: char === "@" ? 0.62 : char === "o" ? 1.12 : 1,
+        stroke: stone ? C.stoneDark : roof ? C.shadow : undefined,
+        strokeWidth: stone || roof ? 0.38 : 0,
         visualLift: roofLift,
         ...(options.entityId !== undefined ? { entityId: options.entityId } : {})
       });

@@ -1,3 +1,4 @@
+import {INPUT_LIMITS,DEFAULT_INPUT,normalizeInput,classifyTouch,TouchPair,edgeStrength,isDoubleTap,type TouchIntent} from "./input/gestures";
 import {buildingNotices,type BuildingNotice} from "./ui/building-status";
 import {buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
 import {renderCost} from "./ui/cost-display";
@@ -83,6 +84,9 @@ type PointerSession = {
   moved: boolean;
   additive: boolean;
   toggle: boolean;
+  started:number;
+  touch:boolean;
+  intent:TouchIntent;
 };
 
 const viewport = document.querySelector<HTMLDivElement>("#map-viewport")!;
@@ -127,7 +131,7 @@ if (!viewport || !statusMessage || !zoomLabel || !modeLabel || !mapHint ||
 }
 
 if (window.matchMedia("(max-width: 760px)").matches) {
-  mapHint.textContent = "DOTKNIJ: WYBIERZ / ROZKAZ · PRZESUŃ: ZAZNACZ · PRZESUŃ: RUCH MAPY";
+  mapHint.textContent = "DOTKNIJ: WYBIERZ / ROZKAZ · PRZECIĄGNIJ: KAMERA · PRZYTRZYMAJ: ZAZNACZ";
 }
 
 const goldValue = document.querySelector<HTMLElement>("#gold-value");
@@ -205,7 +209,12 @@ let food = hudState.food;
 let wood = hudState.wood;
 let stone = hudState.stone;
 let pointerSession: PointerSession | null = null;
-let lastClick: { id: string; at: number } | null = null;
+let lastClick: { id: string; at: number;x:number;y:number } | null = null;
+let inputSettings={...DEFAULT_INPUT};try{inputSettings=normalizeInput(JSON.parse(localStorage.getItem("dominium.input.v1")??"null"));}catch{}
+const touchPair=new TouchPair();
+let contextTimer:ReturnType<typeof setTimeout>|undefined;
+let mobileAdditive=false;
+let touchBuild:{start:{x:number;y:number};end:{x:number;y:number};line:boolean}|null=null;
 const selectedIds = new Set<string>();
 const selectionOverlay = new SelectionOverlay(document.querySelector<HTMLCanvasElement>("#selection-overlay")!);
 const controlGroups = new Map<number, string[]>();
@@ -303,8 +312,9 @@ function updateBuildPreview(clientX: number, clientY: number): void {
   const color = valid ? "#9aa36d" : "#96372f";
   const footprint = validation.ok&&validation.footprint?validation.footprint:buildPreviewFootprint(selectedBuildItemId, point);
   const anchor = footprint?.center ?? point;
-  if(pointerSession?.kind==="select"&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)&&Math.hypot(clientX-pointerSession.startX,clientY-pointerSession.startY)>5){
-   const points=wallLine(world.grid,screenToWorld(pointerSession.startX,pointerSession.startY),point);placementCount=Math.max(1,points.length);refreshBuildCosts();
+  const lineStart=touchBuild?.line?touchBuild.start:pointerSession?.kind==="select"&&Math.hypot(clientX-pointerSession.startX,clientY-pointerSession.startY)>INPUT_LIMITS.mouseDrag?screenToWorld(pointerSession.startX,pointerSession.startY):null;
+  if(lineStart&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)){
+   const points=wallLine(world.grid,lineStart,touchBuild?.line?touchBuild.end:point);placementCount=Math.max(1,points.length);refreshBuildCosts();
    const key=selectedBuildItemId+":"+points.map(p=>p.x+","+p.y).join(";")+":"+JSON.stringify(sessionState.players[sessionState.self]!.stock);
    if(key!==buildPreviewFootprintKey){for(const marker of buildPreviewFootprintMarks)marker.destroy();buildPreviewFootprintMarks=[];buildPreviewFootprintKey=key;
    let blocked=false;const max=affordableCount(buildingCost(selectedBuildItemId)??{},sessionState.players[sessionState.self]!.stock);
@@ -341,6 +351,7 @@ function setMode(next: ToolMode): void {
     next = "select";
   }
   const wasBuilding=mode==="build";mode = next;
+  if(next!=="build")clearTouchBuild();
   if(wasBuilding&&next!=="build"){selectedBuildItemId=null;placementReason="";placementCount=1;renderBuildCategory();}
   buildPreviewLayer.visible = mode === "build";
   if (mode === "build" && lastBuildPreviewClient) {
@@ -351,7 +362,7 @@ function setMode(next: ToolMode): void {
     select: "ZAZNACZANIE", "attack-move": "ATAK W RUCHU", build: "BUDOWANIE", demolish: "BURZENIE"
   };
   const hints: Record<ToolMode, string> = {
-    select: "LPM: WYBÓR / ROZKAZ · SHIFT+LPM: KOLEJNY PUNKT TRASY",
+    select: inputSettings.profile==="classic"?"LPM: WYBÓR / ROZKAZ · SHIFT: KOLEJKA":"LPM: WYBÓR · PPM: ROZKAZ · SHIFT+PPM: KOLEJKA",
     "attack-move": "LPM WSKAŻ CEL ATAKU W RUCHU · PPM ANULUJE",
     build: "LPM POSTAW WYBRANĄ BUDOWLĘ · PPM ANULUJE",
     demolish: "LPM WYBIERZ WŁASNĄ WIEŻĘ DO BURZENIA · PPM ANULUJE"
@@ -449,13 +460,14 @@ function selectBuildItem(itemId: string): void {
     return;
   }
   selectedIds.clear();selectionOverlay.setSelection([]);
-  placementReason="";placementCount=1;selectedBuildItemId = itemId;
+  clearTouchBuild();placementReason="";placementCount=1;selectedBuildItemId = itemId;
   if (!item.implemented) {
     setMode("select");
     setStatus(item.name + ": " + (item.note ?? "Mechanika nie jest jeszcze dostępna."));
     return;
   }
   setMode("build");renderPlacementPanel();
+  if(matchMedia("(max-width:760px)").matches)setMobilePanel(null);
   setStatus([item.name,costText(buildingCost(itemId)??{}),shortageMessage(buildingCost(itemId)??{},sessionState.players[sessionState.self]!.stock)||"Wybierz odpowiednie pole na mapie."].join(" · "));
 }
 
@@ -598,11 +610,11 @@ function screenToWorld(screenX: number, screenY: number): { x: number; y: number
   );
 }
 
-function findEntityAt(x:number,y:number,screen?:{x:number;y:number}):GameEntity|null {
+function findEntityAt(x:number,y:number,screen?:{x:number;y:number},touch=false):GameEntity|null {
   const camera=selectionCamera();
   const point=screen??worldToViewport({x,y},camera);
   const unit=screen ? pickVisibleUnit(entities.filter(e=>e.group.visible),world.grid,camera,flattenLatched||temporaryFlatten,point,
-    Math.max(10,cellSizeForDensity(effulgence.getSettings().density)[1]*1.05,12.5*zoom)) : null;
+    Math.max(touch?22:10,cellSizeForDensity(effulgence.getSettings().density)[1]*1.05,12.5*zoom)) : null;
   if(unit)return unit;
   const keep=screen?pickKeepSurface(entities.filter(e=>e.group.visible),world.grid,camera,point):null;
   if(keep)return keep;
@@ -622,7 +634,7 @@ function showMobileSelection(): void {
 }
 
 function selectBox(a:{x:number;y:number},b:{x:number;y:number},additive:boolean,toggle:boolean):void {
-  const hits=unitsInsideScreenRect(entities,world.grid,selectionCamera(),flattenLatched||temporaryFlatten,a,b);
+  const hits=unitsInsideScreenRect(entities.filter(e=>e.group.visible),world.grid,selectionCamera(),flattenLatched||temporaryFlatten,a,b);
 
   if (!additive && !toggle) selectedIds.clear();
   for (const entity of hits) {
@@ -635,7 +647,7 @@ function selectBox(a:{x:number;y:number},b:{x:number;y:number},additive:boolean,
     ? "Zaznaczono " + hits.length + " jednostek. LPM na mapie wydaje rozkaz ruchu lub ataku."
     : additive || toggle ? "Nie znaleziono kolejnych jednostek w zaznaczonym obszarze." : "Pusty obszar — zaznaczenie wyczyszczone.");
 }
-function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: boolean): void {
+function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: boolean,screen?:{x:number;y:number}): void {
   if (toggle) {
     toggleSelection(entity);
   } else if (additive) {
@@ -648,7 +660,8 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
 
   if (entity.kind === "unit" && entity.team === "player") {
     const now = performance.now();
-    if (lastClick?.id === entity.id && now - lastClick.at < 360) {
+    const click={id:entity.id,at:now,x:screen?.x??entity.x,y:screen?.y??entity.y};
+    if (!additive&&!toggle&&isDoubleTap(lastClick,click)) {
       const camera = {
         position: { x: worldRoot.position.x, y: worldRoot.position.y },
         pivot: MAP_PIVOT,
@@ -656,7 +669,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
       };
       const viewportSize = { width: viewport.clientWidth, height: viewport.clientHeight };
       const sameType = entities.filter((candidate) =>
-        candidate.kind === "unit" &&
+        candidate.group.visible && candidate.kind === "unit" &&
         candidate.team === "player" &&
         candidate.unitClass === entity.unitClass &&
         candidate.health > 0 && (() => { const p=unitScreenCenter(candidate,world.grid,camera,flattenLatched||temporaryFlatten); return p.x>=0&&p.x<=viewportSize.width&&p.y>=0&&p.y<=viewportSize.height; })()
@@ -666,7 +679,7 @@ function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: bool
       lastClick = null;
       return;
     }
-    lastClick = { id: entity.id, at: now };
+    lastClick = click;
   } else {
     lastClick = null;
   }
@@ -698,11 +711,11 @@ function demolishAt(x: number, y: number): void {
   const e=findEntityAt(x,y);if(e?.team==="player"&&e.kind==="building")void sendCommand({type:"demolish",building:e.id});return;
 }
 
-function handleLeftClick(clientX: number, clientY: number, additive: boolean, toggle: boolean): void {
+function handleLeftClick(clientX: number, clientY: number, additive: boolean, toggle: boolean,selectOnly=false,touch=false): void {
   if (paused && mode !== "select") { setStatus("Gra jest wstrzymana — wznowienie odblokuje budowanie i rozkazy."); return; }
   const point = screenToWorld(clientX, clientY);
   const bounds = canvas.getBoundingClientRect();
-  const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top});
+  const entity = findEntityAt(point.x, point.y,{x:clientX-bounds.left,y:clientY-bounds.top},touch);
 
   if (mode === "build") {
     if(selectedBuildItemId&&supportedBuild(selectedBuildItemId)){const v=previewValidation(selectedBuildItemId,point);if(!v.ok){setStatus(v.reason);placementReason=v.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();return;}void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y},additive);}return;
@@ -716,6 +729,8 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
     return;
   }
 
+  if(selectOnly){if(entity&&entity.team==="player")selectClickedEntity(entity,additive,toggle,{x:clientX,y:clientY});else if(!additive&&!toggle)clearSelection();return;}
+  if(toggle&&entity?.kind==="unit"&&entity.team==="player"){selectClickedEntity(entity,additive,true,{x:clientX,y:clientY});return;}
   const units = selectedUnits();
   if (units.length > 0) {
     if (paused) { setStatus("Gra jest wstrzymana — rozkazy są niedostępne."); return; }
@@ -734,21 +749,22 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
       return;
     }
     if (!entity) {
+      if(!worldToCell(world.grid,point)?.walkable){setStatus("Niedostępny cel.");return;}
       issueFormationOrder(point.x, point.y, additive);
       return;
     }
     if (entity.kind === "unit" && entity.team === "player") {
-      selectClickedEntity(entity, additive, toggle);
+      selectClickedEntity(entity, additive, toggle,{x:clientX,y:clientY});
       return;
     }
     if (entity.kind === "building") {
-      selectClickedEntity(entity, additive, toggle);
+      selectClickedEntity(entity, additive, toggle,{x:clientX,y:clientY});
       return;
     }
   }
 
   if (entity) {
-    selectClickedEntity(entity, additive, toggle);
+    selectClickedEntity(entity, additive, toggle,{x:clientX,y:clientY});
   } else if (!additive && !toggle) {
     clearSelection();
     setStatus("Zaznaczenie wyczyszczone.");
@@ -773,125 +789,104 @@ function hideSelectionRectangle(): void {
   selectionRect.style.display = "none";
 }
 
+const touchActions=document.createElement("div");touchActions.className="touch-input-actions";touchActions.hidden=true;
+touchActions.innerHTML='<span data-touch-cost aria-live="polite"></span><button data-touch="confirm">Buduj</button><button data-touch="cancel">Anuluj</button>';
+viewport.append(touchActions);
+function clearTouchBuild(){touchBuild=null;touchActions.hidden=true;}
+function cancelInput(){if(contextTimer)clearTimeout(contextTimer);contextTimer=undefined;pointerSession=null;touchPair.clear();hideSelectionRectangle();gestureMenu.hidden=true;edgePointer=null;clearTouchBuild();}
+function showContextMenu(){if(pointerSession?.kind!=="context")return;const bounds=viewport.getBoundingClientRect();gestureMenu.hidden=false;gestureMenu.style.left=(pointerSession.startX-bounds.left)+"px";gestureMenu.style.top=(pointerSession.startY-bounds.top)+"px";}
+touchActions.addEventListener("click",event=>{
+ const action=(event.target as HTMLElement).closest<HTMLElement>("[data-touch]")?.dataset.touch;
+ if(action==="cancel"){clearTouchBuild();setMode("select");return;}
+ if(action!=="confirm"||!touchBuild||mode!=="build"||!selectedBuildItemId)return;
+ const draft=touchBuild;clearTouchBuild();
+ if(draft.line&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)){
+  const building=selectedBuildItemId as "wall-high"|"wall-low"|"moat-plan";
+  const points=wallLine(world.grid,draft.start,draft.end);
+  if(points.some(p=>!previewValidation(building,p).ok)||points.length>affordableCount(buildingCost(building)??{},sessionState.players[sessionState.self]!.stock)){setStatus("Nieprawidłowa linia budowy.");return;}
+  void sendCommand({type:"build-line",building,start:draft.start,end:draft.end});
+ }else if(previewValidation(selectedBuildItemId,draft.end).ok)void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:draft.end.x,y:draft.end.y});
+ else setStatus("Nieprawidłowa lokalizacja.");
+});
 canvas.addEventListener("pointerdown", (event: PointerEvent) => {
-  if (event.button === 2) {
-    pointerSession = {
-      pointerId: event.pointerId, kind: "context",
-      startX: event.clientX, startY: event.clientY,
-      lastX: event.clientX, lastY: event.clientY,
-      moved: false, additive: false, toggle: false
-    };
-    canvas.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    return;
-  }
-  if (event.button !== 0 && event.button !== 1) return;
-  const pan = event.button === 1 || (event.pointerType === "touch" && mobilePanMode);
-  pointerSession = {
-    pointerId: event.pointerId,
-    kind: pan ? "pan" : "select",
-    startX: event.clientX,
-    startY: event.clientY,
-    lastX: event.clientX,
-    lastY: event.clientY,
-    moved: false,
-    additive: event.shiftKey,
-    toggle: event.ctrlKey || event.metaKey
-  };
-  canvas.setPointerCapture(event.pointerId);
-  if (pan) canvas.style.cursor = "grabbing";
-  event.preventDefault();
+ const touch=event.pointerType==="touch";
+ if(touch){
+  touchPair.down(event.pointerId,{x:event.clientX,y:event.clientY});
+  if(touchPair.count>1){pointerSession=null;hideSelectionRectangle();clearTouchBuild();canvas.setPointerCapture(event.pointerId);event.preventDefault();return;}
+ }else if(pointerSession||touchPair.count)return;
+ if(!touch&&![0,1,2].includes(event.button))return;
+ pointerSession={pointerId:event.pointerId,kind:event.button===2?"context":event.button===1?"pan":"select",startX:event.clientX,startY:event.clientY,lastX:event.clientX,lastY:event.clientY,moved:false,additive:event.shiftKey,toggle:touch?mobileAdditive:event.shiftKey||event.ctrlKey||event.metaKey,started:event.timeStamp,touch,intent:"pending"};
+ if(touch){edgePointer=null;pointerSession.additive=mobileAdditive;if(mode==="build")clearTouchBuild();}
+ canvas.setPointerCapture(event.pointerId);
+ if(pointerSession.kind==="context")contextTimer=setTimeout(showContextMenu,INPUT_LIMITS.contextHold);
+ if(pointerSession.kind==="pan")canvas.style.cursor="grabbing";
+ event.preventDefault();
 });
-
 canvas.addEventListener("pointermove", (event: PointerEvent) => {
-  edgePointer = { x: event.clientX, y: event.clientY };
-  updateBuildPreview(event.clientX, event.clientY);
-  if (!pointerSession || pointerSession.pointerId !== event.pointerId) return;
-  const dx = event.clientX - pointerSession.lastX;
-  const dy = event.clientY - pointerSession.lastY;
-  const totalDistance = Math.hypot(event.clientX - pointerSession.startX, event.clientY - pointerSession.startY);
-
-  if (pointerSession.kind === "context") {
-    pointerSession.moved = totalDistance > 26;
-    if (pointerSession.moved) {
-      const bounds = viewport.getBoundingClientRect();
-      gestureMenu.hidden = false;
-      gestureMenu.style.left = (pointerSession.startX - bounds.left) + "px";
-      gestureMenu.style.top = (pointerSession.startY - bounds.top) + "px";
-    }
-  } else if (pointerSession.kind === "pan") {
-    worldRoot.position.x += dx;
-    worldRoot.position.y += dy;
-    pointerSession.moved = totalDistance > 2;
-  } else if (mode === "select" && totalDistance > 5) {
-    pointerSession.moved = true;
-    updateSelectionRectangle(event.clientX, event.clientY);
-  }
-  pointerSession.lastX = event.clientX;
-  pointerSession.lastY = event.clientY;
+ const touch=event.pointerType==="touch";
+ if(touch){
+  const pair=touchPair.move(event.pointerId,{x:event.clientX,y:event.clientY});
+  if(pair){zoomAt(zoom*pair.scale,pair.from.x,pair.from.y);worldRoot.position.x+=pair.to.x-pair.from.x;worldRoot.position.y+=pair.to.y-pair.from.y;return;}
+  if(touchPair.suppressTap)return;
+ }else edgePointer={x:event.clientX,y:event.clientY};
+ if(!touch||pointerSession?.intent==="build")updateBuildPreview(event.clientX,event.clientY);
+ const session=pointerSession;if(!session||session.pointerId!==event.pointerId)return;
+ const dx=event.clientX-session.lastX,dy=event.clientY-session.lastY;
+ const distance=Math.hypot(event.clientX-session.startX,event.clientY-session.startY);
+ if(touch){
+  session.intent=classifyTouch(session.intent,distance,event.timeStamp-session.started,mode==="build",mobilePanMode,inputSettings.touchHold);
+  if(session.intent==="pan")session.kind="pan";
+ }
+ if(session.kind==="context"){session.moved=distance>26;}
+ else if(session.kind==="pan"){worldRoot.position.x+=dx;worldRoot.position.y+=dy;session.moved=true;}
+ else if(mode==="select"&&(!touch||session.intent==="select")&&distance>(touch?INPUT_LIMITS.touchDrag:INPUT_LIMITS.mouseDrag)){session.moved=true;updateSelectionRectangle(event.clientX,event.clientY);}
+ else if(touch&&session.intent==="build"){session.moved=true;updateBuildPreview(event.clientX,event.clientY);}
+ session.lastX=event.clientX;session.lastY=event.clientY;
 });
-canvas.addEventListener("pointerleave", () => {
-  edgePointer = null;
-  if (!pointerSession) buildPreviewLayer.visible = false;
-});
-
-function finishPointer(event: PointerEvent): void {
-  if (!pointerSession || pointerSession.pointerId !== event.pointerId) return;
-  const session = pointerSession;
-  pointerSession = null;
-  hideSelectionRectangle();
-  gestureMenu.hidden = true;
-
-  if (session.kind === "context") {
-    const dx = event.clientX - session.startX;
-    const dy = event.clientY - session.startY;
-    if (Math.hypot(dx, dy) > 26) {
-      if (Math.abs(dx) > Math.abs(dy)) {
-        if (dx > 0) zoomAt(zoom < 0.9 ? 1.15 : 0.62, session.startX, session.startY);
-        else toggleHud();
-      } else if (dy < 0) {
-        toggleTacticalOverlay();
-      } else {
-        toggleFlatten();
-      }
-    } else if (mode !== "select") {
-      setMode("select");
-      setStatus("Anulowano aktywny tryb.");
-    } else {
-      clearSelection();
-      setStatus("Zaznaczenie wyczyszczone.");
-    }
-    return;
-  }
-  if (session.kind === "pan") {
-    canvas.style.cursor = mode === "select" ? "default" : mode === "attack-move" ? "crosshair" : mode === "build" ? "copy" : "not-allowed";
-    return;
-  }
-  if(mode==="build"&&selectedBuildItemId&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)&&Math.hypot(event.clientX-session.startX,event.clientY-session.startY)>5){
-    const building=selectedBuildItemId as "wall-high"|"wall-low"|"moat-plan";void sendCommand({type:"build-line",building,start:screenToWorld(session.startX,session.startY),end:screenToWorld(event.clientX,event.clientY)});return;
-  }
-  if (session.moved && mode === "select") {
-    const bounds=canvas.getBoundingClientRect();
-    selectBox({x:session.startX-bounds.left,y:session.startY-bounds.top},
-      {x:event.clientX-bounds.left,y:event.clientY-bounds.top},session.additive,session.toggle);
-  } else {
-    handleLeftClick(event.clientX, event.clientY, session.additive, session.toggle);
-  }
+canvas.addEventListener("pointerleave",()=>{edgePointer=null;if(!pointerSession&&!touchBuild)buildPreviewLayer.visible=false;});
+function finishPointer(event:PointerEvent):void{
+ const touch=event.pointerType==="touch";
+ if(touch){const suppressed=touchPair.suppressTap;touchPair.up(event.pointerId);if(suppressed)return;}
+ const session=pointerSession;if(!session||session.pointerId!==event.pointerId)return;
+ const held=event.timeStamp-session.started>=INPUT_LIMITS.contextHold;
+ if(contextTimer)clearTimeout(contextTimer);contextTimer=undefined;pointerSession=null;hideSelectionRectangle();gestureMenu.hidden=true;
+ const distance=Math.hypot(event.clientX-session.startX,event.clientY-session.startY);
+ if(session.kind==="context"){
+  if(held&&distance>26){const dx=event.clientX-session.startX,dy=event.clientY-session.startY;
+   if(Math.abs(dx)>Math.abs(dy)){if(dx>0)zoomAt(zoom<.9?1.15:.62,session.startX,session.startY);else toggleHud();}
+   else if(dy<0)toggleTacticalOverlay();else toggleFlatten();
+  }else if(!held&&distance<=INPUT_LIMITS.mouseDrag){
+   if(mode!=="select"){clearTouchBuild();setMode("select");}
+   else if(inputSettings.profile==="modern")handleLeftClick(event.clientX,event.clientY,event.shiftKey,false);
+   else clearSelection();
+  }return;
+ }
+ if(session.kind==="pan"){canvas.style.cursor="default";return;}
+ if(touch&&mode==="build"){
+  const start=screenToWorld(session.startX,session.startY),end=screenToWorld(event.clientX,event.clientY);
+  touchBuild={start,end,line:session.moved&&!!selectedBuildItemId&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)};
+  updateBuildPreview(event.clientX,event.clientY);const cost=buildingCost(selectedBuildItemId??"")??{};touchActions.querySelector("[data-touch-cost]")!.textContent=[costText(Object.fromEntries(Object.entries(cost).map(([k,n])=>[k,n*placementCount]))),shortageMessage(cost,sessionState.players[sessionState.self]!.stock,placementCount),placementReason].filter(Boolean).join(" · ");touchActions.hidden=false;return;
+ }
+ if(!touch&&mode==="build"&&selectedBuildItemId&&["wall-high","wall-low","moat-plan"].includes(selectedBuildItemId)&&distance>INPUT_LIMITS.mouseDrag){
+  const building=selectedBuildItemId as "wall-high"|"wall-low"|"moat-plan",start=screenToWorld(session.startX,session.startY),end=screenToWorld(event.clientX,event.clientY);
+  const points=wallLine(world.grid,start,end);
+  if(points.some(p=>!previewValidation(building,p).ok)||points.length>affordableCount(buildingCost(building)??{},sessionState.players[sessionState.self]!.stock)){setStatus("Nieprawidłowa linia budowy.");return;}
+  void sendCommand({type:"build-line",building,start,end});return;
+ }
+ if(session.moved&&mode==="select"){const bounds=canvas.getBoundingClientRect();selectBox({x:session.startX-bounds.left,y:session.startY-bounds.top},{x:event.clientX-bounds.left,y:event.clientY-bounds.top},session.additive,false);return;}
+ if(distance>(touch?INPUT_LIMITS.touchDrag:INPUT_LIMITS.mouseDrag))return;
+ handleLeftClick(event.clientX,event.clientY,session.additive,session.toggle,!touch&&inputSettings.profile==="modern"&&mode==="select",touch);
 }
 function cancelPointer(event: PointerEvent): void {
-  if (!pointerSession || pointerSession.pointerId !== event.pointerId) return;
-  const session = pointerSession;
-  pointerSession = null;
-  hideSelectionRectangle();
-  gestureMenu.hidden = true;
-  if (session.kind === "pan") {
-    canvas.style.cursor = mode === "select" ? "default" : mode === "attack-move" ? "crosshair" : mode === "build" ? "copy" : "not-allowed";
-  }
+ if(event.pointerType==="touch"){touchPair.up(event.pointerId);}
+ if(pointerSession?.pointerId!==event.pointerId)return;
+ if(contextTimer)clearTimeout(contextTimer);contextTimer=undefined;pointerSession=null;hideSelectionRectangle();gestureMenu.hidden = true;canvas.style.cursor="default";
 }
-canvas.addEventListener("pointerup", finishPointer);
+canvas.addEventListener("pointerup",finishPointer);
 canvas.addEventListener("pointercancel", cancelPointer);
 canvas.addEventListener("lostpointercapture", cancelPointer);
-canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+canvas.addEventListener("contextmenu",event=>event.preventDefault());
+document.addEventListener("visibilitychange",()=>{if(document.hidden){cancelInput();keysDown.clear();}});
 
 function preserveCameraCenter(nextCenter: { x: number; y: number }): void {
   const worldAtCenter = viewportToWorld(lastViewportCenter, {
@@ -987,12 +982,13 @@ function toggleHud(): void {
   hudVisible = !hudVisible;
   if(!hudVisible){closeDialog();gestureMenu.hidden=true;}
   applyHudVisibility();
-  setStatus(hudVisible ? "HUD został pokazany." : "HUD został ukryty. Tab lub dotknięcie prawego górnego rogu przywraca interfejs.");
+  setStatus(hudVisible ? "HUD został pokazany." : "HUD został ukryty. Alt+Z lub dotknięcie prawego górnego rogu przywraca interfejs.");
 }
 function resizeGameViewport():void {
   const width=viewport.clientWidth,height=viewport.clientHeight;
   if(!width||!height)return;
   if(width!==app.screen.width||height!==app.screen.height){
+    if(pointerSession||touchPair.count)cancelInput();
     preserveCameraCenter({x:width/2,y:height/2});
     app.renderer.resize(width,height);
     effulgence.resize(width,height);
@@ -1057,6 +1053,7 @@ function toggleFlatten(): void {
 }
 
 function openDialog(title: string, kicker: string, html: string): void {
+  cancelInput();keysDown.clear();
   dialogTitle.textContent = title;
   dialogKicker.textContent = kicker;
   dialogContent.innerHTML = html;hydrateIcons(dialogContent);
@@ -1142,7 +1139,8 @@ function openOptions(): void {
   openDialog("OPCJE", "USTAWIENIA ROZGRYWKI I STEROWANIA",
     '<div class="dialog-grid">'+(remote?'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b>Zegar serwera</b></div>':'<div class="dialog-stat"><small>PRĘDKOŚĆ GRY</small><b id="option-speed">' + wholeNumber(hudState.speed) + '</b><div class="dialog-actions"><button type="button" data-dialog-action="slower">−</button><button type="button" data-dialog-action="faster">＋</button></div></div>') +
     '<div class="dialog-stat"><small>WIDOK</small><b>' + (flattenLatched || temporaryFlatten ? "2D z góry" : "Izometryczny") +
-    '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / izometria</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Tab / prawy górny róg na ekranie dotykowym.</small></div></div>' +
+    '</b><div class="dialog-actions"><button type="button" data-dialog-action="flatten">2D / izometria</button><button type="button" data-dialog-action="hud">Ukryj HUD</button></div><small>Powrót: Alt+Z / prawy górny róg na ekranie dotykowym.</small></div></div>' +
+    '<h3>Sterowanie</h3><div class="dialog-grid"><label class="dialog-stat"><small>PROFIL</small><select data-input-profile><option value="classic"'+(inputSettings.profile==="classic"?' selected':'')+'>Klasyczny</option><option value="modern"'+(inputSettings.profile==="modern"?' selected':'')+'>Nowoczesny</option></select></label><label class="dialog-stat"><small>ROLKA</small><select data-input-wheel><option value="zoom"'+(inputSettings.wheel==="zoom"?' selected':'')+'>Zoom</option><option value="bookmarks"'+(inputSettings.wheel==="bookmarks"?' selected':'')+'>Zakładki</option></select></label><label class="dialog-stat"><small>KRAWĘDZIE</small><input type="checkbox" data-input-edge'+(inputSettings.edgeScroll?' checked':'')+'></label><label class="dialog-stat"><small>CZUŁOŚĆ KAMERY</small><input type="range" min=".25" max="3" step=".25" value="'+inputSettings.cameraSpeed+'" data-input-speed></label><label class="dialog-stat"><small>PRZYTRZYMANIE DOTYKOWE (ms)</small><input type="number" min="200" max="1000" step="50" value="'+inputSettings.touchHold+'" data-input-hold></label><label class="dialog-stat"><small>CZUŁOŚĆ ZOOMU</small><input type="range" min=".25" max="3" step=".25" value="'+inputSettings.zoomSpeed+'" data-input-zoom></label><button data-dialog-action="input-reset" type="button">Przywróć domyślne sterowanie</button></div>' +
     '<h3>Renderowanie Effulgence · GPU</h3><div class="effulgence-options">' +
     '<label class="dialog-stat"><small>GĘSTOŚĆ GLIFÓW</small><select data-effulgence-density>' +
     '<option value="small"' + (effulgenceSettings.density === "small" ? " selected" : "") + '>Czytelne · 10×16</option>' +
@@ -1158,9 +1156,9 @@ function openOptions(): void {
     '<label class="dialog-stat"><small>PODATKI I ŁAPÓWKI</small><select data-option-tax>' + taxOptions + '</select></label>' +
     '</div><h3>Skróty</h3><div class="dialog-row"><span>LPM</span><b>Wybór / rozkaz / budowa</b></div>' +
     '<div class="dialog-row"><span>PPM klik</span><b>Anuluj / odznacz</b></div>' +
-    '<div class="dialog-row"><span>PPM + gest</span><b>Obrót / spłaszczenie / zoom / HUD</b></div>' +
-    '<div class="dialog-row"><span>Spacja · V</span><b>Spłaszczenie · przytrzymaj</b></div>' +
-    '<div class="dialog-row"><span>X / C · Z</span><b>Obrót · zoom</b></div>' +
+    '<div class="dialog-row"><span>PPM + gest</span><b>Schemat / spłaszczenie / zoom / HUD</b></div>' +
+    '<div class="dialog-row"><span>Spacja · V</span><b>Widok 2D · przytrzymaj V</b></div>' +
+    '<div class="dialog-row"><span>Z · X (nowoczesny)</span><b>Zoom</b></div>' +
     '<div class="dialog-row"><span>P · + / −</span><b>Pauza · prędkość</b></div>' +
     '<div class="dialog-row"><span>Ctrl+Alt+0–9 / Alt+0–9</span><b>Zapis / skok do kamery</b></div>' +
     '<div class="dialog-row"><span>H G M B N I S</span><b>Skok do kluczowych budynków</b></div>' +
@@ -1170,6 +1168,7 @@ function openOptions(): void {
 }
 
 function runDialogAction(action: string): void {
+  if(action==="input-reset"){inputSettings={...DEFAULT_INPUT};try{localStorage.setItem("dominium.input.v1",JSON.stringify(inputSettings));}catch{}openOptions();return;}
   if(gameRuntime?.mode==="remote"){if(action==="menu"){if(sessionState?.phase==="finished"||confirm("Opuścić mecz? Oznacza to poddanie."))void gameRuntime.exit();return;}if(action!=="flatten"&&action!=="hud")return;}
   if (action === "slower") changeSessionSpeed(-5);
   else if (action === "faster") changeSessionSpeed(5);
@@ -1226,10 +1225,10 @@ minimap.addEventListener("pointerup", (event) => {
 minimap.addEventListener("pointercancel", () => { minimapPointerId = null; });
 minimap.addEventListener("contextmenu", (event) => event.preventDefault());
 
-function saveControlGroup(number: number): void {
+function saveControlGroup(number: number,extend=false): void {
   const units = selectedUnits();
   if (units.length === 0) return;
-  controlGroups.set(number, units.map((unit) => unit.id));
+  controlGroups.set(number, [...new Set([...(extend?controlGroups.get(number)??[]:[]),...units.map(unit=>unit.id)])]);
   setStatus(`Zapisano grupę ${number}: ${units.length} jednostek. Użyj klawisza ${number}, aby ją wybrać.`);
 }
 
@@ -1255,14 +1254,15 @@ function selectControlGroup(number: number): void {
 
 mobileDock.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  if(target.closest("#mobile-add-toggle")){mobileAdditive=!mobileAdditive;target.closest("#mobile-add-toggle")!.setAttribute("aria-pressed",String(mobileAdditive));return;}
   const panButton = target.closest<HTMLButtonElement>("#mobile-pan-toggle");
   if (panButton) {
     mobilePanMode = !mobilePanMode;
     mobilePanToggle.setAttribute("aria-pressed", String(mobilePanMode));
     mobilePanToggle.classList.toggle("active", mobilePanMode);
     setStatus(mobilePanMode
-      ? "Tryb przesuwania mapy: przeciągnij palcem po mapie. Dotknij ponownie PRZESUŃ, aby wrócić do zaznaczania."
-      : "Tryb zaznaczania: dotknij obiekt lub przeciągnij, aby zaznaczyć obszar.");
+      ? "Tryb zaznaczania obszarowego: przeciągnij palcem."
+      : "Dotknij obiekt; przeciągnij kamerę; przytrzymaj, aby zaznaczyć obszar.");
     return;
   }
   const panelButton = target.closest<HTMLButtonElement>("[data-mobile-panel]");
@@ -1336,6 +1336,9 @@ dialogContent.addEventListener("input", (event) => {
 });
 dialogContent.addEventListener("change", (event) => {
   const control = event.target as HTMLSelectElement | HTMLInputElement;
+  if(control.matches("[data-input-profile],[data-input-wheel],[data-input-edge],[data-input-speed],[data-input-hold],[data-input-zoom]")){
+    inputSettings=normalizeInput({...inputSettings,profile:control.matches("[data-input-profile]")?control.value:inputSettings.profile,wheel:control.matches("[data-input-wheel]")?control.value:inputSettings.wheel,edgeScroll:control.matches("[data-input-edge]")?(control as HTMLInputElement).checked:inputSettings.edgeScroll,cameraSpeed:control.matches("[data-input-speed]")?Number(control.value):inputSettings.cameraSpeed,touchHold:control.matches("[data-input-hold]")?Number(control.value):inputSettings.touchHold,zoomSpeed:control.matches("[data-input-zoom]")?Number(control.value):inputSettings.zoomSpeed});try{localStorage.setItem("dominium.input.v1",JSON.stringify(inputSettings));}catch{}cancelInput();return;
+  }
   if(control.matches("[data-building-notices]")){showBuildingNotices=(control as HTMLInputElement).checked;try{localStorage.setItem("dominium.hud.building-notices",showBuildingNotices?"1":"0");}catch{}updateBuildingNotices(sessionState);return;}
   if (updateEffulgenceControl(control)) return;
   if (control.matches("[data-option-ration]")) {
@@ -1445,40 +1448,47 @@ window.addEventListener("keydown", (event) => {
     closeDialog();
     return;
   }
-  if (key === "tab" && !event.repeat){event.preventDefault();toggleHud();return;}
+
   if (!dialogOverlay.hidden) return;
   const target = event.target;
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
-  const numberKey = /^[0-9]$/.test(event.key);
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement&&target.isContentEditable)) return;
+  if(event.altKey&&key==="z"&&!event.repeat){event.preventDefault();toggleHud();return;}
+  if(key==="backspace"&&!event.repeat){event.preventDefault();const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"stop",ids});return;}
+  if(key==="l"&&!event.repeat){const lord=entities.find(e=>e.team==="player"&&e.unitClass==="lord");if(lord){centerCameraOnPoint(lord);replaceSelection([lord]);}return;}
+  const stance=inputSettings.profile==="classic"?({q:"stand-ground",w:"defensive",e:"aggressive"} as const)[key as "q"|"w"|"e"]:({r:"stand-ground",t:"defensive",y:"aggressive"} as const)[key as "r"|"t"|"y"];
+  if(stance&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey){const ids=selectedUnits().slice(0,64).map(u=>u.id);if(ids.length)void sendCommand({type:"stance",ids,stance});return;}
+  const digit=/^Digit([0-9])$/.exec(event.code)?.[1]??(/^[0-9]$/.test(event.key)?event.key:undefined);
+  const numberKey=digit!==undefined;
 
   if (event.ctrlKey && event.altKey && numberKey) {
-    saveCameraBookmark(Number(event.key));
+    saveCameraBookmark(Number(digit));
     event.preventDefault();
     return;
   }
   if (event.altKey && !event.ctrlKey && numberKey) {
-    jumpCameraBookmark(Number(event.key));
+    jumpCameraBookmark(Number(digit));
     event.preventDefault();
     return;
   }
   if (event.ctrlKey && numberKey) {
-    saveControlGroup(Number(event.key));
+    saveControlGroup(Number(digit),event.shiftKey);
     event.preventDefault();
     return;
   }
   if (!event.ctrlKey && !event.altKey && !event.metaKey && numberKey) {
-    selectControlGroup(Number(event.key));
+    selectControlGroup(Number(digit));
     return;
   }
 
-  if (key === " " && !event.repeat) toggleTacticalOverlay();
+  if (key === " " && !event.repeat) toggleFlatten();
   if (key === "v" && !event.repeat) {
     temporaryFlatten = true;
     applyFlattenState();
   }
   keysDown.add(key);
   if (key === "p" && !event.repeat) togglePause();
-  if (key === "z" && !event.repeat) zoomAt(zoom < 0.9 ? 1.15 : 0.62);
+  if(inputSettings.profile==="modern"&&key==="x"&&!event.repeat&&!event.ctrlKey&&!event.altKey){zoomAt(zoom*1.1);return;}
+  if (key === "z" && !event.repeat) zoomAt(inputSettings.profile==="modern"?zoom/1.1:zoom < 0.9 ? 1.15 : 0.62);
   if ((gameRuntime.mode==="local") && (key === "+" || key === "=" || key === "add") && !event.repeat) {
     changeSessionSpeed(5);
     setStatus("Prędkość symulacji: " + wholeNumber(hudState.speed) + ".");
@@ -1487,12 +1497,12 @@ window.addEventListener("keydown", (event) => {
     changeSessionSpeed(-5);
     setStatus("Prędkość symulacji: " + wholeNumber(hudState.speed) + ".");
   }
-  if (["h", "g", "m", "b", "n", "i", "s"].includes(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
+  if ((inputSettings.profile==="modern"?["h","g","m","b","n","i"]:["h","g","m","b","n","i","s"]).includes(key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
     jumpToBuilding(key);
   }
   if (key === "escape") {
     if (!dialogOverlay.hidden) closeDialog();
-    else setMode("select");
+    else {cancelInput();if(mode!=="select")setMode("select");else clearSelection();}
   }
 
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) event.preventDefault();
@@ -1506,14 +1516,14 @@ window.addEventListener("keyup", (event) => {
   }
 });
 window.addEventListener("blur", () => {
-  keysDown.clear();
+  keysDown.clear();cancelInput();
   if (temporaryFlatten) {
     temporaryFlatten = false;
     applyFlattenState();
   }
 });
 window.addEventListener("pointermove", (event) => {
-  if (!viewport.contains(event.target as Node)) {
+  if (event.pointerType==="touch"||event.target!==canvas) {
     edgePointer = null;
     return;
   }
@@ -1524,14 +1534,16 @@ window.addEventListener("pointerup", (event) => {
   const insideMap = viewport.contains(event.target as Node) &&
     event.clientX >= rect.left && event.clientX <= rect.right &&
     event.clientY >= rect.top && event.clientY <= rect.bottom;
-  edgePointer = insideMap && event.button === 0
+  edgePointer = insideMap && event.pointerType!=="touch" && event.button === 0
     ? { x: event.clientX, y: event.clientY }
     : null;
 });
 
+let wheelBookmark=0;
 canvas.addEventListener("wheel", (event) => {
   event.preventDefault();
-  zoomAt(zoom * (event.deltaY < 0 ? 1.1 : 0.91), event.clientX, event.clientY);
+  if(inputSettings.wheel==="bookmarks"){const slots=[...cameraBookmarks.keys()].sort((a,b)=>a-b);if(slots.length){wheelBookmark=(wheelBookmark+(event.deltaY>0?1:slots.length-1))%slots.length;jumpCameraBookmark(slots[wheelBookmark]!);}return;}
+  zoomAt(zoom * Math.exp(Math.sign(-event.deltaY)*.095*inputSettings.zoomSpeed), event.clientX, event.clientY);
 }, { passive: false });
 
 
@@ -1580,25 +1592,19 @@ function issueGarrison(units:GameEntity[],building:GameEntity,point?:{x:number;y
  void sendCommand({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id,...(point?{point}:{})});return true;
 }
 function panCamera(deltaSeconds: number): void {
-  const speed = 520 * deltaSeconds;
+  if(!dialogOverlay.hidden)return;
+  const speed = 520 * deltaSeconds*inputSettings.cameraSpeed;
   let dx = 0;
   let dy = 0;
-  if (keysDown.has("arrowleft")) dx += 1;
-  if (keysDown.has("arrowright")) dx -= 1;
-  if (keysDown.has("arrowup")) dy += 1;
-  if (keysDown.has("arrowdown")) dy -= 1;
-  if (edgePointer) {
-    const rect = viewport.getBoundingClientRect();
-    const edge = 12;
-    if (edgePointer.x <= rect.left + edge) dx += 1;
-    else if (edgePointer.x >= rect.right - edge) dx -= 1;
-    if (edgePointer.y <= rect.top + edge) dy += 1;
-    else if (edgePointer.y >= rect.bottom - edge) dy -= 1;
-  }
+  if ((keysDown.has("arrowleft")||inputSettings.profile==="modern"&&keysDown.has("a"))) dx += 1;
+  if ((keysDown.has("arrowright")||inputSettings.profile==="modern"&&keysDown.has("d"))) dx -= 1;
+  if ((keysDown.has("arrowup")||inputSettings.profile==="modern"&&keysDown.has("w"))) dy += 1;
+  if ((keysDown.has("arrowdown")||inputSettings.profile==="modern"&&keysDown.has("s"))) dy -= 1;
+  if(edgePointer&&inputSettings.edgeScroll&&!pointerSession&&!touchPair.count){const rect=viewport.getBoundingClientRect();dx+=edgeStrength(edgePointer.x,rect.left,rect.right);dy+=edgeStrength(edgePointer.y,rect.top,rect.bottom);}
   if (dx || dy) {
     const length = Math.hypot(dx, dy) || 1;
-    worldRoot.position.x += dx / length * speed;
-    worldRoot.position.y += dy / length * speed;
+    worldRoot.position.x += dx / Math.max(1,length) * speed;
+    worldRoot.position.y += dy / Math.max(1,length) * speed;
   }
 }
 
@@ -1692,6 +1698,7 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
  if(month)month.textContent="M"+hudState.month;
  const popularity=document.querySelector<HTMLElement>("#popularity-value");if(popularity)popularity.textContent=wholeNumber(p.popularity);if(population)population.textContent=p.population+"/"+p.housing;
  for(const id of selectedIds)if(!replicatedWorld!.records.has(id))selectedIds.delete(id);
+ for(const [number,ids] of controlGroups)controlGroups.set(number,ids.filter(id=>replicatedWorld!.records.has(id)));
  if(changed){selectionOverlay.setSelection(allSelected());invalidateTerrainVisuals();renderMinimap();}
  const selection=allSelected();
  // Keep buttons stable while stock/health changes every server tick. Only rebuild on

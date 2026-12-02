@@ -494,8 +494,16 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="build-line"){
    if(!["wall-high","wall-low","moat-plan"].includes(c.building))fail("Niedozwolony typ ciągu budowli.");
    const points=wallLine(grid,c.start,c.end,rules.maxOrders);if(!points.length)fail("Nieprawidłowy ciąg budowli.");
-   let placed=0,firstError;for(const p of points){try{command(side,{type:"build",building:c.building,...p});placed++;}catch(e){if(!(e instanceof MatchError))throw e;firstError=e;break;}}
-   if(!placed)throw firstError;return;
+   const end=worldToCell(grid,c.end),last=worldToCell(grid,points.at(-1));
+   if(end!==last)fail("Linia przekracza limit rozkazu.");
+   const stock=availableStock(s),cost=buildingCost(c.building);
+   const shortage=shortageMessage(cost,stock,points.length);if(shortage)fail(shortage);
+   const live=[...entities.values()],civilians=sides.flatMap(p=>p.eliminated?[]:p.economy.villagers);
+   const own={team:teamOf(side),stock,worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory,civilians};
+   if(owned(side,"building").length+points.length>rules.maxBuildings)fail("Limit budynków.");
+   for(const p of points){const validation=validateBuild(grid,live,own,hunting,c.building,p.x,p.y);if(!validation.ok)fail(validation.reason);}
+   // No simulation tick or other command can interleave with this synchronous preflight.
+   for(const p of points)command(side,{type:"build",building:c.building,...p});return;
   }
   if(c.type==="build"){
    const type=canonicalBuildingId(c.building);

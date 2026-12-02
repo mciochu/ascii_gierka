@@ -211,7 +211,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .game-shell { height:calc(100dvh - 48px - env(safe-area-inset-top)); }
   .bottom-hud { height:min(68dvh,300px); max-height:calc(100dvh - 110px); }
   .bottom-hud[data-mobile-panel="build"] { grid-template-rows:36px 50px minmax(0,1fr); }
-  .category-dials { grid-template-columns:repeat(6,minmax(0,1fr)); grid-template-rows:1fr; }
+  .category-dials { grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-rows:1fr; }
   .build-category { flex-direction:column; gap:1px; }
   .build-category span { font-size:17px; }
   .build-category small { font-size:10px; }
@@ -606,3 +606,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media(max-width:1000px){.metric-icon .action-icon{width:10px;height:10px;margin-right:1px}}
 
 @media(min-width:1001px){.sim-clock>.month-icon{display:inline-flex}}
+
+.touch-input-actions{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:6}.touch-input-actions[hidden]{display:none}.touch-input-actions button{min-height:44px;padding:8px 16px;background:#292419;border:1px solid #a48a56;color:#f1d39b}#map-viewport canvas{touch-action:none}
+
+@media (max-width:760px){.mobile-dock{grid-template-columns:repeat(6,minmax(0,1fr))}.mobile-dock button{min-height:44px}}
+
+.touch-input-actions{width:max-content;max-width:calc(100% - 16px);flex-wrap:wrap;justify-content:center;padding:6px;background:#1f1b13;border:1px solid #a48a56}.touch-input-actions [data-touch-cost]{width:100%;font-size:12px;text-align:center;color:#f1d39b}

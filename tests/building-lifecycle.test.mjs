@@ -250,3 +250,12 @@ test("freshly extracted pitch fuels a pit, projectile ignition and a staffed fir
  }
  assert.equal(ignited,true);assert.equal(responded,true);assert.equal(s.snapshot(0).fires.length,0);
 });
+
+test("invalid wall-line is rejected atomically with unchanged resources and footprints",()=>{
+ const s=fresh(),grid=createScenarioGrid(scenario),keep=own(s,"keep")[0];
+ const {point}=preview(s,"wall-low",p=>p.x>900&&p.x<1100&&p.y>500&&p.y<650);
+ assert.ok(wallLine(grid,point,keep).length>1);
+ const before=s.checkpoint();
+ assert.throws(()=>s.command(0,{type:"build-line",building:"wall-low",start:point,end:{x:keep.x,y:keep.y}}));
+ assert.deepEqual(s.checkpoint(),before);
+});

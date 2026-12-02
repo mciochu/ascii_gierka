@@ -44,7 +44,7 @@ test("Opcje Effulgence sterują gęstością, bloomem, jasnością i migotaniem"
 
 test("HUD działa bez starych referencji do bocznego inspektora i prawego przycisku rozkazów", () => {
   assert.doesNotMatch(main, /selection-content|\.inspector|handleContextCommand/);
-  assert.match(main, /event\.button === 2[\s\S]{0,180}kind: "context"/);
+  assert.match(main, /kind:event\.button===2\?"context"/);
   assert.match(main, /function handleLeftClick/);
   assert.match(main, /function renderMinimap/);
   assert.match(main, /minimap\.addEventListener\("pointerdown", \(event\) => \{\n  if \(event\.button !== 0\) return;/);
@@ -67,7 +67,7 @@ test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => 
 test("skróty klasycznego sterowania i kamery są podłączone do zdarzeń", () => {
   for (const expression of [
     /event\.shiftKey/, /event\.ctrlKey/, /event\.metaKey/,
-    /key === " "/, /key === "v"/, /key === "tab"/,
+    /key === " "/, /key === "v"/, /event.altKey&&key==="z"/,
     /key === "z"/, /key === "p"/, /saveCameraBookmark\(/, /jumpCameraBookmark\(/,
     /keysDown\.has\("arrowleft"\)/, /edgePointer/
   ]) {
@@ -190,7 +190,7 @@ test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy"
   assert.match(main, /BRAK ZAZNACZENIA/);
   assert.match(main, /Nic nie zaznaczono/);
   assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed", String\(mobilePanMode\)\)/);
-  assert.match(main, /event\.pointerType === "touch" && mobilePanMode/);
+  assert.match(main, /classifyTouch\(session.intent,distance,event.timeStamp-session.started,mode==="build",mobilePanMode/);
   assert.match(css, /@media \(max-width: 760px\)/);
   assert.match(css, /--mobile-dock-height: 64px/);
   assert.match(css, /min-height: 48px/);
@@ -209,7 +209,7 @@ test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzanie
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
   assert.match(main,/const validation=previewValidation\(selectedBuildItemId,point\),valid=validation.ok/);assert.match(main,/function updateBuildPreview\(/);
   assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
-  assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
+  assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX,\s*event\.clientY\)/);
   assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);
   assert.match(main,/validateBuild\(world.grid,entities/);
   assert.match(engine,/validateBuild\(grid,/);

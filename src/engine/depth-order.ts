@@ -20,8 +20,8 @@ export function depthSortKey(d:DepthDescriptor,barriers:readonly DepthDescriptor
     const dx=d.x-b.x,dy=d.y-b.y,h=(b.height??75),w=(b.width??200)/2,l=(b.depth??200)/2;
     const k=barrierKey(b);
     if(d.platformId&&b.id&&d.platformId.startsWith(b.id+":")){
-      // A soldier inside the stairs remains behind the opaque volume until
-      // its actual height reaches the roof. Front crenels cover roof occupants.
+      // Front crenels cover roof occupants. Legacy intermediate states
+      // remain behind the opaque volume.
       result=(d.platformZ??d.z??0)>=h-1e-6?k+.125:k-.125;
       continue;
     }

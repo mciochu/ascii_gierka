@@ -2,7 +2,7 @@ import { ISO_PROJECTION, TILE_WIDTH, TILE_HEIGHT, worldToViewport, type WorldPoi
 
 export type ProjectionMode = "dimetric" | "top-down";
 export interface Point3D extends WorldPoint { z: number }
-export type BuildingSurfaceKind = "foundation" | "wall" | "roof" | "parapet" | "detail";
+export type BuildingSurfaceKind = "foundation" | "wall" | "roof" | "parapet" | "detail" | "door";
 export interface BuildingSurface {
   readonly kind: BuildingSurfaceKind;
   readonly vertices: readonly Point3D[];
@@ -15,7 +15,7 @@ export interface BuildingSurface {
 export interface BuildingEntranceSpec {
   readonly approach: Point3D;
   readonly gate: Point3D;
-  readonly stairs: readonly Point3D[];
+  readonly landing: Point3D;
   readonly width: number;
 }
 export type BuildingHeight = number;
@@ -61,48 +61,84 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
   const l=-width/2,r=width/2,t=-depth/2,b=depth/2;
   const surfaces:BuildingSurface[]=[];
   const P=(x:number,y:number,z:number):Point3D=>({x,y,z});
-  const edge=0xa0aaa1, detail=0x65736c, roof=0x303b36, front=0x202c27, side=0x17221e;
+  // Warm sandstone, darker eastern face and sunlit paving. All masonry
+  // is deterministic, cached vector geometry (no sprites or image textures).
+  const edge=0x817052, mortar=0xa99776, roof=0xd4c19b, front=0xb9a17c, side=0x9c8565;
   let foreground=false;
-  const add=(kind:BuildingSurfaceKind,vertices:Point3D[],fill:number,topDown=false,stroke=edge,width=0.85)=>surfaces.push({kind,vertices,fill,topDown,stroke,width,foreground});
-  const top=(kind:BuildingSurfaceKind,x:number,y:number,X:number,Y:number,z:number,fill:number,stroke=edge)=>add(kind,[P(x,y,z),P(X,y,z),P(X,Y,z),P(x,Y,z)],fill,true,stroke);
-  const wallY=(kind:BuildingSurfaceKind,x:number,X:number,y:number,z:number,Z:number,fill:number,stroke=edge)=>add(kind,[P(x,y,z),P(X,y,z),P(X,y,Z),P(x,y,Z)],fill,false,stroke);
-  const wallX=(kind:BuildingSurfaceKind,y:number,Y:number,x:number,z:number,Z:number,fill:number,stroke=edge)=>add(kind,[P(x,y,z),P(x,Y,z),P(x,Y,Z),P(x,y,Z)],fill,false,stroke);
-  const block=(x:number,y:number,X:number,Y:number,z:number,Z:number)=>{
-    wallY("parapet",x,X,Y,z,Z,front);wallX("parapet",y,Y,X,z,Z,side);top("parapet",x,y,X,Y,Z,0x414d45);
+  const add=(kind:BuildingSurfaceKind,vertices:Point3D[],fill:number,topDown=false,stroke=edge,width=.55)=>surfaces.push({kind,vertices,fill,topDown,stroke,width,foreground});
+  const top=(kind:BuildingSurfaceKind,x:number,y:number,X:number,Y:number,z:number,fill:number,stroke=edge,line=.55)=>add(kind,[P(x,y,z),P(X,y,z),P(X,Y,z),P(x,Y,z)],fill,true,stroke,line);
+  const wallY=(kind:BuildingSurfaceKind,x:number,X:number,y:number,z:number,Z:number,fill:number,stroke=edge,line=.55)=>add(kind,[P(x,y,z),P(X,y,z),P(X,y,Z),P(x,y,Z)],fill,false,stroke,line);
+  const wallX=(kind:BuildingSurfaceKind,y:number,Y:number,x:number,z:number,Z:number,fill:number,stroke=edge,line=.55)=>add(kind,[P(x,y,z),P(x,Y,z),P(x,Y,Z),P(x,y,Z)],fill,false,stroke,line);
+  const shade=(color:number,amount:number)=>[16,8,0].reduce((v,shift)=>v|Math.max(0,Math.min(255,((color>>shift)&255)+amount))<<shift,0);
+  const variation=(i:number,j:number,salt=0)=>((Math.imul(i+31,73)^Math.imul(j+17,137)^salt)&31)-15;
+  const block=(x:number,y:number,X:number,Y:number,z:number,Z:number)=> {
+    wallY("parapet",x,X,Y,z,Z,shade(front,5));wallX("parapet",y,Y,X,z,Z,shade(side,5));top("parapet",x,y,X,Y,Z,0xe3cda4);
   };
-  top("foundation",l,t,r,b,0,0x121c18);
+  top("foundation",l,t,r,b,0,0x897456);
   wallY("wall",l,r,b,0,h,front);
   wallX("wall",t,b,r,0,h,side);
-  for(const z of [20,42,63]){
-    wallY("detail",l,r,b,z,z+0.65,detail,detail);
-    wallX("detail",t,b,r,z,z+0.65,detail,detail);
+  // Alternating courses of dressed stone. Joints stay inside the footprint.
+  for(let course=0;course<6;course++){
+    const z=course*h/6,Z=(course+1)*h/6;
+    for(const [lo,hi,axis] of [[l,r,0],[t,b,1]]){
+      const step=25,offset=course%2?step/2:0;
+      let j=0;
+      for(let pos=lo-offset;pos<hi;pos+=step,j++){
+        const from=Math.max(lo,pos),to=Math.min(hi,pos+step);
+        if(to<=from)continue;
+        const color=shade(axis?side:front,variation(course,j,axis*19));
+        if(axis)wallX("detail",from,to,r,z,Z,color,shade(mortar,-23),.35);
+        else wallY("detail",from,to,b,z,Z,color,mortar,.35);
+      }
+    }
   }
-  for(const x of [l+width*.15,l+width*.35,r-width*.35,r-width*.15]){
-    wallY("detail",x-2,x+2,b,49,61,0x080f0c,detail);
+  // Narrow, dark arrow slits with a slightly lighter lintel.
+  for(const x of [l+width*.16,r-width*.16]){
+    wallY("detail",x-3,x+3,b,43,59,0x483a2b,0x8e7858);
+    wallY("detail",x-4,x+4,b,59,62,shade(front,19),edge);
   }
-  for(const y of [t+depth*.2,t+depth*.4,b-depth*.4,b-depth*.2]){
-    wallX("detail",y-2,y+2,r,49,61,0x080f0c,detail);
+  for(const y of [t+depth*.2,b-depth*.2]){
+    wallX("detail",y-3,y+3,r,43,59,0x403326,0x776549);
+    wallX("detail",y-4,y+4,r,59,62,shade(side,23),edge);
   }
-  // Gate, lintel and a single faction banner on the front elevation.
-  wallY("detail",-25,25,b,0,33,0x090e0c,edge);
-  wallY("detail",-28,28,b,33,38,0x39463d);
-  add("detail",[P(-10,b,68),P(10,b,68),P(10,b,44),P(0,b,38),P(-10,b,44)],enemy?0xc47667:0xd8bc80,false,detail);
+  // A recessed wooden door with stone jambs, arch and iron straps.
+  const entranceX=columns%2===0?-TILE_WIDTH/2:0;
+  const doorHalf=Math.min(23,width*.18),doorL=entranceX-doorHalf,doorR=entranceX+doorHalf;
+  add("detail",[P(doorL-5,b,0),P(doorR+5,b,0),P(doorR+5,b,29),P(entranceX+16,b,40),P(entranceX-16,b,40),P(doorL-5,b,29)],0xd6bf94,false,edge);
+  add("door",[P(doorL,b,0),P(doorR,b,0),P(doorR,b,28),P(entranceX+13,b,35),P(entranceX-13,b,35),P(doorL,b,28)],0x5c4028,false,0x3f3021,.9);
+  for(let i=1;i<6;i++){
+    const x=doorL+(doorR-doorL)*i/6;
+    wallY("detail",x-.35,x+.35,b,1,27,0x3e2d20,0x3e2d20,.15);
+  }
+  for(const z of [8,23])wallY("detail",doorL+2,doorR-2,b,z,z+2,0x302d28,0x302d28,.2);
+  wallY("detail",entranceX+doorHalf*.4,entranceX+doorHalf*.4+3,b,14,17,0xbfa06a,0x4a3c28,.35);
   top("roof",l,t,r,b,h,roof);
-  top("detail",l+12,t+12,r-12,b-12,h,0x35423a,detail);
-  const p=9,merlon=12;
-  // Rear parapets first; front parapets last.
-  for(let x=l;x+merlon<=r;x+=24)block(x,t,x+merlon,t+p,h,h+KEEP_PARAPET_HEIGHT);
-  for(let y=t+p;y+merlon<=b-p;y+=24)block(l,y,l+p,y+merlon,h,h+KEEP_PARAPET_HEIGHT);
-  // A two-cell opening leads from the stair landing onto the usable roof.
-  top("detail",-25,b-50,25,b-10,h,0x202d27,detail);
-  for(let i=1;i<5;i++)top("detail",-25,b-50+i*8,25,b-49+i*8,h,detail,detail);
+  // Continuous paved rooftop, no stairwell, opening or staircase.
+  for(let y=t+10,i=0;y<b-10;y+=20,i++){
+    for(let x=l+10-(i%2)*10,j=0;x<r-10;x+=20,j++){
+      const X=Math.max(l+10,x),Y=Math.min(r-10,x+20);
+      if(Y>X)top("detail",X,y,Y,Math.min(b-10,y+20),h,shade(roof,variation(i,j,7)),0xb8a584,.28);
+    }
+  }
+  const p=9,merlon=15,parapetBase=4;
+  // Low continuous coping, with solid corner crenels and a regular rhythm.
+  block(l,t,r,t+p,h,h+parapetBase);
+  block(l,t+p,l+p,b-p,h,h+parapetBase);
+  const merlons=(lo:number,hi:number,draw:(a:number,b:number)=>void)=>{
+    const count=Math.max(2,Math.round((hi-lo)/25)),gap=(hi-lo-merlon)/(count-1);
+    for(let i=0;i<count;i++){const a=lo+gap*i;draw(a,a+merlon);}
+  };
+  merlons(l,r,(x,X)=>block(x,t,X,t+p,h+parapetBase,h+KEEP_PARAPET_HEIGHT));
+  merlons(t+p,b-p,(y,Y)=>block(l,y,l+p,Y,h+parapetBase,h+KEEP_PARAPET_HEIGHT));
   foreground=true;
-  for(let y=t+p;y+merlon<=b-p;y+=24)block(r-p,y,r,y+merlon,h,h+KEEP_PARAPET_HEIGHT);
-  for(let x=l;x+merlon<=r;x+=24)if(x+merlon<=-25||x>=25)block(x,b-p,x+merlon,b,h,h+KEEP_PARAPET_HEIGHT);
+  block(r-p,t+p,r,b-p,h,h+parapetBase);
+  block(l,b-p,r,b,h,h+parapetBase);
+  merlons(t+p,b-p,(y,Y)=>block(r-p,y,r,Y,h+parapetBase,h+KEEP_PARAPET_HEIGHT));
+  merlons(l,r,(x,X)=>block(x,b-p,X,b,h+parapetBase,h+KEEP_PARAPET_HEIGHT));
   const cells:Point3D[]=[];
   for(let row=1;row<rows-1;row++)for(let col=1;col<columns-1;col++)cells.push(P(l+(col+.5)*TILE_WIDTH,t+(row+.5)*TILE_HEIGHT,h));
-  const stairX=columns%2===0?-TILE_WIDTH/2:0;
-  const spec:BuildingGeometrySpec={width,depth,height:h,surfaces,platforms:[{id:"roof",height:h,cells,entrance:{width:50,approach:P(stairX,b+TILE_HEIGHT/2,0),gate:P(stairX,b,0),stairs:[P(stairX,b-10,0),P(stairX,b-25,h/2),P(stairX,b-1.5*TILE_HEIGHT,h)]}}]};
+  // The door is directly aligned with the reserved roof arrival cell.
+  const spec:BuildingGeometrySpec={width,depth,height:h,surfaces,platforms:[{id:"roof",height:h,cells,entrance:{width:doorHalf*2,approach:P(entranceX,b+TILE_HEIGHT/2,0),gate:P(entranceX,b,0),landing:P(entranceX,b-1.5*TILE_HEIGHT,h)}}]};
   models.set(key,spec);return spec;
 }
 

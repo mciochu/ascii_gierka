@@ -59,3 +59,14 @@ test("short landscape viewport fits the full keep without changing desktop zoom"
   }
  }
 });
+
+test("sandstone keep has a solid paved roof, closed crenellations and aligned wooden door, without stairs",()=>{
+ const m=keepGeometry(),p=m.platforms[0],door=m.surfaces.find(s=>s.kind==="door");
+ assert.ok(door&&!door.topDown);assert.ok(door.vertices.every(v=>v.y===m.depth/2));
+ assert.equal(p.entrance.stairs,undefined);
+ assert.equal(p.entrance.gate.x,p.entrance.landing.x);
+ assert.equal(p.entrance.landing.z,KEEP_HEIGHT);
+ assert.ok(p.cells.some(c=>c.x===p.entrance.landing.x&&c.y===p.entrance.landing.y));
+ assert.ok(m.surfaces.some(s=>s.kind==="parapet"&&s.foreground&&s.topDown&&s.vertices.every(v=>v.y>=m.depth/2-9)));
+ assert.equal(m.surfaces.find(s=>s.kind==="roof").fill,0xd4c19b);
+});

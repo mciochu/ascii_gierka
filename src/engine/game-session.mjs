@@ -1,4 +1,4 @@
-import {spawnOnPlatform,platformSpec,cancelPlatformOrder,issuePlatformOrder} from "./building-platforms.ts";
+import {spawnOnPlatform,platformSpec,cancelPlatformOrder,issuePlatformOrder,migrateLegacyKeepTravel} from "./building-platforms.ts";
 import {advanceWorldFrame} from "./game-core.ts";
 import {assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,requestGarrisonExit,finishMoatWorkCore,assignMiningCore,isMiningTarget,cancelCrownTravel} from "./fortress-work.ts";
 import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeFortificationFromTile,setFortificationGate} from "./fortifications.ts";
@@ -613,6 +613,7 @@ export function createGameSession(players,now=0,options={}){
     const t=tileAt(grid,b.footprintCol+dx,b.footprintRow+dy);if(t?.structureId===b.id)t.structureHeight=KEEP_HEIGHT;
    }
   }
+  migrateLegacyKeepTravel(grid,[...entities.values()]);
   projectiles.splice(0,projectiles.length,...cp.projectiles);fireSystem.cells.clear();for(const cell of cp.fire.cells)fireSystem.cells.set(cell.col+","+cell.row,cell);fireSystem.spreadTick=cp.fire.spreadTick;
   tick=cp.tick;elapsed=cp.elapsed;carry=cp.carry;winner=cp.winner;reason=cp.reason;phase=cp.phase;routeCursor=cp.routeCursor;serial=cp.serial;projectileSerial=cp.projectileSerial??0;paused=false;
  }

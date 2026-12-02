@@ -11,23 +11,32 @@ import {canStrike} from "../src/engine/unit-ai.ts";
 const players=[{id:"a",nick:"A"},{id:"b",nick:"B"}],scenario={id:"frontier-balanced",size:200,participants:2};
 const own=(s,type)=>s.checkpoint().entities.filter(e=>e.side===0&&e.type===type);
 const fresh=()=>createGameSession(players,0,{scenario});
-test("shared session queues three archers, climbs continuously, restores mid-route and exits",()=>{
+test("shared session queues three archers, transfers instantly through the door, restores en route and exits",()=>{
  let s=fresh(),t=0;const keep=own(s,"keep")[0],lord=own(s,"lord")[0],archers=own(s,"archers").slice(0,3);
  assert.equal(archers.length,3);assert.equal(lord.heightZ,75);assert.equal(lord.platformId,keep.id+":roof");
  s.command(0,{type:"garrison",ids:archers.map(e=>e.id),building:keep.id});
- let sawIntermediate=false,restored=false;
- for(let i=0;i<350;i++){s.advance(t+=100,["a","b"]);const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));
-  if(a.some(e=>e.heightZ>0&&e.heightZ<75)){sawIntermediate=true;if(!restored){const cp=s.checkpoint();s=restoreGameSession(cp,t);assert.deepEqual(s.checkpoint().entities,cp.entities);restored=true;}}
+ const platform=buildingPlatform(keep),arrivals=new Set();let restored=false;
+ for(let i=0;i<350;i++){
+  s.advance(t+=100,["a","b"]);const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));
+  for(const u of a){
+   assert.ok(u.heightZ===undefined||u.heightZ===75,"no intermediate stair height");
+   if(u.heightZ===75&&!arrivals.has(u.id)){
+    assert.deepEqual([u.x,u.y],[platform.landing.x,platform.landing.y]);arrivals.add(u.id);
+   }
+  }
+  if(!restored&&a.some(e=>e.platformTravel?.phase==="gate")){const cp=s.checkpoint();s=restoreGameSession(cp,t);assert.deepEqual(s.checkpoint().entities,cp.entities);restored=true;}
   if(a.every(e=>e.heightZ===75&&!e.platformTravel))break;
  }
- assert.ok(sawIntermediate&&restored);
+ assert.equal(arrivals.size,3);assert.ok(restored);
  const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));assert.ok(a.every(e=>e.heightZ===75&&!e.platformTravel));assert.equal(new Set(a.map(e=>e.x+":"+e.y)).size,3);
  const goal={x:keep.x+37.5,y:keep.y+12.5};
  s.command(0,{type:"garrison",ids:[lord.id],building:keep.id,point:goal});
  for(let i=0;i<100;i++)s.advance(t+=100,["a","b"]);
  const moved=own(s,"lord")[0];assert.notDeepEqual([moved.x,moved.y],[lord.x,lord.y]);assert.equal(moved.heightZ,75);
  s.command(0,{type:"move",ids:[lord.id],x:keep.x+12.5,y:keep.y+212.5});
- for(let i=0;i<180;i++)s.advance(t+=100,["a","b"]);
+ let wasOnRoof=true,sawExit=false;
+ for(let i=0;i<180;i++){s.advance(t+=100,["a","b"]);const u=own(s,"lord")[0];assert.ok(u.heightZ===75||u.heightZ===undefined);if(wasOnRoof&&!u.platformId){assert.deepEqual([u.x,u.y],[platform.approach.x,platform.approach.y]);sawExit=true;}wasOnRoof=!!u.platformId;}
+ assert.ok(sawExit);
  const exited=own(s,"lord")[0];assert.equal(exited.platformId,undefined);assert.equal(exited.heightZ,undefined);
  const cp=s.checkpoint(),grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
  assert.ok(worldToCell(grid,exited).walkable);
@@ -85,7 +94,7 @@ test("blocked entrance rejects entry without leaving a stale reservation",async(
  assert.equal(unit.platformTravel,undefined);assert.equal(unit.garrisonTargetId,undefined);
 });
 
-test("waiting for stairs can be cancelled by a ground move; king can return after exit",()=>{
+test("waiting at the door can be cancelled by a ground move; king can return after exit",()=>{
  const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],lord=own(s,"lord")[0];
  let t=0;
  s.command(0,{type:"garrison",ids:[archer.id],building:keep.id});
@@ -123,4 +132,12 @@ test("a new ground movement order can interrupt an active roof route without sna
  assert.deepEqual([next.x,next.y,next.heightZ],[moving.x,moving.y,moving.heightZ]);
  for(let i=0;i<220;i++)s.advance(t+=100,["a","b"]);
  assert.equal(own(s,"lord")[0].platformId,undefined);
+});
+
+test("old mid-stair saves migrate to flat roof travel without losing their unit",()=>{
+ const cp=fresh().checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),unit=cp.entities.find(e=>e.side===0&&e.type==="archers"),p=buildingPlatform(keep);
+ const target=p.cells.find(c=>c.x!==p.landing.x&&c.y===p.landing.y);
+ Object.assign(unit,{x:p.gate.x,y:p.gate.y-10,heightZ:20,platformId:p.id,garrisonId:keep.id,garrisonType:"keep",garrisonTargetId:keep.id,platformTravel:{buildingId:keep.id,phase:"enter",destination:target,route:[{...p.gate,z:37.5},p.landing,target]}});
+ const r=restoreGameSession(cp,0),u=own(r,"archers").find(e=>e.id===unit.id);
+ assert.equal(u.heightZ,75);assert.equal(u.platformId,p.id);assert.equal(u.platformTravel,undefined);assert.equal(u.health,unit.health);
 });

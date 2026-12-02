@@ -29,6 +29,7 @@ import {
   type FireSystemState
 } from "./engine/fire-system";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
+import {fitBuildingProjection,spatialBuildingGeometry} from "./engine/building-geometry";
 import { SelectionOverlay } from "./ui/selection-overlay";
 import { pickVisibleUnit, pickKeepSurface, keepRoofPoint, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
@@ -944,7 +945,15 @@ function centerCamera(): void {
   worldRoot.pivot.set(MAP_PIVOT.x, MAP_PIVOT.y);
     applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
-  const keep=sessionState.entities.find(e=>e.side===sessionState.self&&e.type==="keep");if(keep)centerCameraOnPoint(keep);else centerCameraOnPoint(MAP_PIVOT);
+  const keep=sessionState.entities.find(e=>e.side===sessionState.self&&e.type==="keep");
+  if(keep){
+    const model=spatialBuildingGeometry(keep.type,keep.width??keep.size,keep.height??keep.size);
+    const rise=Math.max(0,worldToCell(world.grid,keep)?.elevation??0)*world.grid.heightStep;
+    const fit=model&&fitBuildingProjection(model,{width:viewport.clientWidth,height:viewport.clientHeight},flatProjection,rise,MIN_CAMERA_ZOOM);
+    if(fit){zoom=fit.zoom;applyIsometricCameraTransform();}
+    centerCameraOnPoint(keep);
+    if(fit){worldRoot.position.x-=fit.center.x;worldRoot.position.y-=fit.center.y;}
+  }else centerCameraOnPoint(MAP_PIVOT);
   zoomLabel.textContent = String(Math.round(zoom * 100)) + "%";
   minimapRenderer.renderCamera(currentMinimapCamera(), minimapViewportSize());
 }

@@ -119,3 +119,17 @@ export function spatialBuildingGeometry(type:string|undefined,columns?:number,ro
   const visual=type&&Object.hasOwn(SPATIAL_BUILDING_VISUALS,type)?SPATIAL_BUILDING_VISUALS[type]:undefined;
   return visual?.geometry(columns,rows,enemy);
 }
+
+/** Screen-space fit for a spatial model, used only when resetting the camera
+ * on a viewport too short to show the full structure at normal scale. */
+export function fitBuildingProjection(model:BuildingGeometrySpec,viewport:{width:number;height:number},flat:boolean,baseRise=0,minZoom=.15):{zoom:number;center:WorldPoint}|undefined{
+  const camera={position:{x:0,y:0},pivot:{x:0,y:0},zoom:1,flat};
+  const points=model.surfaces.filter(s=>!flat||s.topDown).flatMap(s=>s.vertices.map(v=>projectSpatialPoint({...v,z:v.z+baseRise},camera)));
+  if(!points.length||viewport.width<=0||viewport.height<=0)return;
+  const left=Math.min(...points.map(p=>p.x)),right=Math.max(...points.map(p=>p.x));
+  const top=Math.min(...points.map(p=>p.y)),bottom=Math.max(...points.map(p=>p.y));
+  // Do not change the usual 100% camera on full-sized screens.
+  if(right-left+24<=viewport.width&&bottom-top+24<=viewport.height)return;
+  const zoom=Math.max(minZoom,Math.min(1,(viewport.width-16)/(right-left),(viewport.height-16)/(bottom-top)));
+  return {zoom,center:{x:(left+right)*zoom/2,y:(top+bottom)*zoom/2}};
+}

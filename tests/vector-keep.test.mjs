@@ -45,3 +45,17 @@ test("legacy five-cell geometry retains its actual footprint",()=>{
  const model=keepGeometry(5,5);
  assert.equal(model.width,125);assert.equal(model.depth,125);
 });
+
+test("short landscape viewport fits the full keep without changing desktop zoom",async()=>{
+ const {fitBuildingProjection}=await import("../src/engine/building-geometry.ts"),model=keepGeometry();
+ assert.equal(fitBuildingProjection(model,{width:1440,height:600},false),undefined);
+ for(const flat of [false,true]){
+  const fit=fitBuildingProjection(model,{width:844,height:94},flat,3);
+  assert.ok(fit&&fit.zoom<1);
+  const camera={position:{x:422-fit.center.x,y:47-fit.center.y},pivot:{x:0,y:0},zoom:fit.zoom,flat};
+  for(const s of model.surfaces.filter(s=>!flat||s.topDown))for(const v of s.vertices){
+   const p=projectSpatialPoint({...v,z:v.z+3},camera);
+   assert.ok(p.x>=0&&p.x<=844&&p.y>=0&&p.y<=94);
+  }
+ }
+});

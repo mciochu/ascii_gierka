@@ -17,16 +17,22 @@ function redraw(state:KeepVisual):void{
   if(state.front)paint(state.front,state.spec,state.mode,state.rise,"front");
 }
 export function drawVectorKeep(parent:Container,enemy:boolean,columns:number=KEEP_FOOTPRINT.width,rows:number=KEEP_FOOTPRINT.height,depthId?:string):Graphics{
-  const art=new Graphics();art.label="keep-vector-geometry";art.eventMode="none";
-  const spec=keepGeometry(columns,rows,enemy),mode="dimetric";
+  return drawVectorGeometry(parent,keepGeometry(columns,rows,enemy),depthId,"keep-vector-geometry");
+}
+export function drawVectorGeometry(parent:Container,spec:BuildingGeometrySpec,depthId?:string,label="building-vector-geometry"):Graphics{
+  const art=new Graphics();art.label=label;art.eventMode="none";
+  const mode="dimetric";
   const state:KeepVisual={art,spec,mode,rise:0,id:depthId};
-  if(depthId&&parent.parent){
+  if(depthId&&parent.parent&&spec.surfaces.some(s=>s.foreground)){
     const front=new Graphics();front.label="keep-front-parapet:"+depthId;front.eventMode="none";
     parent.parent.addChild(front);state.front=front;
     parent.on("destroyed",()=>{if(!front.destroyed)front.destroy();});
   }
   states.set(parent,state);redraw(state);parent.addChild(art);return art;
 }
+export function hasVectorGeometry(parent:Container):boolean{return states.has(parent);}
+export function vectorGeometryHeight(parent:Container):number|undefined{return states.get(parent)?.spec.height;}
+export function replaceVectorGeometry(parent:Container,spec:BuildingGeometrySpec):void{const state=states.get(parent);if(state&&state.spec!==spec){state.spec=spec;redraw(state);}}
 export function setVectorKeepProjection(parent:Container,flat:boolean,rise?:number):void{
   const state=states.get(parent);if(!state)return;
   const mode=flat?"top-down":"dimetric",nextRise=rise??state.rise;

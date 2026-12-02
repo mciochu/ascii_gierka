@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {Container} from "pixi.js";
+import {ARCHITECTURAL_TYPES,architecturalGeometry} from "../src/engine/building-models.ts";
+import {drawVectorGeometry,setVectorKeepProjection,replaceVectorGeometry} from "../src/engine/vector-keep.ts";
+import {BUILD_CATEGORIES} from "../src/engine/build-catalog.ts";
+
+test("every physical construction has an architectural model; keep stays independent",()=>{
+ for(const item of BUILD_CATEGORIES.flatMap(c=>c.items)){
+  if(item.id==="crenellations")continue;
+  assert.ok(architecturalGeometry(item.id,4,4),item.id);
+ }
+ assert.equal(architecturalGeometry("keep",8,8),undefined);
+});
+test("all architecture stays inside the actual footprint in world XY, including legacy modules",()=>{
+ for(const type of ARCHITECTURAL_TYPES)for(const [w,h] of [[1,1],[2,2],[4,3],[5,5]]){
+  const m=architecturalGeometry(type,w,h);assert.ok(m.surfaces.length>1,type);
+  assert.equal(m.platforms.length,0);assert.equal(m,architecturalGeometry(type,w,h));
+  for(const s of m.surfaces)for(const v of s.vertices){
+   assert.ok(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z),type);
+   assert.ok(Math.abs(v.x)<=m.width/2+1e-6&&Math.abs(v.y)<=m.depth/2+1e-6,type+" footprint");
+   assert.ok(v.z>=0,type+" height");
+  }
+ }
+});
+test("representative production and tower silhouettes are distinct",()=>{
+ const keys=["mill","bakery","quarry","granary","tower-round","tower-square","hovel","market","blacksmith","armourer","tanner","bowyer"];
+ const hashes=keys.map(k=>JSON.stringify(architecturalGeometry(k,4,4).surfaces));
+ assert.equal(new Set(hashes).size,keys.length);
+});
+test("ordinary architecture switches projection; gate changes without recreating a container",()=>{
+ const root=new Container(),m=architecturalGeometry("gate-large",1,1),art=drawVectorGeometry(root,m);
+ const iso=art.getLocalBounds();setVectorKeepProjection(root,true);
+ const flat=art.getLocalBounds();assert.ok(flat.minX>=-13&&flat.maxX<=13&&flat.minY>=-13&&flat.maxY<=13);
+ assert.ok(iso.minY<flat.minY);
+ replaceVectorGeometry(root,architecturalGeometry("gate-large",1,1,true));
+ assert.equal(root.children.length,1);setVectorKeepProjection(root,false);root.destroy({children:true});
+});

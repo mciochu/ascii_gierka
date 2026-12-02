@@ -2,7 +2,8 @@ import {setDepthDescriptor} from "./depth-order.ts";
 import {WATCHTOWER_HEALTH} from "./town-rules.ts";
 import { TerrainSurface } from "./terrain-surface";
 import { Container, Graphics } from "pixi.js";
-import { drawVectorKeep, setVectorKeepProjection } from "./vector-keep";
+import { drawVectorKeep, drawVectorGeometry, hasVectorGeometry, replaceVectorGeometry, vectorGeometryHeight, setVectorKeepProjection } from "./vector-keep";
+import {architecturalGeometry} from "./building-models.ts";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { type ProductionType, type StorageType } from "./logistics";
@@ -451,12 +452,24 @@ export function drawFootprintOutline(
   return [outline];
 }
 
+/** Swap only scene art; the authoritative footprint, costs and entity state stay intact. */
+export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number):void{
+  const type=target.structureType??target.fortificationKind;
+  if(!type||type==="keep")return;
+  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen));
+  if(!model)return;
+  if(hasVectorGeometry(target.group)){replaceVectorGeometry(target.group,model);return;}
+  for(const child of [...target.group.children])if(!child.label?.startsWith("footprint-outline:"))child.destroy({children:true});
+  drawVectorGeometry(target.group,model,target.id);
+}
+
 /** Attach the low-contrast footprint to its structure so it follows and is destroyed with it. */
 export function addBuildingFootprintOutline(
   target: GameEntity,
   grid: WorldGrid,
   placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height">
 ): void {
+  applyArchitecturalVisual(target,placement.width,placement.height);
   const outlineLabel = "footprint-outline:" + target.id;
   for (const child of [...target.group.children]) {
     if (child.label === outlineLabel) child.destroy({ children: true });
@@ -515,10 +528,14 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
   const entities: GameEntity[] = [];
   const updateEntityVisualElevation = (target: GameEntity): void => {
     const tile = worldToCell(grid, target);
-    const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep + (target.heightZ??(target.garrisonId?22:0));
+    const terrainRise=Math.max(0,tile?.elevation??0)*grid.heightStep;
+    const garrison=target.garrisonId?entities.find(e=>e.id===target.garrisonId):undefined;
+    const roofHeight=garrison?vectorGeometryHeight(garrison.group):undefined;
+    const visualHeight=target.heightZ??roofHeight??(target.garrisonId?22:0);
+    const rise=terrainRise+visualHeight;
     target.group.position.set(target.x, target.y);
-    if(target.structureType==="keep")setVectorKeepProjection(target.group,isFlattened,Math.max(0,tile?.elevation??0)*grid.heightStep);
-    else setDepthDescriptor(target.group,{x:target.x,y:target.y,z:rise,platformZ:target.heightZ,platformId:target.platformId,id:target.id,base:target.x+target.y+(target.kind==="building"?TILE_WIDTH*.5:0)});
+    if(hasVectorGeometry(target.group))setVectorKeepProjection(target.group,isFlattened,terrainRise);
+    else setDepthDescriptor(target.group,{x:target.x,y:target.y,z:rise,platformZ:target.heightZ??roofHeight,platformId:target.platformId??(roofHeight!==undefined?target.garrisonId+":roof":undefined),id:target.id,base:target.x+target.y+(target.kind==="building"?TILE_WIDTH*.5:0)});
     setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
   };
   const setFlattened = (flattened: boolean): void => {

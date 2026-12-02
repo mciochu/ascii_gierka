@@ -1,4 +1,4 @@
-import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuilding,createStorageBuilding,createProductionBuilding,createTownBuilding,createWatchtower,addBuildingFootprintOutline,type GameEntity,type WorldState,type TownBuildingType,type LogisticsBuildingType} from "../engine/world";
+import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuilding,createStorageBuilding,createProductionBuilding,createTownBuilding,createWatchtower,addBuildingFootprintOutline,applyArchitecturalVisual,type GameEntity,type WorldState,type TownBuildingType,type LogisticsBuildingType} from "../engine/world";
 import {specialBuildingType} from "../engine/special-buildings";
 import {releaseBuildingFootprint,reserveBuildingFootprint,reserveKeepCampfire} from "../engine/placement";
 import {removeFortificationFromTile,setFortificationGate,type FortificationKind} from "../engine/fortifications";
@@ -42,6 +42,7 @@ export class SessionWorld {
    if(type==="keep"&&record.campfire)reserveKeepCampfire(g,e);
    addBuildingFootprintOutline(e,g,placement);
   }
+  if(e.fortificationKind)applyArchitecturalVisual(e,1,1);
   this.world.updateEntityVisualElevation(e);return e;
  }
  reset(grid?:WorldGrid):void{
@@ -67,7 +68,7 @@ export class SessionWorld {
    // interpolate XY across a wall while already showing the new height.
    if(view.kind==="unit"&&view.platformId!==record.platformId&&(view.platformId||record.platformId)){view.x=record.x;view.y=record.y;}
    view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.platformId=record.platformId;view.heightZ=record.heightZ;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;view.siegeBuildRemaining=record.siegeBuildRemaining;view.siegeJobId=record.siegeJobId;view.group.alpha=record.siegeBuildRemaining?0.55:1;
-   if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);changed=true;}
+   if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);applyArchitecturalVisual(view,1,1);this.world.updateEntityVisualElevation(view);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
   }
   if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());

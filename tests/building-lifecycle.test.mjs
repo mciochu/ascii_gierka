@@ -55,23 +55,18 @@ for(const item of BUILD_CATEGORIES.flatMap(c=>c.items)){
  test("catalog lifecycle: "+item.id,()=>{
   let s=fresh();
   if(type==="ox-tether")build(s,"quarry");
-  if(type==="stairs"||type==="crenellations")build(s,"wall-high");
+  if(type==="stairs")build(s,"wall-high");
   if(type==="bridge"||type==="drawbridge"){
    const moat=dugMoat(s);s=restoreGameSession(s.checkpoint(),0);
    const stock=s.snapshot(0).players[0].stock;s.command(0,{type:"build",building:type,x:moat.x,y:moat.y});
    assert.equal(own(s,type).length,1);assert.equal(s.snapshot(0).players[0].stock.wood,stock.wood-MATCH_BUILDINGS[type].wood);
    s.command(0,{type:"demolish",building:own(s,type)[0].id});assert.equal(own(s,"moat").length,1);return;
   }
-  if(type==="crenellations"){
-   const wall=own(s,"wall-high")[0],stock=s.snapshot(0).players[0].stock.stone;
-   s.command(0,{type:"build",building:type,x:wall.x,y:wall.y});
-   assert.equal(own(s,"wall-high")[0].maxHp,wall.maxHp+100);assert.equal(s.snapshot(0).players[0].stock.stone,stock-5);
-   assert.throws(()=>s.command(0,{type:"build",building:type,x:wall.x,y:wall.y}));return;
-  }
   const before=s.snapshot(0),{entity,point}=build(s,type),rule=MATCH_BUILDINGS[type],after=s.snapshot(0),cp=s.checkpoint();
   for(const key of ["wood","stone","gold"])assert.equal(after.players[0].stock[key],before.players[0].stock[key]-rule[key],type+" "+key);
   if(type==="tar-pit")assert.equal(after.players[0].stock.pitch,before.players[0].stock.pitch-1);
   assert.equal(after.entities.find(e=>e.id===entity.id).hp,rule.hp);
+  if(type==="crenellations")assert.deepEqual({width:entity.width,height:entity.height,size:entity.size},{width:1,height:1,size:1});
   assert.throws(()=>s.command(0,{type:"build",building:type,...point}));
   assert.throws(()=>s.command(1,{type:"demolish",building:entity.id}));
   assert.deepEqual(restoreGameSession(cp,0).snapshot(0),after);

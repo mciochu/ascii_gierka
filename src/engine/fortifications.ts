@@ -2,11 +2,12 @@
 import { tileAt, worldPositionForCell, type WorldGrid } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 
-export type FortificationKind = "wall-high" | "wall-low" | "gate-small" | "gate-large" | "moat-plan" | "moat" | "bridge" | "drawbridge";
+export type FortificationKind = "wall-high" | "wall-low" | "crenellations" | "gate-small" | "gate-large" | "moat-plan" | "moat" | "bridge" | "drawbridge";
 export interface FortificationCost { wood: number; stone: number; gold: number; }
 export const FORTIFICATION_COSTS: Record<FortificationKind, FortificationCost> = {
   "wall-high": { wood: 5, stone: 20, gold: 0 },
   "wall-low": { wood: 3, stone: 12, gold: 0 },
+  crenellations: { wood: 0, stone: 5, gold: 0 },
   "gate-small": { wood: 10, stone: 12, gold: 0 },
   "gate-large": { wood: 15, stone: 18, gold: 0 },
   "moat-plan": { wood: 0, stone: 0, gold: 0 },
@@ -89,7 +90,7 @@ export function fortificationWorldPosition(grid: WorldGrid, col: number, row: nu
   return worldPositionForCell(grid, col, row);
 }
 
-export const FORTIFICATION_HEALTH:Record<FortificationKind,number>={"wall-high":360,"wall-low":240,"gate-small":320,"gate-large":420,"moat-plan":100,moat:200,bridge:240,drawbridge:300};
+export const FORTIFICATION_HEALTH:Record<FortificationKind,number>={"wall-high":360,"wall-low":240,crenellations:300,"gate-small":320,"gate-large":420,"moat-plan":100,moat:200,bridge:240,drawbridge:300};
 export function completeMoatState(grid:WorldGrid,entity:GameEntity):boolean{
  if(entity.fortificationKind!=="moat-plan")return false;
  entity.fortificationKind="moat";entity.maxHealth=FORTIFICATION_HEALTH.moat;entity.health=entity.maxHealth;entity.workProgress=0;

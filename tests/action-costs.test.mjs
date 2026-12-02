@@ -10,8 +10,7 @@ const zero=Object.fromEntries(Object.keys(createMatchStock()).map(k=>[k,0]));
 test("every buildable catalog entry derives price and precise shortage from shared rules",()=>{
  for(const item of BUILD_CATEGORIES.flatMap(c=>c.items)){
   const price=buildingCost(item.id);assert.ok(price,item.id);
-  if(item.id==="crenellations")assert.deepEqual(price,{stone:5});
-  else{const rule=MATCH_BUILDINGS[canonicalBuildingId(item.id)];for(const k of ["wood","stone","gold"])assert.equal(price[k],rule[k]);}
+  const rule=MATCH_BUILDINGS[canonicalBuildingId(item.id)];for(const k of ["wood","stone","gold"])assert.equal(price[k],rule[k]);
   const rows=costRows(price,zero);assert.ok(rows.every(r=>r.required===r.missing));
   const funded={...zero,...price};assert.equal(shortageMessage(price,funded),"");
   for(const row of rows){const poor={...funded,[row.resource]:row.required-1};assert.equal(costRows(price,poor).find(r=>r.resource===row.resource).missing,1);assert.ok(shortageMessage(price,poor));}

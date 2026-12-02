@@ -8,7 +8,7 @@ import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculate
 import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,canonicalBuildingId,type Stock} from "./game-definitions.ts";
 import {buildingCost,costRows,shortageMessage} from "./action-costs.ts";
 import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
-export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
+export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","crenellations","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
 export interface ConstructionRecord {wood:number;stone:number;gold:number;housing?:number;worksiteId?:string;fearObjectId?:string;storageId?:string;storageModuleId?:string;storageModuleSlots?:number}
 export function attachConstruction(simulation:SimulationState,building:EntityState,type:string,source?:WorldPoint):Partial<ConstructionRecord>{
@@ -136,10 +136,6 @@ function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{t
  const keep=buildings.find(e=>e.structureType==="keep");
  if(!keep||Math.hypot(keep.x-point.x,keep.y-point.y)>(own.territory??BUILD_TERRITORY))return no("Buduj w obrębie 26 pól od własnego donżonu.");
  const onTile=(e:EntityState)=>e.gridCol===tile.col&&e.gridRow===tile.row;
- if(type==="crenellations"){
-  const wall=buildings.find(e=>onTile(e)&&["wall-high","wall-low"].includes(e.fortificationKind??"")&&!e.crenellated);
-  return wall?{ok:true,point,upgradeId:wall.id}:no("Blanki wymagają własnego muru bez blanków.");
- }
  if(!Object.hasOwn(MATCH_BUILDINGS,type)||type==="keep"||type==="moat"||type.endsWith("-module"))return no("Nieprawidłowa budowla.");
  const rule=MATCH_BUILDINGS[type]!;
  if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");

@@ -70,7 +70,7 @@ function coreEntity(e){
   if(e.type==="lord")e.lordSide=e.team;
  }else{
   e.structureType=e.type;
-  if(/^(wall-|gate-)/.test(e.type)||["moat-plan","moat","bridge","drawbridge"].includes(e.type)){e.fortificationKind=e.type;e.gridCol=Math.floor(e.x/25);e.gridRow=Math.floor(e.y/25);}
+  if(/^(wall-|gate-)/.test(e.type)||["crenellations","moat-plan","moat","bridge","drawbridge"].includes(e.type)){e.fortificationKind=e.type;e.gridCol=Math.floor(e.x/25);e.gridRow=Math.floor(e.y/25);}
   const spec=specialSpec(e.type);
   if(e.type==="stables"||e.type==="dog-kennel"){e.specialStock=spec.capacity??4;e.specialProgress=0;}
  }
@@ -96,7 +96,7 @@ export function createGameSession(players,now=0,options={}){
  const owned=(side,kind)=>[...entities.values()].filter(e=>e.side===side&&(!kind||e.kind===kind)&&e.hp>0);
  function buildingAt(type,side,x,y,initial=false,validated){
   const r=MATCH_BUILDINGS[type],t=worldToCell(grid,{x,y});if(!t)return null;
-  if(/^(wall-|gate-)/.test(type)||["moat-plan","bridge","drawbridge"].includes(type)){
+  if(/^(wall-|gate-)/.test(type)||["crenellations","moat-plan","bridge","drawbridge"].includes(type)){
    if(!canPlaceFortification(grid,t.col,t.row,type)||(type==="moat-plan"&&!isDiggableTerrain(t.terrain)))return null;
    const bridge=type==="bridge"||type==="drawbridge",p=worldPositionForCell(grid,t.col,t.row);
    if(!p||[...entities.values()].some(e=>e.kind==="unit"&&e.health>0&&distance(e,p)<38||e.fortificationKind&&e.gridCol===t.col&&e.gridRow===t.row&&!(bridge&&e.fortificationKind==="moat")))return null;
@@ -517,7 +517,6 @@ export function createGameSession(players,now=0,options={}){
    const civilians=sides.flatMap(p=>p.eliminated?[]:p.economy.villagers);
    const placement=validateBuild(grid,[...entities.values()],{team:teamOf(side),stock:availableStock(s),worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory,civilians},hunting,type,c.x,c.y);
    if(!placement.ok)fail(placement.reason);
-   if(placement.upgradeId){const wall=find(placement.upgradeId);if(!spendConstruction(s.economy,{wood:0,stone:5,gold:0}))fail("Brak kamienia.");wall.crenellated=true;wall.maxHealth+=100;wall.health+=100;refreshEconomy(s);return;}
    const price=buildingCost(type);
    const e=buildingAt(type,side,placement.point.x,placement.point.y,false,placement);if(!e)fail("Pole zajęte lub niedostępne.");
    if(!spendConstruction(s.economy,price)){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}

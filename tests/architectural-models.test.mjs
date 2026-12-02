@@ -7,7 +7,6 @@ import {BUILD_CATEGORIES} from "../src/engine/build-catalog.ts";
 
 test("every physical construction has an architectural model; keep stays independent",()=>{
  for(const item of BUILD_CATEGORIES.flatMap(c=>c.items)){
-  if(item.id==="crenellations")continue;
   assert.ok(architecturalGeometry(item.id,4,4),item.id);
  }
  assert.equal(architecturalGeometry("keep",8,8),undefined);
@@ -28,15 +27,15 @@ test("representative production and tower silhouettes are distinct",()=>{
  const hashes=keys.map(k=>JSON.stringify(architecturalGeometry(k,4,4).surfaces));
  assert.equal(new Set(hashes).size,keys.length);
 });
-test("plain walls stay clean; crenellations appear only as their separate wall add-on",()=>{
+test("plain walls stay clean and freestanding crenellations have a solid body with raised merlons",()=>{
  const plain=architecturalGeometry("wall-high",1,1);
- const upgraded=architecturalGeometry("wall-high",1,1,false,true);
- assert.ok(upgraded.surfaces.length>plain.surfaces.length);
- assert.ok(upgraded.surfaces.slice(plain.surfaces.length).every(s=>s.vertices.some(v=>v.z>plain.height)));
+ const crenellations=architecturalGeometry("crenellations",1,1);
+ assert.ok(crenellations.surfaces.length>plain.surfaces.length);
+ assert.ok(crenellations.surfaces.some(s=>s.vertices.some(v=>v.z>plain.height)));
  assert.ok(plain.surfaces.every(s=>s.vertices.every(v=>v.z<=plain.height)));
  assert.equal(plain,architecturalGeometry("wall-high",1,1,false,false));
- assert.notEqual(plain,upgraded);
- assert.ok(upgraded.height>plain.height);
+ assert.notEqual(plain,crenellations);
+ assert.ok(crenellations.height>plain.height);
 });
 test("ordinary architecture switches projection; gate changes without recreating a container",()=>{
  const root=new Container(),m=architecturalGeometry("gate-large",1,1),art=drawVectorGeometry(root,m);

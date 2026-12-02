@@ -278,6 +278,7 @@ export function createFortification(
   const visuals: Record<FortificationKind, { name: string; glyph: string; color: string; size: number; health: number }> = {
     "wall-high": { name: "Mur wysoki", glyph: "▤", color: "#b8c5ce", size: 37, health: 360 },
     "wall-low": { name: "Mur niski", glyph: "▥", color: "#9daeb7", size: 29, health: 240 },
+    crenellations: { name: "Blanki", glyph: "▦", color: "#c5b28f", size: 34, health: 300 },
     "gate-small": { name: "Brama mała", glyph: "╫", color: "#c5a36d", size: 36, health: 320 },
     "gate-large": { name: "Brama duża", glyph: "╬", color: "#d2ae72", size: 44, health: 420 },
     "moat-plan": { name: "Plan fosy", glyph: "░", color: "#08758b", size: 30, health: 100 },
@@ -330,7 +331,8 @@ export function createFortification(
             "Odcinek fortyfikacji. Blokuje ruch i może przyjmować obrażenia.",
     kind === "moat" ? "OBRONA · FOSA" : kind === "moat-plan" ? "OBRONA · PLAN FOSY" :
       kind === "bridge" ? "OBRONA · MOST" :
-        kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
+        kind === "crenellations" ? "OBRONA · BLANKI" :
+          kind.includes("gate") ? "OBRONA · BRAMA" : "OBRONA · MUR",
     point.x, point.y, visual.health, undefined, "player", kind
   );
   created.maxHealth = visual.health;

@@ -59,6 +59,31 @@ try{
     await page.waitForFunction(()=>document.body.classList.contains("map-flattened"));
     await page.locator("#rotate-camera").click();
     assert.match(await page.locator(".map-compass b").getAttribute("style"),/rotate/);
+    if(touch&&width===390){
+     await page.locator("#reset-camera").tap();
+     const wood=Number((await page.locator("#wood-value").textContent()).replace(/\s/g,""));
+     await page.locator('#mobile-dock [data-mobile-panel="build"]').tap();
+     await page.locator('[data-category="town"]').tap();
+     const hovel=page.locator('[data-build-id="hovel"]');
+     for(let i=0;i<20&&!await hovel.count();i++)await page.locator("#build-next").tap();
+     await hovel.tap();
+     assert.equal(await page.locator("#confirm-touch-build").isVisible(),false);
+     const map=await canvas.boundingBox();
+     let valid=false;
+     for(const dy of [-128,-177,-225,-90])for(const dx of [-130,-95,-50,0,50,95,130]){
+      if(valid)break;
+      const sx=Math.round(map.x+map.width/2+dx),sy=Math.round(map.y+map.height/2+dy);
+      if(sy<map.y+12)continue;
+      await page.touchscreen.tap(sx,sy);
+      await page.waitForTimeout(100);
+      valid=(await page.locator("#placement-reason").textContent()).includes("Można budować.");
+     }
+     assert.ok(valid,"valid touch placement");
+     assert.equal(Number((await page.locator("#wood-value").textContent()).replace(/\s/g,"")),wood);
+     await page.locator("#confirm-touch-build").tap();
+     await page.waitForFunction(value=>Number(document.querySelector("#wood-value").textContent.replace(/\s/g,""))<value,wood);
+     result.buildConfirmed=true;
+    }
     await page.screenshot({path:resolve(out,width+"-controls.png"),timeout:30000});
     result.input=touch?"touch-emulated":"mouse";
    }

@@ -619,3 +619,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .gesture-menu[data-direction="right"] .gesture-right,
 .gesture-menu[data-direction="down"] .gesture-down,
 .gesture-menu[data-direction="left"] .gesture-left { color:#ffe4a3; border-color:#ffe4a3; }
+#match-chat-log { max-height:35dvh; overflow:auto; overflow-wrap:anywhere; }
+#match-chat-log p { margin:4px 0; }
+#match-chat-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; margin-top:10px; }
+#match-chat-form input { min-width:0; background:#141711; border:1px solid #77705d; padding:6px; }

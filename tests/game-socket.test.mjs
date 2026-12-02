@@ -41,6 +41,12 @@ test("real WebSocket authenticates two clients, pushes ticks and acknowledges a 
   assert.ok(welcome.match.players[0].economy);
   assert.equal(opposing.match.players[0].economy,undefined);
   assert.equal(opposing.match.players[0].stock.gold,0);
+  assert.equal(welcome.chat,true);
+  c.ws.send(JSON.stringify({kind:"chat",text:"   Przygotuj patrol   ",author:"Guest"}));
+  const received=await until(()=>d.messages.find(m=>m.kind==="chat"));
+  assert.deepEqual(received,{kind:"chat",text:"Przygotuj patrol",author:"Host"});
+  c.ws.send(JSON.stringify({kind:"chat",text:"Drugie zdanie"}));
+  assert.equal((await until(()=>c.messages.find(m=>m.kind==="error"&&m.status===429))).status,429);
   const barracks=welcome.match.entities.find(e=>e.side===0&&e.type==="barracks"),command={kind:"command",sequence:1,command:{type:"recruit",building:barracks.id,unit:"archers"}};
   c.ws.send(JSON.stringify(command));assert.ok((await until(()=>c.messages.find(m=>m.kind==="ack")))?.ok);
   advance();await until(()=>d.messages.some(m=>m.kind==="delta"&&m.delta.meta.tick===1));

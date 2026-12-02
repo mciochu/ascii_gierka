@@ -7,7 +7,7 @@ import {garrisonCapacity} from "./engine/battle";
 import {canWorkMoat} from "./engine/warfare";
 import {canGarrisonClass} from "./engine/special-buildings";
 import {CombatSpatialIndex} from "./engine/unit-ai";
-import {takeGameRuntime} from "./runtime/game-runtime";
+import {takeGameRuntime,type ChatMessage} from "./runtime/game-runtime";
 import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
 import {createActionIcon,hydrateIcons} from "./ui/action-icons";
@@ -136,6 +136,8 @@ const dialogOverlay = document.querySelector<HTMLDivElement>("#dialog-overlay")!
 const dialogTitle = document.querySelector<HTMLElement>("#dialog-title")!;
 const dialogKicker = document.querySelector<HTMLElement>("#dialog-kicker")!;
 const dialogContent = document.querySelector<HTMLElement>("#dialog-content")!;
+const chatButton=document.querySelector<HTMLButtonElement>("#chat-button")!;
+const chatMessages:ChatMessage[]=[];
 const demolishButton = document.querySelector<HTMLButtonElement>("#demolish-button")!;
 
 if (!viewport || !statusMessage || !zoomLabel || !modeLabel || !mapHint ||
@@ -166,6 +168,7 @@ await app.init({
 
 const canvas = app.canvas;
 canvas.setAttribute("aria-label", "Mapa świata DOMINIUM");
+canvas.tabIndex=0;
 canvas.style.position = "absolute";
 canvas.style.inset = "0";
 canvas.style.width = "100%";
@@ -977,6 +980,7 @@ function eventPoint(event: PointerEvent): InputPoint { return {x:event.clientX,y
 
 canvas.addEventListener("pointerdown", (event) => {
   if (!dialogOverlay.hidden) return;
+  canvas.focus({preventScroll:true});
   const isTouch=event.pointerType==="touch";
   if(isTouch!==lastTouchInput){lastTouchInput=isTouch;setMode(mode);}
   if (isTouch) {
@@ -1338,7 +1342,37 @@ function openDialog(title: string, kicker: string, html: string): void {
 }
 
 function closeDialog(): void {
+  const wasOpen=!dialogOverlay.hidden;
   dialogOverlay.hidden = true;
+  if(wasOpen)canvas.focus({preventScroll:true});
+}
+
+function updateChatLog():void{
+  const log=dialogContent.querySelector<HTMLElement>("#match-chat-log");
+  if(!log||dialogOverlay.hidden)return;
+  const rows=chatMessages.map(message=>{
+    const p=document.createElement("p"),name=document.createElement("b");
+    name.textContent=message.author+" ";p.append(name,document.createTextNode(message.text));return p;
+  });
+  log.replaceChildren(...rows);
+  log.scrollTop=log.scrollHeight;
+}
+
+function openMatchChat():void{
+  const chat=gameRuntime.chat;
+  if(!chat)return;
+  openDialog("CZAT","WIADOMOŚCI MECZU",'<div id="match-chat-log" role="log" aria-live="polite"></div><form id="match-chat-form"><input name="message" aria-label="Wiadomość" maxlength="240" required autocomplete="off"><button type="submit">Wyślij</button><small id="chat-status" role="status"></small></form>');
+  chatButton.classList.remove("active");
+  updateChatLog();
+  const form=dialogContent.querySelector<HTMLFormElement>("#match-chat-form")!,input=form.querySelector("input")!;
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const status=form.querySelector("#chat-status")!,text=input.value.trim();
+    if(!text)return;
+    if(chat.send(text)){input.value="";status.textContent="";}
+    else status.textContent="Czat jest teraz niedostępny.";
+  };
+  input.focus();
 }
 
 function renderReports(): void {
@@ -1626,6 +1660,7 @@ document.querySelector<HTMLButtonElement>("#demolish-button")?.addEventListener(
 document.querySelector<HTMLButtonElement>("#rank-button")?.addEventListener("click", openRanking);
 document.querySelector<HTMLButtonElement>("#diplomacy-button")?.addEventListener("click", openDiplomacy);
 document.querySelector<HTMLButtonElement>("#options-button")?.addEventListener("click", openOptions);
+chatButton.addEventListener("click",openMatchChat);
 document.querySelector<HTMLButtonElement>("#book-button")?.addEventListener("click", renderReports);
 document.querySelector<HTMLButtonElement>("#hud-reveal")?.addEventListener("click", toggleHud);
 document.querySelector<HTMLButtonElement>("#zoom-in")?.addEventListener("click", () => zoomAt(zoom * 1.18));
@@ -1785,6 +1820,7 @@ window.addEventListener("keydown", (event) => {
   if(key==="z"&&event.altKey&&!event.ctrlKey&&!event.repeat){event.preventDefault();toggleHud();return;}
   if(event.metaKey || event.ctrlKey && !/^[0-9]$/.test(key) || event.altKey && !/^[0-9]$/.test(key))return;
   const modern=inputSettings.profile==="modern";
+  if(key==="enter"&&gameRuntime.chat&&!event.repeat){event.preventDefault();openMatchChat();return;}
   const numberKey = /^[0-9]$/.test(event.key);
 
   if (event.ctrlKey && event.altKey && numberKey) {
@@ -2123,6 +2159,13 @@ function installHudIcons(){
 }
 function initializeSession():void{
  installHudIcons();
+ chatButton.hidden=!gameRuntime.chat;
+ gameRuntime.chat?.subscribe(message=>{
+  chatMessages.push(message);
+  if(chatMessages.length>60)chatMessages.shift();
+  if(dialogContent.querySelector("#match-chat-log")&&!dialogOverlay.hidden)updateChatLog();
+  else chatButton.classList.add("active");
+ });
 
  document.querySelector<HTMLElement>(".map-location b")!.textContent=(SCENARIO_CATALOG.find(s=>s.id===scenario.id)?.name??scenario.id)+(gameRuntime.mode==="remote"?" · Sieć":sessionState.players.length===1?" · Rozbudowa":" · AI");
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";

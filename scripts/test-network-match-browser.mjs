@@ -95,7 +95,16 @@ try{
  await until(()=>b.state.entities.some(e=>e.id===mobileLord.id&&e.waypoints?.length));
  await until(()=>a.state.entities.some(e=>e.id===mobileLord.id&&Math.hypot(e.x-mobileLord.x,e.y-mobileLord.y)>20));
  checks.push("mobile touch selection and movement replicated to desktop");
- await b.page.locator("[data-mobile-panel=manage]").click();await b.page.locator("#options-button").click();b.page.once("dialog",d=>d.accept());await b.page.locator("[data-dialog-action=menu]").click();
+ await a.page.keyboard.press("Enter");
+ await a.page.locator("#match-chat-form input").fill("Test rozmowy");
+ await a.page.locator("#match-chat-form input").press("Enter");
+ await b.page.locator("[data-mobile-panel=manage]").tap();
+ await b.page.locator("#chat-button").tap();
+ await b.page.locator("#match-chat-log").getByText("Test rozmowy",{exact:false}).waitFor();
+ await b.page.locator("#dialog-close").tap();
+ await a.page.keyboard.press("Escape");
+ checks.push("desktop Enter and mobile match chat");
+ await b.page.locator("#options-button").click();b.page.once("dialog",d=>d.accept());await b.page.locator("[data-dialog-action=menu]").click();
  await a.page.locator("#dialog-overlay").waitFor({state:"visible",timeout:15000});assert.equal(await a.page.locator("#dialog-title").textContent(),"ZWYCIĘSTWO");checks.push("surrender victory");
  await a.page.keyboard.up("v");await a.page.locator("[data-dialog-action=menu]").click();await a.page.locator("#start-home").waitFor({state:"visible"});checks.push("return to lobby");
  assert.deepEqual(errors,[]);

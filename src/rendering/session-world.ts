@@ -21,7 +21,7 @@ export class SessionWorld {
   if(record.kind==="unit")e=createCombatUnit(this.world.layers.actors,id,type,x,y,team);
   else if(type==="keep")e=createKeepEntity(parent,id,x,y,team,record.width??record.size,record.height??record.size);
   else if(type==="watchtower")e=createWatchtower(parent,x,y,index,team);
-  else if(/^(wall-|gate-)/.test(type)||["moat-plan","moat","bridge","drawbridge"].includes(type)){
+  else if(/^(wall-|gate-)/.test(type)||["crenellations","moat-plan","moat","bridge","drawbridge"].includes(type)){
    const tile=worldToCell(this.world.grid,record);if(!tile)return;
    e=createFortification(parent,this.world.grid,id,type as FortificationKind,tile.col,tile.row);
    if(!e)return;

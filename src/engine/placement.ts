@@ -50,6 +50,7 @@ export function buildingFootprintForId(id: string): BuildingFootprint {
   if (spec) return {width:spec.width,height:spec.height};
   const stem = buildingStem(id);
   if (stem === "keep" || stem === "enemy-keep") return { ...KEEP_FOOTPRINT };
+  if (["crenellations","wall-high","wall-low","gate-small","gate-large","moat-plan","moat","bridge","drawbridge"].includes(stem)) return { width: 1, height: 1 };
   if (stem === "cathedral") return { ...HUGE };
   if (stem === "barracks" || stem === "enemy-barracks" || stem === "church" ||
       stem === "stockpile" || stem === "granary" || stem === "armory" || stem === "enemy-stockpile") return { ...LARGE };

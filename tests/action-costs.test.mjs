@@ -51,3 +51,15 @@ test("building warning state only exposes own structures and prioritizes fire",a
  assert.deepEqual(buildingNotices(view).map(n=>[n.id,n.text]),[["own","Pożar"]]);
  view.fires=[];assert.equal(buildingNotices(view)[0].text,"Brak pracowników: 1");
 });
+
+test("garrison occupancy alone never adds a map badge; real building warnings remain",async()=>{
+ const {buildingNotices}=await import("../src/ui/building-status.ts");
+ for(const type of ["keep","tower-square","wall-high"]){
+  const e={id:"fort",side:0,kind:"building",type,x:112.5,y:112.5,hp:100,maxHp:100,size:1};
+  const u={id:"soldier",side:0,kind:"unit",garrisonId:e.id,platformId:e.id+":roof",heightZ:75};
+  const view={self:0,players:[{}],entities:[e,u],fires:[]};
+  assert.deepEqual(buildingNotices(view),[]);
+  e.hp=40;assert.equal(buildingNotices(view)[0].text,"Poważne uszkodzenie");
+  view.fires=[{col:4,row:4,intensity:25}];assert.equal(buildingNotices(view)[0].text,"Pożar");
+ }
+});

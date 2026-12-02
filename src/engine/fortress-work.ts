@@ -265,7 +265,7 @@ function groundExit(grid:WorldGrid,unit:GameEntity,building:GameEntity) {
 export function requestGarrisonExit(grid:WorldGrid,entities:GameEntity[],unit:GameEntity):boolean {
  if(unit.platformTravel){
   if(["waiting","gate"].includes(unit.platformTravel.phase))return cancelPlatformOrder(grid,unit);
-  return ["exit","exit-wait"].includes(unit.platformTravel.phase);
+  if(unit.platformTravel.phase!=="roof")return ["exit","exit-wait"].includes(unit.platformTravel.phase);
  }
  const platformBuilding=unit.platformId&&entities.find(e=>e.id===unit.garrisonId);
  if(platformBuilding)return requestPlatformExit(unit,platformBuilding);

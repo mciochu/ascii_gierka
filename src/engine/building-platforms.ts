@@ -116,7 +116,7 @@ export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:Ga
   const platform=buildingPlatform(building);if(!platform)return 0;
   let accepted=0;
   for(const unit of units){
-    if(unit.team!==building.team||unit.health<=0||!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.platformTravel)continue;
+    if(unit.team!==building.team||unit.health<=0||!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.platformTravel&&!(unit.platformTravel.phase==="roof"&&unit.platformId===platform.id))continue;
     const {unavailable,targets}=freeTargets(platform,entities,unit);
     if(unit.platformId===platform.id){
       if(!desired)continue;
@@ -139,7 +139,7 @@ export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:Ga
 }
 export function requestPlatformExit(unit:GameEntity,building:GameEntity):boolean{
   if(!buildingPlatform(building))return false;
-  if(unit.platformTravel)return ["exit","exit-wait"].includes(unit.platformTravel.phase);
+  if(unit.platformTravel&&unit.platformTravel.phase!=="roof")return ["exit","exit-wait"].includes(unit.platformTravel.phase);
   if(unit.garrisonId!==building.id)return false;
   resetOrders(unit);unit.platformTravel={buildingId:building.id,phase:"exit-wait",route:[]};unit.garrisonTargetId=building.id;
   return true;
@@ -152,6 +152,10 @@ export function cancelPlatformOrder(grid:WorldGrid,unit:GameEntity):boolean{
   const t=unit.platformTravel;if(!t)return true;
   if(["waiting","gate"].includes(t.phase)){abortApproach(grid,unit);return true;}
   if(t.phase==="exit-wait"){unit.platformTravel=undefined;unit.garrisonTargetId=undefined;return true;}
+  if(t.phase==="roof"){
+    // Stop at the next already reserved roof cell, not mid-edge.
+    t.route=t.route.slice(0,1);t.destination=t.route[0];return false;
+  }
   // Once physically on stairs or crossing a reserved roof edge, finish it
   // before accepting another command, rather than snapping to another cell.
   return false;

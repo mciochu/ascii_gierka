@@ -111,3 +111,16 @@ test("keep destruction clears every platform and all entry orders without overla
  assert.ok(after.entities.some(e=>e.id===lord.id&&e.health>0));
  assert.ok(!after.changes.some(([,tile])=>tile.structureId===keep.id));
 });
+
+test("a new ground movement order can interrupt an active roof route without snapping",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],lord=own(s,"lord")[0];let t=0;
+ s.command(0,{type:"garrison",ids:[lord.id],building:keep.id,point:{x:keep.x+62.5,y:keep.y-62.5}});
+ s.advance(t+=100,["a","b"]);
+ const moving=own(s,"lord")[0];assert.equal(moving.platformTravel.phase,"roof");
+ s.command(0,{type:"move",ids:[lord.id],x:keep.x+12.5,y:keep.y+212.5});
+ const next=own(s,"lord")[0];
+ assert.equal(next.platformTravel.phase,"exit-wait");
+ assert.deepEqual([next.x,next.y,next.heightZ],[moving.x,moving.y,moving.heightZ]);
+ for(let i=0;i<220;i++)s.advance(t+=100,["a","b"]);
+ assert.equal(own(s,"lord")[0].platformId,undefined);
+});

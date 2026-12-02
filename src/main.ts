@@ -68,7 +68,7 @@ const gameRuntime:NonNullable<ReturnType<typeof takeGameRuntime>>=preparedRuntim
 let sessionState=gameRuntime.initial;
 await Promise.all([initRustEngine(),(sessionState.scenario?.id==="imported-map-one")?initializeMapOne():Promise.resolve()]);
 
-type ToolMode = "select" | "attack-move" | "patrol" | "build" | "demolish";
+type ToolMode = "select" | "move" | "attack" | "attack-move" | "patrol" | "build" | "demolish";
 const RATION_OPTIONS: [number, string][] = [
   [0, "Brak racji · −8"], [0.5, "Połowa · −4"], [1, "Normalne · 0"],
   [1.5, "Dodatkowe · +4"], [2, "Podwójne · +8"]
@@ -399,10 +399,12 @@ function setMode(next: ToolMode): void {
   }
   demolishButton.classList.toggle("active", mode === "demolish");
   const labels: Record<ToolMode, string> = {
-    select:"ZAZNACZANIE","attack-move":"ATAK W RUCHU",patrol:"PATROL",build:"BUDOWANIE",demolish:"BURZENIE"
+    select:"ZAZNACZANIE",move:"RUCH",attack:"ATAK","attack-move":"ATAK W RUCHU",patrol:"PATROL",build:"BUDOWANIE",demolish:"BURZENIE"
   };
   const hints: Record<ToolMode, string> = {
     select: inputSettings.profile==="modern"?"LPM: WYBÓR · PPM: ROZKAZ":"LPM: WYBÓR / ROZKAZ · SHIFT+LPM: KOLEJNY PUNKT TRASY",
+    move:"WSKAŻ DOSTĘPNY TEREN",
+    attack:"WSKAŻ PRZECIWNIKA",
     "attack-move": "WSKAŻ CEL ATAKU W RUCHU",
     patrol:"WSKAŻ DRUGI KONIEC TRASY PATROLU",
     build: "LPM POSTAW WYBRANĄ BUDOWLĘ · PPM ANULUJE",
@@ -411,7 +413,8 @@ function setMode(next: ToolMode): void {
   modeLabel.textContent = labels[mode] ?? labels.select;
   mapHint.textContent = lastTouchInput&&mode==="select"?"DOTKNIJ: WYBIERZ / ROZKAŻ · PRZESUŃ: KAMERA · PRZYTRZYMAJ: ZAZNACZ OBSZAR":hints[mode];
   canvas.style.cursor=mode==="build"?contextCursors.build:mode==="demolish"?contextCursors.demolish:
-    mode==="attack-move"||mode==="patrol"?contextCursors.attack:"default";
+    mode==="attack-move"||mode==="attack"?contextCursors.attack:
+    mode==="patrol"||mode==="move"?contextCursors.move:"default";
 }
 
 function renderBuildCategory(): void {
@@ -617,6 +620,9 @@ function renderSelectionPanel(): void {
   const units=selectedUnits();
   if(units.length){
     const controls=document.createElement("div");controls.className="selection-tools";
+    for(const [label,action] of [["Ruch",()=>setMode("move")],["Atak",()=>setMode("attack")],["Odznacz",()=>{setMode("select");clearSelection();}]] as const){
+      const button=document.createElement("button");button.type="button";button.textContent=label;button.onclick=action;controls.append(button);
+    }
     const classes=new Map<string,GameEntity[]>();
     for(const unit of units){const type=unit.unitClass??unit.name;const matches=classes.get(type)??[];matches.push(unit);classes.set(type,matches);}
     for(const matches of classes.values()){
@@ -692,6 +698,27 @@ function findEntityAt(x:number,y:number,screen?:InputPoint,touch=false):GameEnti
   return null;
 }
 
+function showTouchTargetChoices(center:InputPoint,point:InputPoint,hit:GameEntity,add:boolean):boolean{
+  if(hit.kind!=="unit"||hit.team!=="player")return false;
+  const camera=selectionCamera(),ground=viewportToWorld(center,camera);
+  const distance=(unit:GameEntity)=>pointDistance(center,unitScreenCenter(unit,world.grid,camera,flatProjection));
+  const closest=distance(hit);
+  if(closest<10)return false;
+  const buildings=inputBuildings.filter(e=>e.group.visible);
+  const candidates=inputUnitIndex.unitsNear(ground,260+66/zoom).filter(unit=>unit.group.visible&&unit.team==="player"&&
+    distance(unit)<=Math.min(22,closest+5)&&pickVisibleUnit([unit],world.grid,camera,flatProjection,center,24,buildings))
+    .sort((a,b)=>distance(a)-distance(b)).slice(0,6);
+  if(candidates.length<2)return false;
+  openDialog("WYBIERZ JEDNOSTKĘ","ZAZNACZENIE",'<div class="dialog-actions" id="touch-target-choices"></div>');
+  const choices=dialogContent.querySelector("#touch-target-choices")!;
+  for(const [i,unit] of candidates.entries()){
+    const button=document.createElement("button");button.type="button";button.textContent=(i+1)+". "+unit.name;
+    button.onclick=()=>{closeDialog();if(replicatedWorld.find(unit.id)?.health)selectClickedEntity(unit,false,add,point,"touch");};
+    choices.append(button);
+  }
+  return true;
+}
+
 function showMobileSelection(): void {
   if (selectedIds.size && compactControlLayout.matches) setMobilePanel("selected");
 }
@@ -707,7 +734,7 @@ function selectBox(a:{x:number;y:number},b:{x:number;y:number},additive:boolean,
   updateSelection();
   showMobileSelection();
   setStatus(hits.length
-    ? "Zaznaczono " + hits.length + " jednostek. LPM na mapie wydaje rozkaz ruchu lub ataku."
+    ? "Zaznaczono " + hits.length + " jednostek. " + (lastTouchInput?"Dotknij celu.":inputSettings.profile==="modern"?"Wskaż cel PPM.":"Wskaż cel LPM.")
     : additive || toggle ? "Nie znaleziono kolejnych jednostek w zaznaczonym obszarze." : "Pusty obszar — zaznaczenie wyczyszczone.");
 }
 function selectClickedEntity(entity: GameEntity, additive: boolean, toggle: boolean, point:InputPoint,device:string): void {
@@ -809,6 +836,13 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
     demolishAt(point.x, point.y);
     return;
   }
+  if(mode==="move"||mode==="attack"){
+    if(behavior==="pick")return;
+    if(mode==="move"&&worldToCell(world.grid,point)?.walkable){issueFormationOrder(point.x,point.y,additive);setMode("select");}
+    else if(mode==="attack"&&entity?.team==="enemy"){issueAttackOrder(entity);setMode("select");}
+    else setStatus(mode==="move"?"Wskaż dostępny teren.":"Wskaż przeciwnika.");
+    return;
+  }
   if(mode==="patrol"){
     const ids=selectedUnits().map(u=>u.id);
     if(ids.length&&worldToCell(world.grid,point)?.walkable){void sendCommand({type:"patrol",ids,...point});setMode("select");}
@@ -822,6 +856,8 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
   }
 
   const units = selectedUnits();
+  if(behavior==="touch"&&entity&&!(lastClick?.id===entity.id&&lastClick.device==="touch")&&
+    showTouchTargetChoices(screen,client,entity,toggle))return;
   if(behavior!=="order"&&(behavior==="pick"||entity?.team==="player"&&(entity.kind==="unit"||toggle))){
     if(toggle&&entity?.kind==="building"&&entity.team==="player"&&entity.structureType&&findBuildItem(entity.structureType)){
       selectBuildItem(entity.structureType);
@@ -1102,7 +1138,7 @@ function finishPointer(event: PointerEvent): void {
   if (session.kind === "context") {
     if (session.moved || pointDistance(point,start)>=INPUT_THRESHOLDS.contextDirection)return;
     if(document.elementFromPoint(point.x,point.y)!==canvas)return;
-    if(inputSettings.profile==="modern"&&(mode==="select"||mode==="attack-move"||mode==="patrol")){
+    if(inputSettings.profile==="modern"&&mode!=="build"&&mode!=="demolish"){
       handleLeftClick(point.x,point.y,event.shiftKey,false,"order");
     }else cancelMapTool();
     return;
@@ -1824,28 +1860,29 @@ window.addEventListener("keydown", (event) => {
   if (target instanceof HTMLElement && (target.isContentEditable||target.closest("input,textarea,select")||
     target.closest("button")&&[" ","enter","tab"].includes(key))) return;
   if(key==="z"&&event.altKey&&!event.ctrlKey&&!event.repeat){event.preventDefault();toggleHud();return;}
-  if(event.metaKey || event.ctrlKey && !/^[0-9]$/.test(key) || event.altKey && !/^[0-9]$/.test(key))return;
+  const digit=/^(?:Digit|Numpad)([0-9])$/.exec(event.code)?.[1]??(/^[0-9]$/.test(physical)?physical:undefined);
+  if(event.metaKey || (event.ctrlKey||event.altKey)&&digit===undefined)return;
   const modern=inputSettings.profile==="modern";
   if(key==="enter"&&gameRuntime.chat&&!event.repeat){event.preventDefault();openMatchChat();return;}
-  const numberKey = /^[0-9]$/.test(event.key);
+  const numberKey = digit!==undefined;
 
   if (event.ctrlKey && event.altKey && numberKey) {
-    saveCameraBookmark(Number(event.key));
+    saveCameraBookmark(Number(digit));
     event.preventDefault();
     return;
   }
   if (event.altKey && !event.ctrlKey && numberKey) {
-    jumpCameraBookmark(Number(event.key));
+    jumpCameraBookmark(Number(digit));
     event.preventDefault();
     return;
   }
   if (event.ctrlKey && numberKey) {
-    if(!event.repeat)saveControlGroup(Number(event.key),event.shiftKey);
+    if(!event.repeat)saveControlGroup(Number(digit),event.shiftKey);
     event.preventDefault();
     return;
   }
   if (!event.ctrlKey && !event.altKey && !event.metaKey && numberKey) {
-    if(!event.repeat)selectControlGroup(Number(event.key));
+    if(!event.repeat)selectControlGroup(Number(digit));
     return;
   }
 

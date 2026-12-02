@@ -31,12 +31,12 @@ async function open(width,height,nick){
 }
 async function until(fn,timeout=20000){const start=Date.now();while(Date.now()-start<timeout){if(fn())return;await new Promise(r=>setTimeout(r,150));}throw Error("State condition not met");}
 function own(c,type){return c.state.entities.find(e=>e.side===c.state.self&&e.type===type);}
-async function clickWorld(c,x,y){
+async function clickWorld(c,x,y,button="left"){
  const keep=own(c,"keep"),r=await c.page.locator("#map-viewport canvas").first().boundingBox();
  const zoom=c.touch?Number((await c.page.locator("#zoom-label").textContent()).replace("%",""))/100:1;
  const px=r.x+r.width/2+(x-keep.x)*zoom,py=r.y+r.height/2+(y-keep.y)*zoom;
  assert.ok(px>=r.x&&px<r.x+r.width&&py>=r.y&&py<r.y+r.height,"target outside canvas");
- if(c.touch)await c.page.touchscreen.tap(Math.round(px),Math.round(py));else await c.page.mouse.click(px,py);
+ if(c.touch)await c.page.touchscreen.tap(Math.round(px),Math.round(py));else await c.page.mouse.click(px,py,{button});
 }
 try{
  // Actual local browser uses the same inspector and world coordinates as the online match.
@@ -76,13 +76,16 @@ try{
  await a.page.locator("[data-category=town]").click();for(let i=0;i<20&&!await a.page.locator("[data-build-id=hovel]").count();i++){await a.page.locator("#build-next").click();}await a.page.locator("[data-build-id=hovel]").click();await clickWorld(a,location.x,location.y);
  await until(()=>b.state.entities.filter(e=>e.side===0&&e.type==="hovel").length===homes+1);checks.push("building and resource isolation");
  // A desktop player issues a real canvas movement order; the mobile peer observes it.
+ await a.page.locator("#options-button").click();
+ await a.page.locator('[data-input-setting="profile"]').selectOption("modern");
+ await a.page.locator("#dialog-close").click();
  const unit=own(a,"spearmen"),initial={x:unit.x,y:unit.y},beforeTick=a.state.tick;
  await clickWorld(a,unit.x,unit.y);
  const target=a.state.entities.find(e=>e.side===0&&e.type==="keep");
  let dest;
  for(let dx=125;dx<=250&&!dest;dx+=25)for(let dy=50;dy<=150&&!dest;dy+=25){const t=worldToCell(grid,{x:target.x+dx,y:target.y+dy});if(t?.walkable&&!a.state.entities.some(e=>Math.hypot(e.x-(target.x+dx),e.y-(target.y+dy))<30))dest={x:target.x+dx,y:target.y+dy};}
- assert.ok(dest);await clickWorld(a,dest.x,dest.y);
- await until(()=>b.state.tick>beforeTick&&b.state.entities.some(e=>e.id===unit.id&&Math.hypot(e.x-initial.x,e.y-initial.y)>20));checks.push("movement replicated");
+ assert.ok(dest);await clickWorld(a,dest.x,dest.y,"right");
+ await until(()=>b.state.tick>beforeTick&&b.state.entities.some(e=>e.id===unit.id&&Math.hypot(e.x-initial.x,e.y-initial.y)>20));checks.push("modern mouse movement replicated");
  await b.page.locator("#flatten-camera").tap();await b.page.locator("#reset-camera").tap();
  const mobileKeep=own(b,"keep"),mobileLord=own(b,"lord");
  await clickWorld(b,mobileLord.x,mobileLord.y);

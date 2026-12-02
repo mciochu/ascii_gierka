@@ -1,7 +1,8 @@
+import {setDepthDescriptor} from "./depth-order.ts";
 import {WATCHTOWER_HEALTH} from "./town-rules.ts";
 import { TerrainSurface } from "./terrain-surface";
 import { Container, Graphics } from "pixi.js";
-import { drawVectorKeep } from "./vector-keep";
+import { drawVectorKeep, setVectorKeepProjection } from "./vector-keep";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { type ProductionType, type StorageType } from "./logistics";
@@ -81,6 +82,9 @@ export interface GameEntity {
   productionPaused?: boolean;
   oilPreparation?: {engineerId:string;remaining:number};
   specialProgress?: number;
+  platformId?: string;
+  heightZ?: number;
+  platformTravel?: import("./building-platforms.ts").PlatformTravel;
   garrisonId?: string;
   garrisonType?: string;
   garrisonTargetId?: string;
@@ -510,8 +514,10 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
   const entities: GameEntity[] = [];
   const updateEntityVisualElevation = (target: GameEntity): void => {
     const tile = worldToCell(grid, target);
-    const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep + (target.garrisonId?22:0);
+    const rise = Math.max(0, tile?.elevation ?? 0) * grid.heightStep + (target.heightZ??(target.garrisonId?22:0));
     target.group.position.set(target.x, target.y);
+    if(target.structureType==="keep")setVectorKeepProjection(target.group,isFlattened,Math.max(0,tile?.elevation??0)*grid.heightStep);
+    else setDepthDescriptor(target.group,{x:target.x,y:target.y,z:rise,platformZ:target.heightZ,platformId:target.platformId,id:target.id,base:target.x+target.y+(target.kind==="building"?TILE_WIDTH*.5:0)});
     setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
   };
   const setFlattened = (flattened: boolean): void => {
@@ -534,10 +540,10 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
 }
 
 /** One vector keep for the shared local and replicated world. */
-export function createKeepEntity(parent:Container,id:string,x:number,y:number,team:Faction="player"):GameEntity {
+export function createKeepEntity(parent:Container,id:string,x:number,y:number,team:Faction="player",columns?:number,rows?:number):GameEntity {
   const group=new Container();
   parent.addChild(group);
-  drawVectorKeep(group,team==="enemy");
+  drawVectorKeep(group,team==="enemy",columns,rows,id);
   group.position.set(x,y);
   return entity(group,id,"Donżon","building","Główna siedziba władcy.","TWIERDZA · CENTRUM WŁADZY",x,y,100,undefined,team);
 }

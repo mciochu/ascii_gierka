@@ -1,3 +1,4 @@
+import {platformSpec,issuePlatformOrder,requestPlatformExit,destroyPlatform} from "./building-platforms.ts";
 /** Original fortress work and garrison mechanics shared by both game modes. */
 import type {GameEntity} from "./world.ts";
 import {worldToCell,tileAt,worldPositionForCell,isDiggableTerrain,type WorldGrid,type WorldPoint} from "./grid.ts";
@@ -16,9 +17,11 @@ export function leaveGarrisonCore(grid:WorldGrid,entities:GameEntity[],unit:Game
   repairInvalidPosition(grid,unit,reserved);onMove?.(unit);
 }
 export function releaseGarrisonCore(grid:WorldGrid,entities:GameEntity[],building:GameEntity,onMove?:(unit:GameEntity,building?:GameEntity)=>void):void {
+  if(platformSpec(building)){destroyPlatform(grid,entities,building);return;}
   for(const unit of entities){if(unit.garrisonId===building.id)leaveGarrisonCore(grid,entities,unit,onMove);else if(unit.garrisonTargetId===building.id||unit.crownRoute?.includes(building.id)){cancelCrownTravel(entities,unit);clearMovementOrder(unit);}}
 }
-export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:GameEntity[],building:GameEntity):string {
+export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:GameEntity[],building:GameEntity,desired?:WorldPoint):string {
+  if(platformSpec(building)){const count=issuePlatformOrder(grid,entities,units,building,desired);return count?"Rozkaz platformy: "+count:"Brak wolnej drogi lub miejsca na platformie.";}
   const capacity=garrisonCapacity(building);
   let free=capacity-crownOccupants(entities,building.id).length;
   if(free<=0)return "Załoga jest pełna.";
@@ -43,7 +46,7 @@ export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:Gam
 }
 export function advanceGarrisons(grid:WorldGrid,entities:GameEntity[],onMove?:(unit:GameEntity,building?:GameEntity)=>void,delta=.1):void {
   for(const unit of entities){
-    if(!unit.garrisonTargetId||unit.crownRoute?.length||unit.moveTarget||unit.movementOrders?.length)continue;
+    if(unit.platformTravel||!unit.garrisonTargetId||unit.crownRoute?.length||unit.moveTarget||unit.movementOrders?.length)continue;
     const building=entities.find(e=>e.id===unit.garrisonTargetId&&e.health>0);
     const accessible=building&&(!isWall(building)||unit.unitClass==="assassins"||entities.some(e=>e.health>0&&e.team===unit.team&&
       ((building.team===unit.team&&specialBuildingType(structureType(e))==="stairs"&&distance(e,building)<=grid.tileWidth*1.1)||
@@ -167,7 +170,7 @@ export function advanceMoatWork(grid:WorldGrid,entities:GameEntity[],deltaSecond
 /** Crown travel is a separate, bounded graph. Ground pathfinding never treats
  * walls as walkable and every traversed cell must still exist and be unoccupied. */
 function isWall(e:GameEntity):boolean{return e.kind==="building"&&e.health>0&&["wall-high","wall-low"].includes(e.fortificationKind??"");}
-function isCrown(e:GameEntity):boolean{return e.kind==="building"&&e.health>0&&garrisonCapacity(e)>0;}
+function isCrown(e:GameEntity):boolean{return e.kind==="building"&&e.health>0&&!platformSpec(e)&&garrisonCapacity(e)>0;}
 function bounds(grid:WorldGrid,e:GameEntity){
  const width=e.footprintWidth??1,height=e.footprintHeight??1;
  const col=e.footprintCol??e.gridCol??Math.floor(e.x/grid.tileWidth),row=e.footprintRow??e.gridRow??Math.floor(e.y/grid.tileHeight);
@@ -260,6 +263,9 @@ function groundExit(grid:WorldGrid,unit:GameEntity,building:GameEntity) {
 }
 
 export function requestGarrisonExit(grid:WorldGrid,entities:GameEntity[],unit:GameEntity):boolean {
+ if(unit.platformTravel)return ["exit","exit-wait"].includes(unit.platformTravel.phase);
+ const platformBuilding=unit.platformId&&entities.find(e=>e.id===unit.garrisonId);
+ if(platformBuilding)return requestPlatformExit(unit,platformBuilding);
  if(unit.garrisonEntryPoint)return false;
  if(unit.garrisonExit)return true;
  if(!unit.garrisonId){unit.garrisonTargetId=undefined;return true;}

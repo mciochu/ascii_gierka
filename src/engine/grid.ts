@@ -34,6 +34,8 @@ export interface GridTile {
   buildable: boolean;
   /** Building reservation covering this cell, if any. */
   structureId?: string | null;
+  /** Height of an opaque spatial building, above its ground plane. */
+  structureHeight?: number;
   /** Fortification occupying this cell, if any. */
   fortificationId?: string | null;
   /** Natural terrain values restored when a building footprint is removed. */

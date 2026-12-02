@@ -1,11 +1,13 @@
-import { worldToViewport, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
+import { worldToViewport, viewportToWorld, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
+import {keepGeometry,projectSpatialPoint} from "./building-geometry.ts";
+import {depthSortKey,barrierKey,type DepthDescriptor} from "./depth-order.ts";
 import type { GameEntity } from "./world.ts";
 
-export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId">;
+export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId"|"heightZ"|"platformId"|"structureType">;
 
-export function unitScreenCenter(entity: WorldPoint & {garrisonId?:string}, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
+export function unitScreenCenter(entity: WorldPoint & {garrisonId?:string;heightZ?:number}, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
   const p = worldToViewport(entity,camera);
-  const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep+(entity.garrisonId?22:0);
+  const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep+(entity.heightZ??(entity.garrisonId?22:0));
   return camera.flat?p:{x:p.x,y:p.y-(rise+5)*camera.zoom};
 }
 
@@ -43,7 +45,48 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
     const e=entities[i]!;
     if(e.kind!=="unit"||e.health<=0)continue;
     const p=unitScreenCenter(e,grid,camera,flattened),d=Math.hypot(p.x-point.x,p.y-point.y);
-    if(d<best){best=d;nearest=e;}
+    if(d<best&&!obscuredByKeep(e,entities,grid,camera,p)){best=d;nearest=e;}
   }
   return nearest;
+}
+
+function keepModel(entity:Selectable){return keepGeometry(entity.footprintWidth,entity.footprintHeight,entity.team==="enemy");}
+function baseRise(entity:Selectable,grid:WorldGrid){return Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;}
+function isKeep(e:Selectable){return e.kind==="building"&&e.structureType==="keep"&&e.health>0;}
+function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
+ let inside=false;
+ for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
+  const a=polygon[i]!,b=polygon[j]!;
+  if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+ }
+ return inside;
+}
+function keepSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint){
+ const model=keepModel(e),rise=baseRise(e,grid);
+ for(const face of [...model.surfaces].reverse()){
+  if(camera.flat&&!face.topDown)continue;
+  if(face.kind==="foundation"||face.kind==="detail")continue;
+  if(insidePolygon(p,face.vertices.map(v=>projectSpatialPoint({x:e.x+v.x,y:e.y+v.y,z:rise+v.z},camera))))return face;
+ }
+ return undefined;
+}
+/** Pick the foremost actual opaque surface, not the keep's ground rectangle. */
+export function pickKeepSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
+ const keeps=entities.filter(isKeep).sort((a,b)=>b.x+b.y-a.x-a.y);
+ return keeps.find(e=>keepSurfaceHit(e,grid,camera,p))??null;
+}
+/** A click on a roof maps back to its physical XY position at that level. */
+export function keepRoofPoint(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):WorldPoint|undefined{
+ if(!isKeep(e)||keepSurfaceHit(e,grid,camera,p)?.kind!=="roof")return undefined;
+ return viewportToWorld({x:p.x,y:p.y+(camera.flat?0:(baseRise(e,grid)+keepModel(e).height)*camera.zoom)},camera);
+}
+function obscuredByKeep(e:Selectable,entities:readonly Selectable[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):boolean{
+ for(const b of entities){
+  if(!isKeep(b))continue;
+  const face=keepSurfaceHit(b,grid,camera,p);if(!face)continue;
+  const model=keepModel(b),barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
+  const key=depthSortKey({x:e.x,y:e.y,z:baseRise(e,grid)+(e.heightZ??0),platformZ:e.heightZ,platformId:e.platformId},[barrier],!!camera.flat);
+  if(key<barrierKey(barrier)+(face.foreground?.25:0))return true;
+ }
+ return false;
 }

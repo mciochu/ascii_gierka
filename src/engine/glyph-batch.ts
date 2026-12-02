@@ -1,3 +1,4 @@
+import {getDepthDescriptor,depthSortKey,barrierKey} from "./depth-order.ts";
 import {
   Buffer,
   BufferImageSource,
@@ -169,6 +170,7 @@ export interface GlyphBatchLayerInput {
   root: Container | null;
   material: GlyphMaterialKind;
   layerId: number;
+  ordered?:boolean;
 }
 
 export interface GlyphBatchRenderer {
@@ -688,55 +690,64 @@ export function createGlyphBatchRenderer(
   };
   let totalInstances = 0;
 
+  const orderedPools=new Map<LayerBatch,LayerBatch[]>();
+  const fill=(batch:LayerBatch,children:readonly Container[]):number=>{
+    let required=0;
+    for(const child of children)required+=countGlyphInstances(child);
+    if(required>batch.capacity){
+      let nextCapacity=batch.capacity;while(nextCapacity<required)nextCapacity*=2;
+      const nextData=new Float32Array(nextCapacity*INSTANCE_FLOATS);
+      batch.buffer.data=nextData;batch.data=nextData;batch.capacity=nextCapacity;
+    }
+    let offset=0;
+    for(const child of children)offset=appendInstances(child,batch,atlas,identityTransform,
+      "layer-"+batch.input.layerId,batch.data,offset);
+    batch.count=Math.floor(offset/INSTANCE_FLOATS);batch.geometry.instanceCount=batch.count;
+    batch.mesh.visible=batch.count>0;
+    if(batch.count)batch.buffer.update(batch.count*INSTANCE_STRIDE_BYTES,0);
+    return batch.count;
+  };
+  const dispose=(batch:LayerBatch)=>{
+    batch.mesh.parent?.removeChild(batch.mesh);
+    batch.mesh.destroy({children:true});batch.geometry.destroy();batch.buffer.destroy();
+  };
   const update = (): void => {
-    totalInstances = 0;
-
-    for (const batch of batches) {
-      if (!batch.dirty) {
-        batch.skipped += 1;
-        totalInstances += batch.count;
+    totalInstances=0;
+    for(const batch of batches){
+      if(!batch.dirty){batch.skipped++;totalInstances+=batch.count;continue;}
+      batch.dirty=false;batch.updates++;
+      const root=batch.input.root;
+      if(!root){batch.count=0;batch.geometry.instanceCount=0;batch.mesh.visible=false;continue;}
+      const children=root.children.filter((c):c is Container=>c instanceof Container&&!(c instanceof Mesh));
+      if(!batch.input.ordered){
+        if(root.sortableChildren)root.sortChildren();
+        totalInstances+=fill(batch,root.children.filter((c):c is Container=>c instanceof Container&&!(c instanceof Mesh)));
         continue;
       }
-      batch.dirty = false;
-      batch.updates += 1;
-      const root = batch.input.root;
-      if (!root) { batch.count = 0; batch.geometry.instanceCount = 0; batch.mesh.visible = false; continue; }
-      if (root.sortableChildren) root.sortChildren();
-      let required = 0;
-      for (const child of root.children) {
-        if (child instanceof Mesh) continue;
-        if (child instanceof Container) required += countGlyphInstances(child);
+      const descriptors=children.map(child=>({child,d:getDepthDescriptor(child)}));
+      const barriers=descriptors.filter(e=>e.d.barrier).map(e=>e.d).sort((a,b)=>barrierKey(a)-barrierKey(b));
+      const cuts=[...new Set(barriers.map(barrierKey))];
+      const bands=Array.from({length:cuts.length+1},()=>[] as {child:Container;key:number}[]);
+      for(const {child,d} of descriptors){
+        const key=depthSortKey(d,barriers,atlas.view.flat);
+        if(child.zIndex!==key)child.zIndex=key;
+        if(d.barrier)continue;
+        let band=0;while(band<cuts.length&&key>cuts[band]!)band++;
+        bands[band]!.push({child,key});
       }
-
-      if (required > batch.capacity) {
-        let nextCapacity = batch.capacity;
-        while (nextCapacity < required) nextCapacity *= 2;
-        const nextData = new Float32Array(nextCapacity * INSTANCE_FLOATS);
-        batch.buffer.data = nextData;
-        batch.data = nextData;
-        batch.capacity = nextCapacity;
+      const pool=orderedPools.get(batch)??[];orderedPools.set(batch,pool);
+      while(pool.length<cuts.length)pool.push(createLayerBatch(batch.input,shader));
+      let total=0;
+      for(let i=0;i<bands.length;i++){
+        const run=i===0?batch:pool[i-1]!;
+        const previous=cuts[i-1],next=cuts[i];
+        run.mesh.zIndex=previous===undefined?(next===undefined?0:next-1):next===undefined?previous+1:(previous+next)/2;
+        const sorted=bands[i]!.sort((a,b)=>a.key-b.key).map(e=>e.child);
+        total+=fill(run,sorted);
       }
-
-      let offset = 0;
-      for (const child of root.children) {
-        if (child instanceof Mesh) continue;
-        if (child instanceof Container) {
-          offset = appendInstances(
-            child, batch, atlas, identityTransform,
-            "layer-" + batch.input.layerId, batch.data, offset
-          );
-        }
-      }
-
-      batch.count = Math.floor(offset / INSTANCE_FLOATS);
-      batch.geometry.instanceCount = batch.count;
-      if (batch.count > 0) {
-        batch.buffer.update(batch.count * INSTANCE_STRIDE_BYTES, 0);
-        batch.mesh.visible = true;
-      } else {
-        batch.mesh.visible = false;
-      }
-      totalInstances += batch.count;
+      for(let i=cuts.length;i<pool.length;i++){const run=pool[i]!;run.mesh.visible=false;run.geometry.instanceCount=0;run.count=0;}
+      batch.count=total;totalInstances+=total;
+      if(root.sortableChildren)root.sortChildren();
     }
     flushAtlas(atlas);
   };
@@ -765,6 +776,8 @@ export function createGlyphBatchRenderer(
       batches.forEach((batch, index) => {
         const nextRoot = roots?.[index] ?? null;
         if (batch.input.root === nextRoot) return;
+        for(const extra of orderedPools.get(batch)??[])dispose(extra);
+        orderedPools.delete(batch);
         if (batch.input.root && batch.mesh.parent === batch.input.root) {
           batch.input.root.removeChild(batch.mesh);
         }
@@ -778,18 +791,14 @@ export function createGlyphBatchRenderer(
     },
     update,
     destroy(): void {
-      for (const batch of batches) {
-        if (batch.input.root && batch.mesh.parent === batch.input.root) batch.input.root.removeChild(batch.mesh);
-        batch.mesh.destroy({ children: true });
-        batch.geometry.destroy();
-        batch.buffer.destroy();
-      }
+      for(const batch of batches){for(const extra of orderedPools.get(batch)??[])dispose(extra);dispose(batch);}
+      orderedPools.clear();
       shader.destroy();
       atlas.texture.destroy(false);
       atlas.source.destroy();
     },
     stats: () => ({
-      layers: batches.length,
+      layers: batches.length+[...orderedPools.values()].reduce((sum,pool)=>sum+pool.filter(b=>b.mesh.visible).length,0),
       instances: totalInstances,
       uniqueGlyphs: atlas.nextSlot,
       capacity: ATLAS_CAPACITY,

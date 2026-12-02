@@ -12,7 +12,7 @@ export const MAP_ONE = {
   // in the current two-faction scenario; the other sites remain open.
   sourceSites: [{col:117,row:152},{col:63,row:30},{col:161,row:28},{col:168,row:104},{col:143,row:134},{col:21,row:149}],
   start: {
-    keep:{x:2987.5,y:3812.5}, barracks:{x:2737.5,y:3612.5}, mill:{x:3187.5,y:3987.5},
+    keep:{x:2837.5,y:3987.5}, barracks:{x:2737.5,y:3612.5}, mill:{x:3187.5,y:3987.5},
     storehouse:{x:2662.5,y:3962.5}, stockpile:{x:2512.5,y:3962.5},
     campfire:{x:2962.5,y:4012.5}, guard:{x:2837.5,y:3512.5}, archers:{x:3312.5,y:3637.5},
     riders:{x:2587.5,y:4137.5}, lord:{x:3062.5,y:3812.5},

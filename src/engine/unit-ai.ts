@@ -7,7 +7,7 @@ export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers","catapult","trebuchet"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "garrisonType" | "siegeBuildRemaining">;
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "garrisonType" | "heightZ" | "platformId" | "siegeBuildRemaining">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
@@ -30,7 +30,7 @@ export function attackRange(grid: WorldGrid, unit: CombatUnit, target: CombatUni
   return base+Math.max(0,(a?.elevation??0)-(b?.elevation??0))*grid.tileWidth*2;
 }
 export function combatElevation(grid:WorldGrid,entity:CombatUnit):number{
- return (worldToCell(grid,entity)?.elevation??0)+(entity.garrisonId?crownProfile(entity.garrisonType).height:0);
+ return (worldToCell(grid,entity)?.elevation??0)+(entity.heightZ!==undefined?entity.heightZ/grid.heightStep:entity.garrisonId?crownProfile(entity.garrisonType).height:0);
 }
 
 export function attackDistance(grid: WorldGrid, unit: CombatUnit, target: CombatUnit): number {
@@ -42,8 +42,25 @@ export function attackDistance(grid: WorldGrid, unit: CombatUnit, target: Combat
 export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):boolean {
   const edge=nearestAttackPoint(grid,unit,target), d=distance(unit,edge);
   if(d>attackRange(grid,unit,target))return false;
+  if(!isRangedUnit(unit)&&target.kind==="unit"&&(unit.platformId||target.platformId)){
+    if(unit.platformId!==target.platformId||Math.abs((unit.heightZ??0)-(target.heightZ??0))>grid.heightStep)return false;
+    if(unit.platformId&&unit.platformId===target.platformId)return true;
+  }
   if(target.garrisonId&&!isRangedUnit(unit)&&!unit.garrisonId)return false;
-  if(isRangedUnit(unit)||d<1e-6)return true;
+  if(isRangedUnit(unit)){
+    // Test against opaque spatial structures. A shooter standing on the roof
+    // can fire outward; the addressed building itself remains a valid target.
+    const z0=combatElevation(grid,unit)*grid.heightStep+10;
+    const z1=combatElevation(grid,target)*grid.heightStep+10;
+    const count=Math.ceil(d/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
+    for(let i=1;i<count;i++){
+      const t=i/count,tile=worldToCell(grid,{x:unit.x+(edge.x-unit.x)*t,y:unit.y+(edge.y-unit.y)*t});
+      if(!tile?.structureHeight||tile.structureId===target.id||tile.structureId===unit.garrisonId||tile.structureId===target.garrisonId)continue;
+      if(Math.max(0,tile.elevation)*grid.heightStep+tile.structureHeight>z0+(z1-z0)*t)return false;
+    }
+    return true;
+  }
+  if(d<1e-6)return true;
   const steps=Math.max(1,Math.ceil(d/(Math.min(grid.tileWidth,grid.tileHeight)*0.2)));
   let previous=worldToCell(grid,unit);
   for(let i=1;i<=steps;i++){

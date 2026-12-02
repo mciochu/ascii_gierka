@@ -58,6 +58,7 @@ export function withinRadius(a:{x:number;y:number},b:{x:number;y:number},radius:
 
 const DEFAULT_CROWN={height:2,rangeCells:4,visionCells:12,damageTaken:.65};
 const CROWNS:Record<string,typeof DEFAULT_CROWN>={
+ keep:{height:25,rangeCells:0,visionCells:8,damageTaken:1},
  "wall-low":{height:1,rangeCells:2,visionCells:9,damageTaken:.78},
  "wall-high":{height:2,rangeCells:3,visionCells:10,damageTaken:.66},
  watchtower:{height:2,rangeCells:3,visionCells:11,damageTaken:.72},

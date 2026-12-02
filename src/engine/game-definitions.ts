@@ -56,12 +56,12 @@ export function createMatchStock():Stock{
  const stock=Object.fromEntries(Object.keys(RESOURCE_DEFINITIONS).map(id=>[id,0])) as Stock;
  return Object.assign(stock,{gold:600,wood:340,stone:210,apples:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2});
 }
-export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string;siegeBuildRemaining?:number;siegeJobId?:string;miningTargetId?:string;miningProgress?:number;crownRemaining?:number}
+export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;platformId?:string;heightZ?:number;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string;siegeBuildRemaining?:number;siegeJobId?:string;miningTargetId?:string;miningProgress?:number;crownRemaining?:number}
 export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;report?:{modifiers:import("./simulation.ts").PopularityModifiers;monthlyHistory:import("./simulation.ts").MonthlyReport[];fear:number;blessedShare:number;foodTypes:number;unemployed:number;spawnProgress:number;campfire:{x:number;y:number}};worksites:{id:string;enabled:boolean;productionType?:ProductionType;x:number;y:number;workers:number;requiredWorkers:number;progress:number;waiting:string;inputBuffer?:Partial<Record<ResourceId,number>>;pendingOutputs?:{resource:ResourceId;amount:number}[];activeOutputVariant?:ResourceId;oxTetherFor?:string|null}[];storages:{id:string;capacitySlots:number;usedSlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
 /** Opponent views carry zero placeholders for private economy totals and omit economy details. */
 export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}
-export interface ProjectileView {id:string;x:number;y:number;angle:number;incendiary:boolean}
+export interface ProjectileView {id:string;x:number;y:number;heightZ?:number;angle:number;incendiary:boolean}
 export interface MatchSnapshot {scenario?:import("../maps/session-scenarios.ts").ScenarioConfig;tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];projectiles?:ProjectileView[];fires?:import("./fire-system.ts").FireCellSave[]}
 export type MatchCommand =
  | {type:"move";ids:string[];x:number;y:number;queued?:boolean}
@@ -80,7 +80,7 @@ export type MatchCommand =
  | {type:"gate";building:string}
  | {type:"trade";building:string;resource:Resource;quantity:1|5;direction:"buy"|"sell"}
  | {type:"repair";building:string}
- | {type:"garrison";ids:string[];building:string}
+ | {type:"garrison";ids:string[];building:string;point?:{x:number;y:number}}
  | {type:"moat";ids:string[];building:string;mode:"dig"|"fill"}
  | {type:"special";building:string}
  | {type:"set-tax";tax:import("./simulation.ts").TaxLevel}

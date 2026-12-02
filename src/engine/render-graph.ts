@@ -30,7 +30,7 @@ export function createEffulgenceRenderGraph(worldRoot: Container, layers: WorldL
   const glyphBatches = createGlyphBatchRenderer([
     { root: layers.terrain, material: "terrain", layerId: 0 },
     { root: layers.details, material: "terrain", layerId: 1 },
-    { root: layers.structures, material: "building", layerId: 2 },
+    { root: layers.structures, material: "building", layerId: 2, ordered: true },
     { root: layers.effects, material: "vfx", layerId: 4 },
     { root: null, material: "selection", layerId: 5 }
   ]);

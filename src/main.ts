@@ -30,7 +30,7 @@ import {
 } from "./engine/fire-system";
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import { SelectionOverlay } from "./ui/selection-overlay";
-import { pickVisibleUnit, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
+import { pickVisibleUnit, pickKeepSurface, keepRoofPoint, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import {
   createWorld, drawFootprintOutline,
@@ -614,6 +614,8 @@ function findEntityAt(x:number,y:number,screen?:{x:number;y:number}):GameEntity|
   const unit=screen ? pickVisibleUnit(entities.filter(e=>e.group.visible),world.grid,camera,flattenLatched||temporaryFlatten,point,
     Math.max(10,cellSizeForDensity(effulgence.getSettings().density)[1]*1.05,12.5*zoom)) : null;
   if(unit)return unit;
+  const keep=screen?pickKeepSurface(entities.filter(e=>e.group.visible),world.grid,camera,point):null;
+  if(keep)return keep;
   // Buildings are picked by their reserved area rather than a fixed circular radius.
   for(let i=entities.length-1;i>=0;i--){
     const e=entities[i]!;
@@ -734,7 +736,7 @@ function handleLeftClick(clientX: number, clientY: number, additive: boolean, to
       issueMoatWork(units, entity, "fill");
       return;
     }
-    if(entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity))return;
+    if(entity?.team==="player"&&entity.kind==="building"&&garrisonCapacity(entity)>0&&issueGarrison(units,entity,keepRoofPoint(entity,world.grid,selectionCamera(),{x:clientX-bounds.left,y:clientY-bounds.top})))return;
     if (entity?.team === "enemy") {
       if(additive&&["wall-high","wall-low"].includes(entity.fortificationKind??"")&&issueGarrison(units,entity))return;
       issueAttackOrder(entity);
@@ -1575,8 +1577,8 @@ function syncFireVisuals(): void {
   }
 }
 
-function issueGarrison(units:GameEntity[],building:GameEntity):boolean{
- void sendCommand({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id});return true;
+function issueGarrison(units:GameEntity[],building:GameEntity,point?:{x:number;y:number}):boolean{
+ void sendCommand({type:"garrison",ids:units.slice(0,64).map(u=>u.id),building:building.id,...(point?{point}:{})});return true;
 }
 function panCamera(deltaSeconds: number): void {
   const speed = 520 * deltaSeconds;

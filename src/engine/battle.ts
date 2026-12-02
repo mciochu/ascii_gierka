@@ -1,3 +1,4 @@
+import {platformSpec} from "./building-platforms.ts";
 /** Original DOMINIUM battle simulation; UI and transport are adapters. */
 import type {GameEntity} from "./world.ts";
 import {worldToCell,type WorldGrid} from "./grid.ts";
@@ -11,7 +12,7 @@ import {setFortificationGate} from "./fortifications.ts";
 
 export function structureType(e:GameEntity):string{return e.structureType??e.id;}
 export interface BattleProjectile {
- id?:string;sourceId?:string;targetId:string;incendiary?:boolean;start:{x:number;y:number};elapsed:number;duration:number;damage:number;
+ id?:string;sourceId?:string;targetId:string;incendiary?:boolean;start:{x:number;y:number;z?:number};elapsed:number;duration:number;damage:number;
 }
 export interface BattleHooks {
  launch(unit:GameEntity,target:GameEntity,damage:number):void;
@@ -30,7 +31,7 @@ export function createBattleProjectile(unit:GameEntity,target:GameEntity,damage:
  const crossbow=unit.unitClass==="crossbowmen",sling=unit.unitClass==="slingers";
  const heavy=unit.unitClass==="catapult"||unit.unitClass==="trebuchet";
  const incendiary=unit.unitClass==="fire-throwers"||(["archers","arab-archers","horse-archers"].includes(unit.unitClass??"")&&entities.some(e=>e.team===unit.team&&e.health>0&&specialBuildingType(structureType(e))==="braizer"&&withinRadius(e,unit,75)));
- return {targetId:target.id,incendiary,start:{x:unit.x,y:unit.y},elapsed:0,duration:projectileDuration(distance(unit,target),incendiary?350:heavy?250:sling?460:crossbow?520:680),damage};
+ return {targetId:target.id,incendiary,start:{x:unit.x,y:unit.y,z:unit.heightZ??0},elapsed:0,duration:projectileDuration(distance(unit,target),incendiary?350:heavy?250:sling?460:crossbow?520:680),damage};
 }
 export function advanceBattleProjectiles(projectiles:BattleProjectile[],delta:number,defeated:GameEntity[],entityById:ReadonlyMap<string,GameEntity>,fireSystem:FireSystemState,grid:WorldGrid,hooks:BattleHooks):void{
  for(let index=projectiles.length-1;index>=0;index--){
@@ -86,6 +87,7 @@ export function setCombatRoute(grid:WorldGrid,unit: GameEntity, destination: { x
 
 export function garrisonCapacity(entity:GameEntity):number {
   if(entity.kind!=="building"||entity.health<=0)return 0;
+  const platform=platformSpec(entity);if(platform)return Math.max(0,platform.cells.length-1);
   if(entity.fortificationKind==="wall-high"||entity.fortificationKind==="wall-low")return 1;
   if(structureType(entity)==="watchtower"||entity.id.startsWith("watchtower-")||entity.id.startsWith("bot-watchtower-"))return 2;
   const type=specialBuildingType(structureType(entity));return type?.startsWith("tower")?(specialSpec(structureType(entity))?.capacity??0):0;

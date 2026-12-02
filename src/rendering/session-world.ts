@@ -4,20 +4,21 @@ import {releaseBuildingFootprint,reserveBuildingFootprint} from "../engine/place
 import {removeFortificationFromTile,setFortificationGate,type FortificationKind} from "../engine/fortifications";
 import {worldToCell,type WorldGrid} from "../engine/grid";
 import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "../engine/game-definitions";
-import {addGlyph,type GlyphDisplay} from "../engine/glyph";
+import {setDepthDescriptor} from "../engine/depth-order";
+import {addGlyph,setGlyphTreeTerrainLift,type GlyphDisplay} from "../engine/glyph";
 
 export class SessionWorld {
  readonly records=new Map<string,MatchEntity>();
  private views=new Map<string,GameEntity>();
  private goals=new Map<string,{x:number;y:number}>();
- private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number}>();
+ private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number;z:number}>();
  constructor(private world:WorldState){}
  private create(record:MatchEntity,self:number):GameEntity|undefined{
   const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
   const index=Number(id.slice(1));let e:GameEntity|null;
   const rule=MATCH_BUILDINGS[type];
   if(record.kind==="unit")e=createCombatUnit(this.world.layers.actors,id,type,x,y,team);
-  else if(type==="keep")e=createKeepEntity(parent,id,x,y,team);
+  else if(type==="keep")e=createKeepEntity(parent,id,x,y,team,record.width??record.size,record.height??record.size);
   else if(type==="watchtower")e=createWatchtower(parent,x,y,index,team);
   else if(/^(wall-|gate-)/.test(type)||["moat-plan","moat","bridge","drawbridge"].includes(type)){
    const tile=worldToCell(this.world.grid,record);if(!tile)return;
@@ -51,7 +52,7 @@ export class SessionWorld {
  apply(snapshot:MatchSnapshot):boolean{
   const incoming=new Set((snapshot.projectiles??[]).map(p=>p.id));
   for(const [id,p] of this.shots)if(!incoming.has(id)){p.glyph.destroy({children:true});this.shots.delete(id);}
-  for(const p of snapshot.projectiles??[]){let shot=this.shots.get(p.id);if(!shot){const glyph=addGlyph(this.world.layers.effects,{char:p.incendiary?"✶":"➶",x:p.x,y:p.y,size:14,color:p.incendiary?"#ff9454":"#e8dcc0",material:"vfx"});shot={glyph,x:p.x,y:p.y};this.shots.set(p.id,shot);}shot.x=p.x;shot.y=p.y;shot.glyph.rotation=p.angle;}
+  for(const p of snapshot.projectiles??[]){let shot=this.shots.get(p.id);if(!shot){const glyph=addGlyph(this.world.layers.structures,{char:p.incendiary?"✶":"➶",x:p.x,y:p.y,size:14,color:p.incendiary?"#ff9454":"#e8dcc0",material:"vfx"});shot={glyph,x:p.x,y:p.y,z:p.heightZ??0};this.shots.set(p.id,shot);}shot.x=p.x;shot.y=p.y;shot.z=p.heightZ??0;shot.glyph.rotation=p.angle;}
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
   for(const [id,e] of this.views)if(!next.has(id)){
    if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
@@ -61,7 +62,7 @@ export class SessionWorld {
    let view=this.views.get(record.id);
    if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);view=undefined;changed=true;}
    if(!view){view=this.create(record,snapshot.self);if(!view)continue;this.views.set(record.id,view);changed=true;}
-   view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;view.siegeBuildRemaining=record.siegeBuildRemaining;view.siegeJobId=record.siegeJobId;view.group.alpha=record.siegeBuildRemaining?0.55:1;
+   view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.platformId=record.platformId;view.heightZ=record.heightZ;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;view.siegeBuildRemaining=record.siegeBuildRemaining;view.siegeJobId=record.siegeJobId;view.group.alpha=record.siegeBuildRemaining?0.55:1;
    if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
   }
@@ -70,7 +71,11 @@ export class SessionWorld {
  }
  interpolate(dt:number):void{
   const alpha=Math.min(1,dt*12);
-  for(const shot of this.shots.values())shot.glyph.position.set(shot.glyph.x+(shot.x-shot.glyph.x)*alpha,shot.glyph.y+(shot.y-shot.glyph.y)*alpha);
+  for(const shot of this.shots.values()){
+   shot.glyph.position.set(shot.glyph.x+(shot.x-shot.glyph.x)*alpha,shot.glyph.y+(shot.y-shot.glyph.y)*alpha);
+   const rise=Math.max(0,worldToCell(this.world.grid,shot.glyph)?.elevation??0)*this.world.grid.heightStep+shot.z;
+   setGlyphTreeTerrainLift(shot.glyph,rise);setDepthDescriptor(shot.glyph,{x:shot.glyph.x,y:shot.glyph.y,z:rise});
+  }
   for(const [id,e] of this.views){const goal=this.goals.get(id);if(!goal||e.kind!=="unit")continue;
    e.x+=(goal.x-e.x)*alpha;e.y+=(goal.y-e.y)*alpha;e.group.zIndex=e.x+e.y;
    this.world.updateEntityVisualElevation(e);

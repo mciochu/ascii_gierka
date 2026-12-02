@@ -1,3 +1,4 @@
+import {advancePlatforms} from "./building-platforms.ts";
 /** One military-world update, independent of graphical or network runtime. */
 import type {GameEntity} from "./world.ts";
 import {advanceBattle,advanceCombatMovement,type BattleContext} from "./battle.ts";
@@ -25,6 +26,7 @@ export function advanceWorldFrame(context:BattleContext,delta:number,cursor:numb
  advanceGarrisonExits(context.grid,context.entities,delta,hooks.garrisonMoved);
  advanceCrownTravel(context.grid,context.entities,delta,hooks.garrisonMoved);
  advanceGarrisons(context.grid,context.entities,hooks.garrisonMoved,delta);
+ advancePlatforms(context.grid,context.entities,delta,hooks.garrisonMoved);
  advanceMining(context.grid,context.entities,delta);
  advanceMoatWork(context.grid,context.entities,delta,hooks.completeMoat,hooks.fillMoat,hooks.dugMoat);
  return units.length?(cursor+4)%units.length:0;

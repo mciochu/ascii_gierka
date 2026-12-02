@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
+import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
+import {worldToCell} from "../src/engine/grid.ts";
+import {buildingPlatform} from "../src/engine/building-platforms.ts";
+import {projectSpatialPoint,KEEP_HEIGHT} from "../src/engine/building-geometry.ts";
+import {pickKeepSurface,keepRoofPoint,pickVisibleUnit,unitScreenCenter} from "../src/engine/selection.ts";
+import {depthSortKey} from "../src/engine/depth-order.ts";
+import {canStrike} from "../src/engine/unit-ai.ts";
+const players=[{id:"a",nick:"A"},{id:"b",nick:"B"}],scenario={id:"frontier-balanced",size:200,participants:2};
+const own=(s,type)=>s.checkpoint().entities.filter(e=>e.side===0&&e.type===type);
+const fresh=()=>createGameSession(players,0,{scenario});
+test("shared session queues three archers, climbs continuously, restores mid-route and exits",()=>{
+ let s=fresh(),t=0;const keep=own(s,"keep")[0],lord=own(s,"lord")[0],archers=own(s,"archers").slice(0,3);
+ assert.equal(archers.length,3);assert.equal(lord.heightZ,75);assert.equal(lord.platformId,keep.id+":roof");
+ s.command(0,{type:"garrison",ids:archers.map(e=>e.id),building:keep.id});
+ let sawIntermediate=false,restored=false;
+ for(let i=0;i<350;i++){s.advance(t+=100,["a","b"]);const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));
+  if(a.some(e=>e.heightZ>0&&e.heightZ<75)){sawIntermediate=true;if(!restored){const cp=s.checkpoint();s=restoreGameSession(cp,t);assert.deepEqual(s.checkpoint().entities,cp.entities);restored=true;}}
+  if(a.every(e=>e.heightZ===75&&!e.platformTravel))break;
+ }
+ assert.ok(sawIntermediate&&restored);
+ const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));assert.ok(a.every(e=>e.heightZ===75&&!e.platformTravel));assert.equal(new Set(a.map(e=>e.x+":"+e.y)).size,3);
+ const goal={x:keep.x+37.5,y:keep.y+12.5};
+ s.command(0,{type:"garrison",ids:[lord.id],building:keep.id,point:goal});
+ for(let i=0;i<100;i++)s.advance(t+=100,["a","b"]);
+ const moved=own(s,"lord")[0];assert.notDeepEqual([moved.x,moved.y],[lord.x,lord.y]);assert.equal(moved.heightZ,75);
+ s.command(0,{type:"move",ids:[lord.id],x:keep.x+12.5,y:keep.y+212.5});
+ for(let i=0;i<180;i++)s.advance(t+=100,["a","b"]);
+ const exited=own(s,"lord")[0];assert.equal(exited.platformId,undefined);assert.equal(exited.heightZ,undefined);
+ const cp=s.checkpoint(),grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+ assert.ok(worldToCell(grid,exited).walkable);
+});
+test("roof hit test and depth order distinguish roof, foreground and background",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],lord=own(s,"lord")[0],grid=createScenarioGrid(scenario);
+ const camera={position:{x:0,y:0},pivot:{x:keep.x,y:keep.y},zoom:1};
+ const rise=Math.max(0,worldToCell(grid,keep).elevation)*grid.heightStep;
+ for(const flat of [false,true]){
+  const cam={...camera,flat},goal={x:keep.x+25,y:keep.y-25};
+  const p=projectSpatialPoint({...goal,z:rise+KEEP_HEIGHT},cam);
+  assert.equal(pickKeepSurface([keep],grid,cam,p)?.id,keep.id);
+  const inverse=keepRoofPoint(keep,grid,cam,p);assert.ok(inverse&&Math.hypot(inverse.x-goal.x,inverse.y-goal.y)<1e-6);
+  assert.equal(pickVisibleUnit([keep,lord],grid,cam,flat,unitScreenCenter(lord,grid,cam,flat),12)?.id,lord.id);
+ }
+ const b={x:keep.x,y:keep.y,id:keep.id,barrier:"body",height:75,width:200,depth:200};
+ const z=keep.x+keep.y;
+ assert.ok(depthSortKey({x:keep.x-110,y:keep.y-110,z:0},[b],false)<z);
+ assert.ok(depthSortKey({x:keep.x+110,y:keep.y+110,z:0},[b],false)>z+.25);
+ assert.equal(depthSortKey({x:lord.x,y:lord.y,z:75,platformZ:75,platformId:lord.platformId},[b],false),z+.125);
+});
+test("ground melee cannot hit a roof occupant and opaque keep blocks ground arrows",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],lord=own(s,"lord")[0],cp=s.checkpoint(),grid=createScenarioGrid(scenario);
+ for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+ const a={...lord,team:"enemy",x:lord.x,y:lord.y,heightZ:undefined,garrisonId:undefined,garrisonType:undefined,platformId:undefined,unitClass:"spearmen",attackRange:500};
+ assert.equal(canStrike(grid,a,lord),false);
+ const archer={...a,x:keep.x-125,y:keep.y,unitClass:"archers",attackRange:500};
+ const enemy={...a,team:"player",x:keep.x+125,y:keep.y};
+ assert.equal(canStrike(grid,archer,enemy),false);
+ assert.equal(canStrike(grid,{...lord,unitClass:"archers",attackRange:500},enemy),true);
+});
+test("legacy five-cell save expands without deleting other units or buildings",()=>{
+ const cp=fresh().checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),lord=cp.entities.find(e=>e.side===0&&e.type==="lord");
+ const grid=createScenarioGrid(scenario),old={col:keep.footprintCol+1,row:keep.footprintRow+1,width:5,height:5};
+ cp.changes=cp.changes.flatMap(([i,t])=>{
+  if(t.structureId!==keep.id)return [[i,t]];
+  if(t.col>=old.col&&t.col<old.col+5&&t.row>=old.row&&t.row<old.row+5){delete t.structureHeight;return [[i,t]];}
+  return [];
+ });
+ Object.assign(keep,{footprintCol:old.col,footprintRow:old.row,footprintWidth:5,footprintHeight:5,width:5,height:5,size:5,x:(old.col+2.5)*25,y:(old.row+2.5)*25});
+ const approach=buildingPlatform(keep).approach;
+ Object.assign(lord,{x:approach.x,y:approach.y,garrisonId:undefined,garrisonType:undefined,platformId:undefined,heightZ:undefined});
+ const s=restoreGameSession(cp,0),after=s.checkpoint();assert.equal(after.entities.length,cp.entities.length);
+ const newKeep=after.entities.find(e=>e.id===keep.id);assert.equal(newKeep.footprintWidth,8);assert.equal(newKeep.footprintHeight,8);
+ assert.deepEqual(after.entities.filter(e=>e.kind==="building"&&e.id!==keep.id),cp.entities.filter(e=>e.kind==="building"&&e.id!==keep.id));
+ assert.ok(after.changes.filter(([,t])=>t.structureId===keep.id).every(([,t])=>t.structureHeight===75));
+});

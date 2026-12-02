@@ -1,0 +1,42 @@
+import type {Container} from "pixi.js";
+import {ISO_PROJECTION} from "./grid.ts";
+export interface DepthDescriptor {
+  x:number;y:number;z?:number;platformZ?:number;
+  id?:string;platformId?:string;
+  /** Spatial occlusion barriers split GPU glyph runs, not individual glyphs. */
+  barrier?:"body"|"parapet";
+  width?:number;depth?:number;height?:number;
+  base?:number;
+}
+const descriptors=new WeakMap<Container,DepthDescriptor>();
+export function setDepthDescriptor(node:Container,descriptor:DepthDescriptor):void{descriptors.set(node,descriptor);}
+export function getDepthDescriptor(node:Container):DepthDescriptor{return descriptors.get(node)??{x:node.x,y:node.y,base:node.x+node.y};}
+export function barrierKey(d:DepthDescriptor):number{return d.x+d.y+(d.barrier==="parapet"?.25:0);}
+export function depthSortKey(d:DepthDescriptor,barriers:readonly DepthDescriptor[],flat:boolean):number{
+  if(d.barrier)return barrierKey(d);
+  let result=d.base??d.x+d.y;
+  for(const b of barriers){
+    if(b.barrier!=="body")continue;
+    const dx=d.x-b.x,dy=d.y-b.y,h=(b.height??75),w=(b.width??200)/2,l=(b.depth??200)/2;
+    const k=barrierKey(b);
+    if(d.platformId&&b.id&&d.platformId===b.id+":roof"){
+      // A soldier inside the stairs remains behind the opaque volume until
+      // its actual height reaches the roof. Front crenels cover roof occupants.
+      result=(d.platformZ??d.z??0)>=h-1e-6?k+.125:k-.125;
+      continue;
+    }
+    const projectedX=(dx-dy)*ISO_PROJECTION.xAxis,projectedY=(dx+dy)*ISO_PROJECTION.yAxis-(d.z??0)+(b.z??0);
+    if(flat){
+      if(Math.abs(dx)>w+20||Math.abs(dy)>l+20)continue;
+    }else if(Math.abs(projectedX)>(w+l)*ISO_PROJECTION.xAxis+25||
+      projectedY<-(w+l)*ISO_PROJECTION.yAxis-h-37||
+      projectedY>(w+l)*ISO_PROJECTION.yAxis+25)continue;
+    // The camera looks towards the positive map axes. A ray parallel to its
+    // horizontal view direction determines if the anchor lies behind the keep.
+    const enter=Math.max(-w-dx,-l-dy),exit=Math.min(w-dx,l-dy);
+    const behind=enter<=exit?exit>0:dx+dy<0;
+    if((d.z??0)>(b.z??0)+h+12)continue;
+    result=behind?Math.min(result,k-.125):Math.max(result,k+.375);
+  }
+  return result;
+}

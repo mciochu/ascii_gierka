@@ -78,8 +78,8 @@ test("tower without garrison never fires, a stationed archer supplies actual pro
 });
 test("siege weapons cannot accept unit targets; construction engineer cannot act from a garrison",()=>{
  const s=createGameSession([{id:"a",nick:"A"},{id:"b",nick:"B"}],0,{scenario}),cp=s.checkpoint(),own=cp.entities.find(e=>e.side===0&&e.type==="lord"),enemy=cp.entities.find(e=>e.side===1&&e.type==="lord");
- const create=(type,extra={})=>{const id="e"+(++cp.serial);cp.entities.push({...own,id,type,unitClass:type,lordSide:undefined,...extra});return id;};
- const catapult=create("catapult"),engineer=create("engineers",{garrisonId:"test"}),r=restoreGameSession(cp,0);
+ const create=(type,extra={})=>{const id="e"+(++cp.serial);cp.entities.push({...own,id,type,unitClass:type,lordSide:undefined,platformId:undefined,heightZ:undefined,garrisonId:undefined,garrisonType:undefined,...extra});return id;};
+ const catapult=create("catapult"),engineer=create("engineers",{garrisonId:own.garrisonId,platformId:own.platformId,heightZ:own.heightZ,garrisonType:own.garrisonType}),r=restoreGameSession(cp,0);
  assert.throws(()=>r.command(0,{type:"attack",ids:[catapult],target:enemy.id}));assert.throws(()=>r.command(0,{type:"construct-siege",engineer,machine:"ram"}));
 });
 test("multi-goal civilian routing reaches an alternate entrance without crossing blocked cells",async()=>{

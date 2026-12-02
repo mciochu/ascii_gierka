@@ -1,3 +1,4 @@
+import { KEEP_FOOTPRINT, KEEP_HEIGHT } from "./building-geometry.ts";
 import { specialSpec } from "./special-buildings.ts";
 import { tileAt, worldPositionForCell, worldToCell, type TerrainKind, type WorldGrid, type WorldPoint } from "./grid.ts";
 
@@ -21,6 +22,8 @@ export interface FootprintPlacement extends BuildingFootprint {
 export interface FootprintEntity {
   id: string;
   kind?: string;
+  type?: string;
+  structureType?: string;
   x: number;
   y: number;
   fortificationKind?: string;
@@ -45,7 +48,8 @@ export function buildingFootprintForId(id: string): BuildingFootprint {
   const spec = specialSpec(id);
   if (spec) return {width:spec.width,height:spec.height};
   const stem = buildingStem(id);
-  if (stem === "keep" || stem === "enemy-keep" || stem === "cathedral") return { ...HUGE };
+  if (stem === "keep" || stem === "enemy-keep") return { ...KEEP_FOOTPRINT };
+  if (stem === "cathedral") return { ...HUGE };
   if (stem === "barracks" || stem === "enemy-barracks" || stem === "church" ||
       stem === "stockpile" || stem === "granary" || stem === "armory" || stem === "enemy-stockpile") return { ...LARGE };
   if (stem.endsWith("-module")) return { width: 2, height: 2 };
@@ -118,7 +122,7 @@ export function resolveFootprintPlacement(
   return makePlacement(grid, col, row, { width, height }, allowedTerrain, true);
 }
 
-function restorePlacement(
+export function restorePlacement(
   grid: WorldGrid,
   col: number,
   row: number,
@@ -142,6 +146,7 @@ export function reserveBuildingFootprint(
     tile.naturalWalkable ??= tile.walkable;
     tile.naturalBuildable ??= tile.buildable;
     tile.structureId = entity.id;
+    if(entity.structureType==="keep"||entity.type==="keep")tile.structureHeight=KEEP_HEIGHT;
     tile.walkable = entity.passable === true;
     tile.buildable = false;
   }
@@ -162,6 +167,7 @@ export function releaseBuildingFootprint(grid: WorldGrid, entity: FootprintEntit
       const tile = tileAt(grid, col, row);
       if (!tile || tile.structureId !== entity.id) continue;
       tile.structureId = null;
+    delete tile.structureHeight;
       tile.walkable = tile.naturalWalkable ?? true;
       tile.buildable = tile.naturalBuildable ?? true;
       released = true;
@@ -175,6 +181,7 @@ export function clearBuildingFootprints(grid: WorldGrid): void {
   for (const tile of grid.tiles) {
     if (!tile.structureId) continue;
     tile.structureId = null;
+    delete tile.structureHeight;
     tile.walkable = tile.naturalWalkable ?? true;
     tile.buildable = tile.naturalBuildable ?? true;
   }

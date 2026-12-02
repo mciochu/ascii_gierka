@@ -31,7 +31,7 @@ test("silnik siatki obsługuje przyszłe kwadratowe mapy 400 × 400 i 800 × 800
 test("footprint blokuje wszystkie komórki budynku i ścieżkę jednostek", () => {
   const grid = createWorldGrid();
   const size = buildingFootprintForId("keep");
-  assert.deepEqual(size, { width: 5, height: 5 });
+  assert.deepEqual(size, { width: 8, height: 8 });
   let placement = null;
   for (const tile of grid.tiles) {
     placement = resolveFootprintPlacement(grid, tile.col, tile.row, size);
@@ -40,8 +40,8 @@ test("footprint blokuje wszystkie komórki budynku i ścieżkę jednostek", () =
   assert.ok(placement);
   const keep = { id: "keep-test", kind: "building", x: placement.center.x, y: placement.center.y };
   assert.equal(reserveBuildingFootprint(grid, keep, placement), true);
-  assert.equal(keep.footprintWidth, 5);
-  assert.equal(keep.footprintHeight, 5);
+  assert.equal(keep.footprintWidth, 8);
+  assert.equal(keep.footprintHeight, 8);
   for (const cell of placement.cells) {
     const reserved = tileAt(grid, cell.col, cell.row);
     assert.equal(reserved?.structureId, keep.id);

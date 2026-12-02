@@ -29,10 +29,20 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  const door=(x:number,X:number,y:number,h:number,z=0)=>poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.75],[(x+X)/2,y,z+h],[x,y,z+h*.75]],D);
  const stone=(x:number,y:number,X:number,Y:number,h:number,z=0)=>{
    box(x,y,X,Y,z,z+h,S);
-   for(let i=1;i<Math.min(7,Math.ceil(h/8));i++){
-     const zz=z+i*h/Math.min(7,Math.ceil(h/8));
-     fy(x,X,Y,zz,zz+.45,shade(S,-21),"detail");fx(y,Y,X,zz,zz+.45,shade(S,-45),"detail");
-   }
+   const courses=Math.max(2,Math.min(10,Math.round(h/9)));
+   const masonry=(lo:number,hi:number,axis:boolean)=>{
+     const n=Math.max(2,Math.min(9,Math.ceil((hi-lo)*(axis?depth:width)/15))),step=(hi-lo)/n;
+     for(let i=0;i<courses;i++){
+       const low=z+i*h/courses,high=z+(i+1)*h/courses;
+       for(let j=0;j<=n;j++){
+         const a=Math.max(lo,lo+(j-(i%2)*.5)*step),b=Math.min(hi,lo+(j+1-(i%2)*.5)*step);
+         if(b-a<.00001)continue;
+         const color=shade(S,(axis?-24:0)+((i*73+j*31)%17)-8);
+         if(axis)fx(a,b,X,low,high,color,"detail");else fy(a,b,Y,low,high,color,"detail");
+       }
+     }
+   };
+   masonry(x,X,false);masonry(y,Y,true);
  };
  const gable=(x:number,y:number,X:number,Y:number,z:number,Z:number,c=R)=>{
    const mid=(y+Y)/2;
@@ -64,7 +74,33 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
      poly("wall",[[cx+rx*Math.cos(a),cy+ry*Math.sin(a),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),Z],[cx+rx*Math.cos(a),cy+ry*Math.sin(a),Z]],shade(c,Math.round(20*Math.sin((a+b)/2)-14)));}
    circle(cx,cy,rx,ry,Z,shade(c,22),n);
  };
- const beam=(x:number,y:number,X:number,Y:number,z:number,Z:number,c=W)=>poly("detail",[[x,y,z],[X,Y,Z],[Math.min(.99,X+.025),Y,Z],[Math.min(.99,x+.025),y,z]],c);
+ const beam=(x:number,y:number,X:number,Y:number,z:number,Z:number,c=W)=>{
+   const q=.018,t=Math.max(.6,u*.023);
+   // Three faces, not a coplanar zero-area polygon when the beam is horizontal.
+   const ax=Math.min(.99,x+q),ay=Math.min(.99,y+q),bx=Math.min(.99,X+q),by=Math.min(.99,Y+q);
+   poly("detail",[[x,y,z],[X,Y,Z],[X,Y,Z+t],[x,y,z+t]],c);
+   poly("detail",[[x,y,z+t],[X,Y,Z+t],[bx,by,Z+t],[ax,ay,z+t]],shade(c,18),true);
+   poly("detail",[[ax,ay,z],[bx,by,Z],[bx,by,Z+t],[ax,ay,z+t]],shade(c,-17));
+   // End caps also make vertical ropes and supports visible.
+   poly("detail",[[x,y,z],[ax,ay,z],[ax,ay,z+t],[x,y,z+t]],shade(c,-20));
+ };
+ const slit=(x:number,y:number,h:number,z:number)=>fy(x-.025,x+.025,y,z,z+h,D,"detail");
+ const rim=(x:number,y:number,X:number,Y:number,z:number,h:number,c=S)=>{
+   box(x,y,X,y+.045,z,z+h,c);box(x,y+.045,x+.045,Y-.045,z,z+h,c);
+   front=true;box(X-.045,y+.045,X,Y-.045,z,z+h,c);box(x,Y-.045,X,Y,z,z+h,c);front=false;
+ };
+ const plankRoof=(x:number,y:number,X:number,Y:number,z:number)=>{
+   top(x,y,X,Y,z,W,"roof");
+   for(let i=0;i<9;i++){const a=x+(X-x)*i/9,b=x+(X-x)*(i+1)/9;top(a,y,b,Y,z+.12,shade(W,(i%3)*7));}
+ };
+ const hipRoof=(x:number,y:number,X:number,Y:number,z:number,Z:number,c=T)=>{
+   const mx=(x+X)/2,my=(y+Y)/2,dx=(X-x)*.18,dy=(Y-y)*.15;
+   poly("roof",[[x,y,z],[X,y,z],[mx+dx,my-dy,Z],[mx-dx,my-dy,Z]],shade(c,14),true);
+   poly("roof",[[x,y,z],[mx-dx,my-dy,Z],[mx-dx,my+dy,Z],[x,Y,z]],shade(c,6),true);
+   poly("roof",[[X,y,z],[X,Y,z],[mx+dx,my+dy,Z],[mx+dx,my-dy,Z]],shade(c,-18),true);
+   poly("roof",[[x,Y,z],[mx-dx,my+dy,Z],[mx+dx,my+dy,Z],[X,Y,z]],c,true);
+   top(mx-dx,my-dy,mx+dx,my+dy,Z,shade(c,10),"roof");
+ };
  const tower=(round=false,h=42,x=.05,y=.05,X=.95,Y=.95)=>{
    if(round){cylinder(.5,.5,.44,.44,0,h,S);circle(.5,.5,.34,.34,h,0xd4c19b);
      for(let i=0;i<10;i++){const a=i*Math.PI/5;const xx=.5+.36*Math.cos(a),yy=.5+.36*Math.sin(a);front=Math.cos(a)+Math.sin(a)>0;box(xx-.045,yy-.045,xx+.045,yy+.045,h,h+5,S);}front=false;
@@ -80,16 +116,43 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  const cross=(x:number,y:number,z:number)=>{box(x-.018,y-.018,x+.018,y+.018,z,z+u*.16,A);fy(x-.07,x+.07,y+.018,z+u*.095,z+u*.125,A,"detail");};
  top(0,0,1,1,0,0x897456,"foundation");
  switch(type){
- case "watchtower":tower(false,Math.max(34,u*.88),.17,.17,.83,.83);break;
- case "towers":tower(false,u*.49);break;
- case "tower-defense":tower(false,u*.55);break;
- case "tower-square":tower(false,u*.58);break;
- case "tower-round":tower(true,u*.56);break;
- case "barracks":stone(.06,.08,.94,.92,u*.38);door(.34,.66,.92,u*.23);for(let i=0;i<6;i++)top(.12+i*.13,.14,.22+i*.13,.85,u*.38+.15,W);break;
- case "armory":stone(.08,.09,.92,.91,u*.43);door(.42,.58,.91,u*.30);gable(.08,.09,.92,.91,u*.43,u*.54,W);break;
- case "hovel":stone(.08,.08,.92,.92,u*.33);door(.28,.46,.92,u*.24);stone(.18,.16,.68,.60,u*.19,u*.33);break;
- case "granary":for(const a of [.13,.72])for(const b of [.13,.72])crate(a,b,.12,0,u*.09,S);stone(.08,.08,.92,.92,u*.40,u*.09);door(.22,.78,.92,u*.36,u*.09);top(.14,.14,.86,.86,u*.49+.2,0xd1b47d);break;
- case "stockpile":top(.04,.04,.96,.96,.2,0x77694e);for(let j=0;j<3;j++)for(let i=0;i<3;i++)crate(.12+i*.28,.12+j*.28,.18,0,u*(.08+((i+j)%3)*.035),[W,S,M][(i+j)%3]);break;
+ case "watchtower":{
+   const h=u*1.72;stone(.33,.33,.67,.67,h);slit(.50,.67,u*.16,h*.68);
+   box(.25,.25,.75,.75,h-u*.10,h,S);top(.28,.28,.72,.72,h+.1,0xd4c19b,"roof");rim(.23,.23,.77,.77,h,u*.085);deck=h;break;}
+ case "towers":tower(false,u*.93,.12,.12,.88,.88);slit(.50,.88,u*.15,u*.57);break;
+ case "tower-defense":tower(false,u*.90,.08,.08,.92,.92);slit(.50,.92,u*.18,u*.54);break;
+ case "tower-square":{
+   const h=u*.72;stone(.04,.04,.96,.96,u*.11);stone(.095,.095,.905,.905,h-u*.11,u*.11);
+   box(.055,.055,.945,.945,h-u*.075,h,S);top(.09,.09,.91,.91,h+.1,0xa99a7c,"roof");
+   rim(.045,.045,.955,.955,h,u*.04);deck=h;break;}
+ case "tower-round":tower(true,u*.72);break;
+ case "barracks":{
+   const h=u*.54;stone(.06,.08,.94,.92,h);door(.39,.60,.92,u*.29);plankRoof(.10,.12,.90,.88,h+.1);
+   rim(.055,.075,.945,.925,h,u*.045);break;}
+ case "armory":{
+   const h=u*.57;stone(.08,.09,.92,.91,h);door(.40,.60,.91,u*.40);
+   for(const a of [.18,.78])slit(a,.91,u*.18,h*.43);plankRoof(.12,.13,.88,.87,h+.1);
+   rim(.075,.085,.925,.915,h,u*.035);break;}
+ case "hovel":{
+   const h=u*.48;box(.10,.11,.90,.91,0,h,0xc0ad8e);door(.38,.57,.91,u*.23);slit(.72,.91,u*.10,u*.25);
+   box(.19,.17,.64,.59,h,h+u*.27,0xd0bea0);slit(.41,.59,u*.13,h+u*.07);
+   top(.24,.22,.59,.54,h+u*.27+.15,0x9b896e);rim(.19,.17,.64,.59,h+u*.27,u*.035);break;}
+ case "granary":{
+   const z=u*.10,h=u*.49,Z=z+h;
+   for(const a of [.11,.43,.75])for(const b of [.12,.74])crate(a,b,.12,0,z,S);
+   stone(.08,.08,.92,.92,h,z);fy(.20,.80,.92,z,z+h*.90,W,"door");
+   for(let i=1;i<8;i++){const x=.20+i*.60/8;fy(x-.004,x+.004,.92,z,z+h*.90,D,"detail");}
+   for(const zz of [z+h*.24,z+h*.66])fy(.20,.80,.92,zz,zz+u*.018,0x4e3b2b,"detail");
+   top(.12,.12,.88,.88,Z+.1,0xbda577,"roof");top(.23,.23,.77,.77,Z+.2,0xd1b47d);
+   for(let i=0;i<15;i++){const x=.24+((i*37)%50)/100,y=.24+((i*19)%50)/100;top(x,y,x+.028,y+.022,Z+.3,shade(A,(i%3)*11));}
+   rim(.075,.075,.925,.925,Z,u*.035);break;}
+
+ case "stockpile":{
+   // Storage contents are game state, not permanent decorative crates.
+   box(.025,.025,.975,.975,0,u*.045,S);
+   for(let j=0;j<7;j++)for(let i=0;i<7;i++)top(.04+i*.13,.04+j*.13,.04+(i+1)*.13,.04+(j+1)*.13,u*.045+.1,shade(S,((i*17+j*31)%17)-8));
+   break;}
+
  case "chapel":case "church":case "cathedral":{
    const h=u*(type==="cathedral"?.43:.34);
    house(.13,.12,.87,.79,h,R,true);door(.40,.60,.79,h*.76);
@@ -97,33 +160,95 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    else cross(.50,.45,h+u*.16);
    if(type==="cathedral"){stone(.08,.66,.29,.94,h*1.10);stone(.71,.66,.92,.94,h*1.10);gable(.08,.66,.29,.94,h*1.10,h*1.44,R);gable(.71,.66,.92,.94,h*1.10,h*1.44,R);}
    break;}
- case "inn":house(.08,.08,.92,.65,u*.40,R,true);for(const x of [.18,.66]){post(x,.72,0,u*.25);top(x,.72,x+.16,.91,u*.25,W);}fy(.58,.78,.65,u*.28,u*.38,A,"detail");break;
+ case "inn":{
+   const h=u*.50;stone(.10,.12,.90,.90,h);door(.16,.33,.90,u*.25);
+   for(const x of [.43,.59,.75])fy(x,x+.09,.90,u*.20,u*.33,D,"detail");
+   for(const x of [.13,.82])for(const y of [.15,.82])post(x,y,h,h+u*.17);
+   hipRoof(.055,.07,.945,.95,h+u*.16,h+u*.39,T);break;}
+
  case "woodcutter":shed(.08,.09,.63,.66,u*.31);for(let i=0;i<3;i++)box(.67,.14+i*.23,.94,.24+i*.23,0,u*.10,W);crate(.24,.76,.14);break;
  case "hunter":house(.08,.10,.65,.70,u*.29,T);rack(.68,.75,.93);fy(.75,.85,.75,u*.05,u*.20,0xa96850,"detail");break;
- case "quarry":top(.05,.06,.95,.94,.1,0xa18e72);for(let i=0;i<3;i++)crate(.12+i*.22,.67,.16,0,u*.15,S);
-   post(.22,.27,0,u*.65);post(.72,.27,0,u*.65);beam(.22,.29,.72,.29,u*.65,u*.65);beam(.22,.29,.72,.29,u*.20,u*.65);beam(.52,.30,.83,.65,u*.65,u*.50);beam(.83,.65,.83,.65,u*.50,u*.18,D);break;
- case "iron-mine":stone(.10,.12,.85,.72,u*.24);door(.23,.66,.72,u*.22);post(.14,.73,0,u*.41);post(.70,.73,0,u*.41);beam(.14,.73,.70,.73,u*.40,u*.40);for(let i=0;i<3;i++)crate(.12+i*.23,.82,.12,0,u*.10,M);break;
- case "pitch-worker":circle(.53,.56,.40,.34,.2,D);post(.15,.16,0,u*.36);post(.79,.16,0,u*.36);beam(.15,.16,.79,.16,u*.36,u*.36);barrel(.22,.77);barrel(.81,.77);break;
+ case "quarry":{
+   const z=u*.09,h=u*.86;
+   for(const x of [.12,.40,.73])for(const y of [.13,.76])post(x,y,0,z);
+   for(const [x,y,X,Y] of [[.06,.08,.94,.23],[.06,.23,.24,.79],[.76,.23,.94,.79],[.06,.79,.94,.95]]){
+     box(x,y,X,Y,z*.72,z,W);for(let i=0;i<5;i++){const a=x+(X-x)*i/5;top(a,y,a+(X-x)/5,Y,z+.1,shade(W,(i%3)*8));}
+   }
+   top(.24,.23,.76,.79,.1,0x60533e);
+   post(.22,.24,z,h);post(.72,.24,z,h);beam(.22,.26,.72,.26,h,h*.80);
+   beam(.22,.26,.72,.26,z,h*.80);beam(.72,.26,.79,.73,h*.80,h*.55);
+   beam(.79,.73,.79,.73,h*.55,z,D);beam(.22,.24,.22,.79,h,z);beam(.72,.24,.72,.79,h,z);
+   crate(.42,.51,.18,0,u*.11,S);break;}
+
+ case "iron-mine":{
+   box(.06,.06,.94,.94,0,u*.07,W);
+   for(let i=0;i<9;i++)top(.07+i*.095,.07,.16+i*.095,.93,u*.07+.1,shade(W,(i%3)*6));
+   cylinder(.54,.42,.25,.25,u*.07,u*.26,S);
+   cylinder(.54,.42,.20,.20,u*.26,u*.50,S);
+   cylinder(.54,.42,.135,.135,u*.50,u*.74,shade(S,-13));
+   circle(.54,.42,.105,.105,u*.74+.1,D);
+   for(const x of [.18,.72]){post(x,.72,u*.07,u*.30);beam(x,.72,x,.38,u*.30,u*.10);}
+   break;}
+
+ case "pitch-worker":{
+   top(.08,.10,.92,.91,.1,0x3e4940);box(.10,.14,.90,.84,0,u*.04,W);
+   top(.26,.26,.74,.72,u*.04+.1,D);
+   for(const x of [.15,.79])for(const y of [.19,.76])post(x,y,0,u*.20);
+   box(.43,.36,.57,.51,u*.04,u*.49,W);
+   for(let i=0;i<6;i++)fy(.43,.57,.51,u*.07+i*u*.065,u*.09+i*u*.065,A,"detail");
+   barrel(.72,.76);break;}
+
  case "ox-tether":fence(.14,.12,.86,.88);post(.5,.5,0,u*.27);box(.33,.56,.70,.73,0,u*.16,0x78563c);box(.62,.49,.79,.66,0,u*.18,0x8c694b);break;
- case "market":house(.12,.09,.86,.58,u*.33,S,true);shed(.08,.58,.92,.92,u*.23,0xb27755);for(let i=0;i<3;i++)crate(.15+i*.26,.70,.15,0,u*.12,A);break;
+ case "market":{
+   const h=u*.43;box(.14,.08,.90,.61,0,h,0xc8b89a);door(.66,.83,.61,u*.24);
+   rim(.14,.08,.90,.61,h,u*.035);top(.20,.14,.84,.55,h+.1,0xc2b395);
+   for(const x of [.12,.83])post(x,.89,0,u*.20);
+   poly("roof",[[.10,.58,h*.77],[.90,.58,h*.77],[.90,.92,u*.24],[.10,.92,u*.24]],W,true);
+   for(let i=0;i<6;i++){const a=.10+i*.80/6;poly("detail",[[a,.58,h*.77],[a+.018,.58,h*.77],[a+.018,.92,u*.24],[a,.92,u*.24]],A,true);}
+   for(let i=0;i<3;i++)crate(.19+i*.22,.72,.15,0,u*.12,A);break;}
+
  case "apple-orchard":field(0x567743);for(const y of [.24,.54,.79])for(const x of [.24,.52,.79]){post(x,y,0,u*.13);cylinder(x,y,.105,.105,u*.08,u*.24,G,8);circle(x+.025,y,.018,.018,u*.24+.1,0xb8543c,6);}break;
  case "wheat-farm":field(0xc5a654);house(.09,.09,.32,.32,u*.17,T);break;
  case "hop-farm":field(G);for(const x of [.17,.43,.69,.86]){post(x,.20,0,u*.23);post(x,.78,0,u*.23);beam(x,.20,x,.78,u*.23,u*.23,G);}break;
  case "dairy-farm":top(.05,.05,.95,.95,.1,G);shed(.08,.08,.88,.42,u*.23);fence();for(const x of [.25,.63]){box(x,.56,x+.18,.70,0,u*.11,0xd4c8ad);box(x+.13,.53,x+.22,.64,0,u*.14,W);}break;
  case "mill":{
-   const h=u*.70;for(const x of [.22,.72])for(const y of [.20,.72])post(x,y,0,h);
-   beam(.22,.74,.72,.74,0,h);beam(.72,.74,.22,.74,0,h);beam(.74,.20,.74,.74,h,0);
-   box(.22,.20,.78,.78,h,h+u*.22,W);gable(.20,.20,.80,.80,h+u*.22,h+u*.34,T);
-   const cx=.5,cy=.81,z=h+u*.15;for(const [dx,dz] of [[-.40,0],[.40,0],[0,u*.43],[0,-u*.43]]){const bx=dz===0?0:.027,bz=dx===0?0:u*.035;poly("detail",[[cx-bx,cy,z-bz],[cx+dx-bx,cy,z+dz-bz],[cx+dx+bx,cy,z+dz+bz],[cx+bx,cy,z+bz]],A);}
-   fy(.46,.54,cy,z-2,z+2,D,"detail");break;}
- case "bakery":shed(.08,.10,.92,.78,u*.34,T);stone(.55,.18,.85,.55,u*.24);door(.62,.77,.55,u*.15);chimney(.63,.24,u*.24);crate(.15,.72,.18,0,u*.12,A);break;
- case "brewery":house(.08,.08,.88,.65,u*.31,T);barrel(.23,.78);barrel(.50,.78);barrel(.77,.78);break;
+   const h=u*.79;
+   for(const x of [.28,.66])for(const y of [.25,.65])post(x,y,0,h);
+   for(const [low,high] of [[0,h*.5],[h*.5,h]]){
+     beam(.28,.68,.66,.68,low,high);beam(.66,.68,.28,.68,low,high);
+     beam(.69,.25,.69,.65,high,low);beam(.69,.65,.69,.25,high,low);
+   }
+   box(.25,.23,.75,.74,h,h+u*.32,W);
+   for(let i=0;i<5;i++)fy(.25,.75,.74,h+i*u*.06,h+i*u*.06+.7,shade(W,-25),"detail");
+   door(.40,.58,.74,u*.18,h);
+   gable(.24,.22,.76,.75,h+u*.32,h+u*.44,T);
+   // Narrow sails on the side face, as on the reference windmill.
+   const cx=.76,cy=.49,z=h+u*.23;
+   for(const [dy,dz] of [[-.40,0],[.40,0],[0,u*.58],[0,-u*.58]]){
+     const by=dz===0?0:.036,bz=dy===0?0:u*.037;
+     poly("detail",[[cx,cy-by,z-bz],[cx,cy+dy-by,z+dz-bz],[cx,cy+dy+by,z+dz+bz],[cx,cy+by,z+bz]],A);
+   }
+   fx(.45,.53,cx,z-2,z+2,D,"detail");break;}
+ case "bakery":{
+   const h=u*.39;shed(.08,.10,.92,.88,h,T);stone(.56,.25,.84,.56,u*.22);
+   door(.62,.77,.56,u*.15);box(.12,.66,.44,.84,0,u*.13,W);
+   for(let i=0;i<3;i++)circle(.18+i*.10,.73,.039,.037,u*.13+.1,A,8);
+   break;}
+ case "brewery":{
+   const h=u*.40;shed(.08,.10,.92,.88,h,T);
+   barrel(.25,.70);barrel(.48,.70);barrel(.72,.70);chimney(.60,.24,h+u*.08);
+   break;}
+
  case "bowyer":shed(.09,.09,.90,.70,u*.31);rack();poly("detail",[[.22,.71,u*.08],[.36,.71,u*.24],[.50,.71,u*.08],[.36,.71,u*.19]],A);break;
  case "poleturner":shed(.09,.09,.88,.67,u*.31);rack();for(let i=0;i<3;i++)beam(.17+i*.20,.79,.30+i*.20,.79,0,u*.34,A);break;
  case "blacksmith":stone(.08,.08,.61,.66,u*.29);gable(.08,.08,.61,.66,u*.29,u*.45,R);chimney(.39,.20,u*.34);crate(.66,.62,.18,0,u*.10,M);circle(.77,.33,.13,.13,.1,0xb35e35);break;
  case "armourer":house(.08,.08,.88,.68,u*.32,R,true);rack();for(const x of [.25,.50,.75])poly("detail",[[x-.06,.72,u*.21],[x+.06,.72,u*.21],[x+.05,.72,u*.12],[x,.72,u*.07],[x-.05,.72,u*.12]],M);break;
  case "tanner":shed(.09,.09,.91,.62,u*.31);rack(.13,.76,.85);fy(.22,.76,.76,u*.07,u*.23,0x9c7047,"detail");break;
- case "mercenary-post":case "mercenary-camp":tent(.08,.10,.58,.80,u*.34,0xb78d63);tent(.61,.20,.92,.68,u*.25,0xd4b478);post(.76,.80,0,u*.43);fy(.78,.93,.80,u*.29,u*.42,R,"detail");break;
+ case "mercenary-post":case "mercenary-camp":{
+   hipRoof(.07,.08,.93,.91,u*.06,u*.46,0x896a4d);
+   for(const x of [.11,.86])for(const y of [.12,.84])beam(x,y,.5,.5,0,u*.41,A);
+   for(let i=0;i<3;i++)crate(.22+i*.22,.78,.13,0,u*.10,W);break;}
+
  case "engineer-guild":shed(.08,.09,.92,.69,u*.32);post(.20,.78,0,u*.36);post(.78,.78,0,u*.36);beam(.20,.78,.78,.78,0,u*.36);beam(.78,.78,.20,.78,0,u*.36);break;
  case "diggers-guild":house(.10,.08,.68,.69,u*.30,T);circle(.77,.77,.15,.13,.15,D);beam(.67,.76,.87,.76,0,u*.30,W);break;
  case "stables":shed(.08,.08,.92,.55,u*.34);fence(.08,.56,.92,.94);for(const x of [.20,.42,.64,.82])post(x,.58,0,u*.16);break;
@@ -137,7 +262,18 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  case "stairs":for(let i=0;i<5;i++)box(.13,.10+i*.16,.87,.26+i*.16,0,(5-i)*u*.10,S);break;
  case "wolf-pit":case "tar-pit":top(.08,.08,.92,.92,.1,type==="tar-pit"?D:0x6a5842);if(type==="wolf-pit")for(let i=0;i<3;i++)top(.12+i*.27,.10,.18+i*.27,.90,.2,W);break;
  case "wall-high":case "wall-low":{const h=u*(type==="wall-high"?1.0:.52);stone(.02,.02,.98,.98,h);for(const x of [.08,.40,.72])box(x,.78,x+.20,.97,h,h+u*.15,S);break;}
- case "gate-small":case "gate-large":{const h=u*(type==="gate-large"?1.15:.88);stone(.02,.06,.24,.94,h);stone(.76,.06,.98,.94,h);box(.24,.06,.76,.94,h*.76,h,S);if(!open)fy(.24,.76,.92,0,h*.76,W,"door");else{box(.24,.12,.30,.65,0,h*.72,W);box(.70,.12,.76,.65,0,h*.72,W);}break;}
+ case "gate-small":case "gate-large":{
+   const h=u*(type==="gate-large"?1.17:1.04);
+   stone(.03,.05,.27,.95,h);stone(.73,.05,.97,.95,h);
+   box(.27,.05,.73,.95,h*.70,h,S);
+   if(!open){poly("door",[[.27,.95,0],[.73,.95,0],[.73,.95,h*.53],[.64,.95,h*.70],[.36,.95,h*.70],[.27,.95,h*.53]],W);
+     for(const x of [.37,.46,.55,.64])fy(x-.008,x+.008,.95,0,h*.50,D,"detail");
+   }else{box(.27,.13,.32,.72,0,h*.52,W);box(.68,.13,.73,.72,0,h*.52,W);}
+   top(.04,.06,.96,.94,h+.1,0xd4c19b,"roof");
+   rim(.03,.05,.97,.95,h,u*.05);
+   if(type==="gate-large")for(const x of [.06,.78])for(const y of [.08,.76])box(x,y,x+.15,y+.15,h,h+u*.15,S);
+   break;}
+
  case "bridge":case "drawbridge":{if(type==="drawbridge"&&!open){fy(.12,.88,.14,0,u*.75,W,"door");}else{box(.06,.01,.94,.99,0,u*.06,W);for(let i=0;i<7;i++)top(.06,.04+i*.13,.94,.10+i*.13,u*.06+.1,shade(W,15));}break;}
  case "moat":case "moat-plan":top(.02,.02,.98,.98,.1,type==="moat"?0x365966:0x557378);for(let i=0;i<3;i++)top(.12,.18+i*.29,.88,.21+i*.29,.2,0x799aa0);break;
  }

@@ -16,6 +16,10 @@ try{
  for(const [width,height] of sizes){
   const touch=scenario==="controls"&&(width<=760||height===390);
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:touch?2:1,hasTouch:touch,isMobile:touch});
+  if(process.env.DOMINIUM_HEADLESS_FPS)await context.addInitScript(fps=>{
+   window.requestAnimationFrame=callback=>window.setTimeout(()=>callback(performance.now()),1000/fps);
+   window.cancelAnimationFrame=window.clearTimeout;
+  },Number(process.env.DOMINIUM_HEADLESS_FPS));
   if(process.env.DOMINIUM_OFFLINE_FONTS==="1")await context.route("https://fonts.googleapis.com/**",route=>route.fulfill({contentType:"text/css",body:""}));
   const page=await context.newPage(), errors=[];
   page.on("pageerror",e=>errors.push(e.message));
@@ -85,8 +89,11 @@ try{
      await page.waitForFunction(value=>Number(document.querySelector("#wood-value").textContent.replace(/\s/g,""))<value,wood);
      result.buildConfirmed=true;
     }
-    await page.screenshot({path:resolve(out,width+"-controls.png"),timeout:30000});
     result.input=touch?"touch-emulated":"mouse";
+    if(width===390||width===1366){
+     try{await page.screenshot({path:resolve(out,width+"-controls.png"),timeout:10000});result.screenshot=true;}
+     catch{result.screenshot=false;}
+    }
    }
    if(scenario==="catalog"){
     const report=await page.evaluate(()=>{

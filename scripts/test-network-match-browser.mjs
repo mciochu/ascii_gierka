@@ -26,11 +26,11 @@ async function newContext(width,height,touch=false){
 }
 async function open(width,height,nick){
  const touch=width<500,context=await newContext(width,height,touch),page=await context.newPage();
- const c={page,state:null,touch,sent:[],rejections:[]};
+ const c={page,state:null,touch,sent:[],rejections:[],messages:[]};
  page.on("pageerror",e=>errors.push(e.message));page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
  page.on("websocket",socket=>{
   socket.on("framesent",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="command")c.sent.push(data.command);}catch{}});
-  socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);else if(data.kind==="ack"&&!data.ok)c.rejections.push(data.message);}catch{}});
+  socket.on("framereceived",({payload})=>{try{const data=JSON.parse(String(payload));if(data.kind==="welcome"||data.kind==="snapshot")c.state=data.match;else if(data.kind==="delta"&&c.state)c.state=applySnapshotDelta(c.state,data.delta);else if(data.kind==="ack"&&!data.ok)c.rejections.push(data.message);else if(data.kind==="chat")c.messages.push(data);}catch{}});
  });
  await page.goto(base,{waitUntil:"domcontentloaded"});
  if(nick==="Host PvP"){await page.locator("#demo-maps-button").click();await page.locator("#session-mode").selectOption("remote");await page.locator("#local-ai").selectOption("0");await page.locator("[data-demo-map=\"0\"]").click();assert.equal(await page.locator("#mp-map").inputValue(),"frontier-balanced");assert.equal(await page.locator("#mp-size").inputValue(),"200");assert.equal(await page.locator("#mp-ai").inputValue(),"0");}else await page.locator("#multiplayer-button").click();
@@ -135,6 +135,10 @@ try{
  await a.page.keyboard.press("Enter");
  await a.page.locator("#match-chat-form input").fill("Test rozmowy");
  await a.page.locator("#match-chat-form input").press("Enter");
+ await until(()=>b.messages.some(m=>m.text==="Test rozmowy"&&m.author==="Host PvP"));
+ checks.push("desktop Enter sends a chat message to the mobile session");
+ if(!controlsOnly){
+ await b.page.bringToFront();
  await b.page.locator("[data-mobile-panel=manage]").tap({force:true});
  await b.page.locator("#chat-button").tap({force:true});
  await b.page.locator("#match-chat-log").getByText("Test rozmowy",{exact:false}).waitFor();
@@ -144,6 +148,7 @@ try{
  await b.page.locator("#options-button").click();b.page.once("dialog",d=>d.accept());await b.page.locator("[data-dialog-action=menu]").click();
  await a.page.locator("#dialog-overlay").waitFor({state:"visible",timeout:15000});assert.equal(await a.page.locator("#dialog-title").textContent(),"ZWYCIĘSTWO");checks.push("surrender victory");
  await a.page.keyboard.up("v");await a.page.locator("[data-dialog-action=menu]").click();await a.page.locator("#start-home").waitFor({state:"visible"});checks.push("return to lobby");
+ }
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({ok:true,checks,errors}));await writeFile(resolve(out,"match-report.json"),JSON.stringify({ok:true,checks,errors},null,2));
 }catch(e){console.error(e);console.log(JSON.stringify({ok:false,checks,errors}));await writeFile(resolve(out,"match-report.json"),JSON.stringify({ok:false,checks,errors,error:String(e)},null,2));process.exitCode=1;}

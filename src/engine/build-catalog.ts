@@ -31,7 +31,7 @@ export const BUILD_CATEGORIES: BuildCategory[] = [
       { id: "wall-high", name: "Mur wysoki", glyph: "🧱", cost: "5 drewna · 20 kamienia", implemented: true, note: "Blokuje ruch na polu siatki; wysoka, wytrzymała fortyfikacja." },
       { id: "wall-low", name: "Mur niski", glyph: "▤", cost: "3 drewna · 12 kamienia", implemented: true, note: "Niższa fortyfikacja blokująca przejście piesze." },
       specialItem("stairs"),
-      { id: "crenellations", name: "Blanki", glyph: "▦", cost: "5 kamienia", implemented: true, note: "Wzmocnij istniejący mur; załoga otrzymuje osłonę przed ostrzałem." },
+      { id: "crenellations", name: "Blanki", glyph: "▦", cost: "5 kamienia", implemented: true, note: "Dodatek montowany na istniejącym murze; załoga otrzymuje osłonę przed ostrzałem." },
       { id: "gate-small", name: "Brama mała", glyph: "🚪", cost: "10 drewna · 12 kamienia", implemented: true, note: "Zamykana brama blokuje lub dopuszcza ruch przez pole." },
       { id: "gate-large", name: "Brama duża", glyph: "🏰", cost: "15 drewna · 18 kamienia", implemented: true, note: "Szeroka brama z możliwością otwierania i zamykania." },
       { id: "drawbridge", name: "Most zwodzony", glyph: "⛓", cost: "20 drewna · 10 kamienia", implemented: true, note: "Budowany na fosie; opuszczany i podnoszony jak brama." },

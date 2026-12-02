@@ -24,7 +24,7 @@ start_server() {
   local entry="$BASE/current/bin/serve.mjs"
   [[ -s "$entry" ]] || entry="$BASE/bin/serve.mjs"
   local fingerprint
-  fingerprint="$(sha256sum "$(dirname "$entry")/"*.mjs | awk '{print $1}' | sha256sum | awk '{print $1}')"
+  fingerprint="$(cat "$BASE/current/COMMIT" 2>/dev/null || true):$(sha256sum "$(dirname "$entry")/"*.mjs | awk '{print $1}' | sha256sum | awk '{print $1}')"
   if [[ -n "$server_pid" ]] && kill -0 "$server_pid" 2>/dev/null; then
     if [[ "$fingerprint" == "$server_fingerprint" ]]; then return 0; fi
     echo "[$(date -Is)] Backend changed; restarting lobby service."

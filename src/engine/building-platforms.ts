@@ -1,8 +1,8 @@
 /** Spatial platforms extend the existing fortress/garrison state. The authoritative
  * session owns every route and reservation; rendering never changes logical position. */
 import type {GameEntity} from "./world.ts";
-import {keepGeometry,type Point3D,type BuildingPlatformSpec} from "./building-geometry.ts";
-import {worldToCell,worldPositionForCell,tileAt,type WorldPoint,type WorldGrid} from "./grid.ts";
+import {spatialBuildingGeometry,type Point3D,type BuildingPlatformSpec} from "./building-geometry.ts";
+import {TILE_WIDTH,TILE_HEIGHT,worldToCell,worldPositionForCell,tileAt,type WorldPoint,type WorldGrid} from "./grid.ts";
 import {clearMovementOrder,installRoute,routeToExact,repairInvalidPosition} from "./movement.ts";
 import {canGarrisonClass} from "./special-buildings.ts";
 import {resetCombatTarget} from "./battle.ts";
@@ -26,8 +26,7 @@ export interface BuildingPlatform {
   stairs:Point3D[];
 }
 export function platformSpec(building:Pick<GameEntity,"structureType"|"footprintWidth"|"footprintHeight">):BuildingPlatformSpec|undefined{
-  if(building.structureType==="keep")return keepGeometry(building.footprintWidth,building.footprintHeight).platforms[0];
-  return undefined;
+  return spatialBuildingGeometry(building.structureType,building.footprintWidth,building.footprintHeight)?.platforms[0];
 }
 export function buildingPlatform(building:GameEntity):BuildingPlatform|undefined{
   const spec=platformSpec(building);if(!spec||building.health<=0)return;
@@ -41,14 +40,14 @@ const key=(p:WorldPoint)=>p.x+":"+p.y;
 function nearest(cells:readonly Point3D[],p:WorldPoint):Point3D|undefined{
   return [...cells].sort((a,b)=>dist(a,p)-dist(b,p)||a.y-b.y||a.x-b.x)[0];
 }
-function blocked(platform:BuildingPlatform,entities:readonly GameEntity[],except:GameEntity):Set<string>{
+function blocked(platform:BuildingPlatform,entities:readonly GameEntity[],except:GameEntity,includeQueuedDestinations=true):Set<string>{
   const result=new Set<string>();
   for(const other of entities){
     if(other===except||other.kind!=="unit"||other.health<=0)continue;
     if(other.platformId===platform.id&&other.heightZ===platform.height){const p=nearest(platform.cells,other);if(p)result.add(key(p));}
     const travel=other.platformTravel;
     if(travel?.buildingId!==platform.buildingId)continue;
-    if(travel.destination)result.add(key(travel.destination));
+    if(travel.destination&&(includeQueuedDestinations||travel.phase!=="waiting"))result.add(key(travel.destination));
     if(["enter","roof","exit"].includes(travel.phase))for(const p of travel.route)if(p.z===platform.height)result.add(key(p));
   }
   return result;
@@ -67,7 +66,7 @@ export function platformRoute(platform:BuildingPlatform,from:WorldPoint,to:Point
       if(same(from,start))route.shift();
       return route;
     }
-    for(const [dx,dy] of [[25,0],[-25,0],[0,25],[0,-25]]){
+    for(const [dx,dy] of [[TILE_WIDTH,0],[-TILE_WIDTH,0],[0,TILE_HEIGHT],[0,-TILE_HEIGHT]]){
       const k=key({x:p.x+dx!,y:p.y+dy!}),next=byKey.get(k);
       if(!next||parent.has(k)||reserved.has(k))continue;
       parent.set(k,key(p));q.push(next);
@@ -181,39 +180,40 @@ export function destroyPlatform(grid:WorldGrid,entities:GameEntity[],building:Ga
   for(const u of affected){
     resetOrders(u);u.platformTravel=undefined;u.garrisonTargetId=undefined;u.heightZ=undefined;u.platformId=undefined;
     u.garrisonId=undefined;u.garrisonType=undefined;u.holdPosition=false;u.stance="defensive";
-    repairInvalidPosition(grid,u,reserved);
-    const t=worldToCell(grid,u);if(t?.walkable)reserved.add(t.col+":"+t.row);else u.health=0;
+    if(!repairInvalidPosition(grid,u,reserved))u.health=0;
   }
 }
 export function advancePlatforms(grid:WorldGrid,entities:GameEntity[],delta:number,onMove?:(unit:GameEntity,building?:GameEntity)=>void):void{
   if(!entities.some(e=>e.platformTravel&&e.health>0))return;
   const buildings=new Map(entities.filter(e=>e.kind==="building"&&e.health>0&&platformSpec(e)).map(e=>[e.id,e]));
+  const platforms=new Map([...buildings.values()].map(b=>[b.id,buildingPlatform(b)!]));
   for(const unit of entities){
     const travel=unit.platformTravel;if(!travel||unit.health<=0)continue;
-    const building=buildings.get(travel.buildingId),platform=building&&buildingPlatform(building);
+    const building=buildings.get(travel.buildingId),platform=platforms.get(travel.buildingId);
     if(!building||!platform){abortApproach(grid,unit);continue;}
     const active=entities.some(e=>e!==unit&&e.health>0&&e.platformTravel?.buildingId===building.id&&["gate","enter","exit"].includes(e.platformTravel.phase));
     const exiting=entities.some(e=>e!==unit&&e.health>0&&e.platformTravel?.buildingId===building.id&&e.platformTravel.phase==="exit-wait");
     if(travel.phase==="waiting"){
-      if(unit.moveTarget||active||exiting)continue;
       if(!worldToCell(grid,platform.approach)?.walkable){abortApproach(grid,unit);continue;}
+      if(unit.moveTarget||active||exiting)continue;
       const groundRoute=routeToExact(grid,unit,platform.approach);
       if(!groundRoute){abortApproach(grid,unit);continue;}
       installRoute(unit,groundRoute);travel.phase="gate";continue;
     }
     if(travel.phase==="gate"){
+      if(!worldToCell(grid,platform.approach)?.walkable){abortApproach(grid,unit);continue;}
       if(unit.moveTarget)continue;
       if(dist(unit,platform.approach)>1e-5){
         const route=routeToExact(grid,unit,platform.approach);if(!route){abortApproach(grid,unit);continue;}installRoute(unit,route);continue;
       }
-      const roofRoute=travel.destination&&platformRoute(platform,platform.landing,travel.destination,blocked(platform,entities,unit));
+      const roofRoute=travel.destination&&platformRoute(platform,platform.landing,travel.destination,blocked(platform,entities,unit,false));
       if(!roofRoute){abortApproach(grid,unit);continue;}
       travel.route=[...platform.stairs,...roofRoute];travel.phase="enter";
       unit.platformId=platform.id;unit.garrisonId=building.id;unit.garrisonType=building.structureType;unit.heightZ=0;
     }
     if(travel.phase==="exit-wait"){
       if(active||!worldToCell(grid,platform.approach)?.walkable)continue;
-      const roofRoute=platformRoute(platform,unit,platform.landing,blocked(platform,entities,unit));
+      const roofRoute=platformRoute(platform,unit,platform.landing,blocked(platform,entities,unit,false));
       if(!roofRoute)continue;
       travel.route=[...roofRoute,...platform.stairs.slice(0,-1).reverse(),platform.approach];travel.phase="exit";
     }

@@ -18,11 +18,15 @@ export interface BuildingEntranceSpec {
   readonly stairs: readonly Point3D[];
   readonly width: number;
 }
+export type BuildingHeight = number;
+export interface NavigationNode3D extends Point3D { readonly platformId?:string; }
+export interface PlatformConnection { readonly from:string; readonly to:string; readonly waypoints:readonly Point3D[]; }
 export interface BuildingPlatformSpec {
   readonly id: string;
   readonly height: number;
   readonly cells: readonly Point3D[];
   readonly entrance: BuildingEntranceSpec;
+  readonly connections?: readonly PlatformConnection[];
 }
 export interface BuildingGeometrySpec {
   readonly width: number;
@@ -100,4 +104,18 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
   const stairX=columns%2===0?-TILE_WIDTH/2:0;
   const spec:BuildingGeometrySpec={width,depth,height:h,surfaces,platforms:[{id:"roof",height:h,cells,entrance:{width:50,approach:P(stairX,b+TILE_HEIGHT/2,0),gate:P(stairX,b,0),stairs:[P(stairX,b-10,0),P(stairX,b-25,h/2),P(stairX,b-1.5*TILE_HEIGHT,h)]}}]};
   models.set(key,spec);return spec;
+}
+
+/** A single catalogue is shared by simulation, selection and rendering. Adding
+ * a spatial building starts with a model factory, not a second pathfinding system. */
+export interface BuildingVisualSpec {
+  readonly type:string;
+  readonly geometry:(columns?:number,rows?:number,enemy?:boolean)=>BuildingGeometrySpec;
+}
+export const SPATIAL_BUILDING_VISUALS:Readonly<Record<string,BuildingVisualSpec>>=Object.freeze({
+  keep:{type:"keep",geometry:keepGeometry}
+});
+export function spatialBuildingGeometry(type:string|undefined,columns?:number,rows?:number,enemy=false):BuildingGeometrySpec|undefined{
+  const visual=type&&Object.hasOwn(SPATIAL_BUILDING_VISUALS,type)?SPATIAL_BUILDING_VISUALS[type]:undefined;
+  return visual?.geometry(columns,rows,enemy);
 }

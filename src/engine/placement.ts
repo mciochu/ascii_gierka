@@ -1,4 +1,4 @@
-import { KEEP_FOOTPRINT, KEEP_HEIGHT } from "./building-geometry.ts";
+import { KEEP_FOOTPRINT, spatialBuildingGeometry } from "./building-geometry.ts";
 import { specialSpec } from "./special-buildings.ts";
 import { tileAt, worldPositionForCell, worldToCell, type TerrainKind, type WorldGrid, type WorldPoint } from "./grid.ts";
 
@@ -141,12 +141,13 @@ export function reserveBuildingFootprint(
     const tile = tileAt(grid, cell.col, cell.row);
     if (!tile || !tile.walkable || tile.structureId || tile.fortificationId) return false;
   }
+  const model=spatialBuildingGeometry(entity.structureType??entity.type,placement.width,placement.height);
   for (const cell of placement.cells) {
     const tile = tileAt(grid, cell.col, cell.row)!;
     tile.naturalWalkable ??= tile.walkable;
     tile.naturalBuildable ??= tile.buildable;
     tile.structureId = entity.id;
-    if(entity.structureType==="keep"||entity.type==="keep")tile.structureHeight=KEEP_HEIGHT;
+    if(model)tile.structureHeight=model.height;
     tile.walkable = entity.passable === true;
     tile.buildable = false;
   }

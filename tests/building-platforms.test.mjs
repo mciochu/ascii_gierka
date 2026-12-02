@@ -75,3 +75,39 @@ test("legacy five-cell save expands without deleting other units or buildings",(
  assert.deepEqual(after.entities.filter(e=>e.kind==="building"&&e.id!==keep.id),cp.entities.filter(e=>e.kind==="building"&&e.id!==keep.id));
  assert.ok(after.changes.filter(([,t])=>t.structureId===keep.id).every(([,t])=>t.structureHeight===75));
 });
+
+test("blocked entrance rejects entry without leaving a stale reservation",async()=>{
+ const {issuePlatformOrder}=await import("../src/engine/building-platforms.ts");
+ const s=fresh(),cp=s.checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),unit=cp.entities.find(e=>e.side===0&&e.type==="archers");
+ const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+ worldToCell(grid,buildingPlatform(keep).approach).walkable=false;
+ assert.equal(issuePlatformOrder(grid,cp.entities,[unit],keep),0);
+ assert.equal(unit.platformTravel,undefined);assert.equal(unit.garrisonTargetId,undefined);
+});
+
+test("waiting for stairs can be cancelled by a ground move; king can return after exit",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],lord=own(s,"lord")[0];
+ let t=0;
+ s.command(0,{type:"garrison",ids:[archer.id],building:keep.id});
+ assert.ok(own(s,"archers")[0].platformTravel);
+ s.command(0,{type:"move",ids:[archer.id],x:keep.x+175,y:keep.y+175});
+ assert.equal(own(s,"archers")[0].platformTravel,undefined);
+ s.command(0,{type:"move",ids:[lord.id],x:keep.x+12.5,y:keep.y+212.5});
+ for(let i=0;i<180;i++)s.advance(t+=100,["a","b"]);
+ assert.equal(own(s,"lord")[0].platformId,undefined);
+ s.command(0,{type:"garrison",ids:[lord.id],building:keep.id});
+ for(let i=0;i<250;i++)s.advance(t+=100,["a","b"]);
+ assert.equal(own(s,"lord")[0].platformId,keep.id+":roof");
+ assert.equal(own(s,"lord")[0].heightZ,75);
+});
+
+test("keep destruction clears every platform and all entry orders without overlapping survivors",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],lord=own(s,"lord")[0];
+ s.command(0,{type:"garrison",ids:[archer.id],building:keep.id});
+ const cp=s.checkpoint();cp.entities.find(e=>e.id===keep.id).health=0;
+ const r=restoreGameSession(cp,0);r.advance(100,["a","b"]);
+ const after=r.checkpoint();
+ assert.ok(!after.entities.some(e=>e.id===keep.id||e.platformId===keep.id+":roof"||e.platformTravel?.buildingId===keep.id||e.garrisonId===keep.id||e.garrisonTargetId===keep.id));
+ assert.ok(after.entities.some(e=>e.id===lord.id&&e.health>0));
+ assert.ok(!after.changes.some(([,tile])=>tile.structureId===keep.id));
+});

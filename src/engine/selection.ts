@@ -1,5 +1,5 @@
 import { worldToViewport, viewportToWorld, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
-import {keepGeometry,projectSpatialPoint} from "./building-geometry.ts";
+import {spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
 import {depthSortKey,barrierKey,type DepthDescriptor} from "./depth-order.ts";
 import type { GameEntity } from "./world.ts";
 
@@ -34,7 +34,7 @@ export function unitsInsideScreenRect<T extends Selectable>(entities:readonly T[
   return entities.filter(e=>{
     if(e.kind!=="unit"||e.team!=="player"||e.health<=0)return false;
     const p=unitScreenCenter(e,grid,camera,flattened);
-    return p.x>=left&&p.x<=right&&p.y>=top&&p.y<=bottom;
+    return p.x>=left&&p.x<=right&&p.y>=top&&p.y<=bottom&&!obscuredByKeep(e,entities,grid,camera,p);
   });
 }
 
@@ -50,9 +50,9 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
   return nearest;
 }
 
-function keepModel(entity:Selectable){return keepGeometry(entity.footprintWidth,entity.footprintHeight,entity.team==="enemy");}
+function keepModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy")!;}
 function baseRise(entity:Selectable,grid:WorldGrid){return Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;}
-function isKeep(e:Selectable){return e.kind==="building"&&e.structureType==="keep"&&e.health>0;}
+function isKeep(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType,e.footprintWidth,e.footprintHeight);}
 function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
  let inside=false;
  for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){

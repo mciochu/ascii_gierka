@@ -1,4 +1,4 @@
-import {platformSpec,issuePlatformOrder,requestPlatformExit,destroyPlatform} from "./building-platforms.ts";
+import {platformSpec,issuePlatformOrder,requestPlatformExit,destroyPlatform,cancelPlatformOrder} from "./building-platforms.ts";
 /** Original fortress work and garrison mechanics shared by both game modes. */
 import type {GameEntity} from "./world.ts";
 import {worldToCell,tileAt,worldPositionForCell,isDiggableTerrain,type WorldGrid,type WorldPoint} from "./grid.ts";
@@ -263,7 +263,10 @@ function groundExit(grid:WorldGrid,unit:GameEntity,building:GameEntity) {
 }
 
 export function requestGarrisonExit(grid:WorldGrid,entities:GameEntity[],unit:GameEntity):boolean {
- if(unit.platformTravel)return ["exit","exit-wait"].includes(unit.platformTravel.phase);
+ if(unit.platformTravel){
+  if(["waiting","gate"].includes(unit.platformTravel.phase))return cancelPlatformOrder(grid,unit);
+  return ["exit","exit-wait"].includes(unit.platformTravel.phase);
+ }
  const platformBuilding=unit.platformId&&entities.find(e=>e.id===unit.garrisonId);
  if(platformBuilding)return requestPlatformExit(unit,platformBuilding);
  if(unit.garrisonEntryPoint)return false;

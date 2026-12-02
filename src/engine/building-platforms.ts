@@ -3,7 +3,7 @@
 import type {GameEntity} from "./world.ts";
 import {spatialBuildingGeometry,type Point3D,type BuildingPlatformSpec} from "./building-geometry.ts";
 import {TILE_WIDTH,TILE_HEIGHT,worldToCell,worldPositionForCell,tileAt,type WorldPoint,type WorldGrid} from "./grid.ts";
-import {clearMovementOrder,installRoute,routeToExact,repairInvalidPosition} from "./movement.ts";
+import {advanceUnitRoute,unitMovementBudget,visitSegmentCells,clearMovementOrder,installRoute,routeToExact,repairInvalidPosition} from "./movement.ts";
 import {canGarrisonClass} from "./special-buildings.ts";
 import {resetCombatTarget} from "./battle.ts";
 
@@ -35,44 +35,52 @@ export function buildingPlatform(building:GameEntity):BuildingPlatform|undefined
 }
 const same=(a:WorldPoint,b:WorldPoint)=>Math.abs(a.x-b.x)<1e-6&&Math.abs(a.y-b.y)<1e-6;
 const dist=(a:WorldPoint,b:WorldPoint)=>Math.hypot(a.x-b.x,a.y-b.y);
-const key=(p:WorldPoint)=>p.x+":"+p.y;
+const key=(p:WorldPoint)=>Math.floor(p.x/TILE_WIDTH)+":"+Math.floor(p.y/TILE_HEIGHT);
 function nearest(cells:readonly Point3D[],p:WorldPoint):Point3D|undefined{
   return [...cells].sort((a,b)=>dist(a,p)-dist(b,p)||a.y-b.y||a.x-b.x)[0];
 }
-function blocked(platform:BuildingPlatform,entities:readonly GameEntity[],except:GameEntity,includeQueuedDestinations=true):Set<string>{
+function blocked(platform:BuildingPlatform,entities:readonly GameEntity[],except:GameEntity,includeQueuedDestinations=true,includeSwept=true):Set<string>{
   const result=new Set<string>();
   for(const other of entities){
     if(other===except||other.kind!=="unit"||other.health<=0)continue;
-    if(other.platformId===platform.id&&other.heightZ===platform.height){const p=nearest(platform.cells,other);if(p)result.add(key(p));}
+    if(other.platformId===platform.id&&other.heightZ===platform.height)result.add(key(other));
     const travel=other.platformTravel;
     if(travel?.buildingId!==platform.buildingId)continue;
-    if(travel.destination&&(includeQueuedDestinations||travel.phase!=="waiting"))result.add(key(travel.destination));
-    if(["enter","roof","exit"].includes(travel.phase))for(const p of travel.route)if(p.z===platform.height)result.add(key(p));
+    if(travel.destination&&(includeQueuedDestinations||travel.phase!=="waiting"&&!(travel.phase==="roof"&&!travel.route.length)))result.add(key(travel.destination));
+    if(includeSwept&&other.platformId===platform.id&&["enter","roof","exit"].includes(travel.phase)){
+      let from:WorldPoint=other;
+      for(const p of travel.route){
+        if(p.z!==platform.height)continue;
+        // Reserve the entire swept segment, including diagonal corner cells.
+        visitSegmentCells(from,p,TILE_WIDTH,TILE_HEIGHT,(col,row)=>{result.add(col+":"+row);return true;});
+        from=p;
+      }
+    }
   }
   return result;
 }
-/** Four-neighbour navigation on the roof. Never take a shortcut through a wall
- * or another occupied/reserved cell. A route is also reserved until consumed. */
-export function platformRoute(platform:BuildingPlatform,from:WorldPoint,to:Point3D,reserved:ReadonlySet<string>):Point3D[]|null{
-  const start=nearest(platform.cells,from);
-  if(!start||!platform.cells.some(p=>same(p,to))||reserved.has(key(to)))return null;
-  const byKey=new Map(platform.cells.map(p=>[key(p),p])),q=[start],parent=new Map<string,string|undefined>([[key(start),undefined]]);
-  for(let i=0;i<q.length;i++){
-    const p=q[i]!;
-    if(same(p,to)){
-      const route:Point3D[]=[];let k:string|undefined=key(p);
-      while(k!==undefined){route.unshift(byKey.get(k)!);k=parent.get(k);}
-      if(same(from,start))route.shift();
-      return route;
-    }
-    for(const [dx,dy] of [[TILE_WIDTH,0],[-TILE_WIDTH,0],[0,TILE_HEIGHT],[0,-TILE_HEIGHT]]){
-      const k=key({x:p.x+dx!,y:p.y+dy!}),next=byKey.get(k);
-      if(!next||parent.has(k)||reserved.has(k))continue;
-      parent.set(k,key(p));q.push(next);
-    }
-  }
-  return null;
+/** Small local grid of the elevated surface. Use the same A*, diagonal
+ * clearance and route smoothing as ordinary terrain, without touching ground. */
+function roofGrid(platform:BuildingPlatform,reserved:ReadonlySet<string>){
+  const minCol=Math.min(...platform.cells.map(p=>Math.floor(p.x/TILE_WIDTH)));
+  const minRow=Math.min(...platform.cells.map(p=>Math.floor(p.y/TILE_HEIGHT)));
+  const columns=Math.max(...platform.cells.map(p=>Math.floor(p.x/TILE_WIDTH)))-minCol+1;
+  const rows=Math.max(...platform.cells.map(p=>Math.floor(p.y/TILE_HEIGHT)))-minRow+1;
+  const valid=new Set(platform.cells.map(key));
+  const grid:WorldGrid={columns,rows,tileWidth:TILE_WIDTH,tileHeight:TILE_HEIGHT,heightStep:0,tiles:Array.from({length:columns*rows},(_,i)=>{
+    const col=i%columns,row=Math.floor(i/columns),k=(col+minCol)+":"+(row+minRow);
+    return {col,row,terrain:"sand",elevation:0,walkable:valid.has(k)&&!reserved.has(k),buildable:false};
+  })};
+  const origin={x:minCol*TILE_WIDTH,y:minRow*TILE_HEIGHT};
+  return {grid,local:(p:WorldPoint)=>({x:p.x-origin.x,y:p.y-origin.y}),absolute:(p:WorldPoint):Point3D=>({x:p.x+origin.x,y:p.y+origin.y,z:platform.height})};
 }
+export function platformRoute(platform:BuildingPlatform,from:WorldPoint,to:Point3D,reserved:ReadonlySet<string>):Point3D[]|null{
+  if(!platform.cells.length||to.z!==platform.height)return null;
+  const surface=roofGrid(platform,reserved);
+  const route=routeToExact(surface.grid,surface.local(from),surface.local(to));
+  return route?.map(surface.absolute)??null;
+}
+
 function resetOrders(unit:GameEntity):void{
   clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.stanceReturnTarget=undefined;
   unit.moatWorkTargetId=undefined;unit.moatWorkMode=undefined;unit.miningTargetId=undefined;unit.miningProgress=undefined;unit.miningTunnel=undefined;
@@ -119,8 +127,15 @@ export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:Ga
     const {unavailable,targets}=freeTargets(platform,entities,unit);
     if(unit.platformId===platform.id){
       if(!desired)continue;
-      const target=nearest(targets,desired);if(!target)continue;
-      const route=platformRoute(platform,unit,target,unavailable);if(!route)continue;
+      // A crossing reservation is temporary, not a reason to redirect a
+      // click to an unrelated nearby cell. Keep the requested destination
+      // and wait for a safe route, just like ground movement behind a gate.
+      const occupiedGoals=blocked(platform,entities,unit,true,false);
+      const possible=platform.cells.filter(p=>!same(p,platform.landing)&&!occupiedGoals.has(key(p)));
+      const precise:Point3D={...desired,z:platform.height};
+      const target=possible.some(p=>key(p)===key(precise))?precise:nearest(possible,desired);
+      if(!target)continue;
+      const route=platformRoute(platform,unit,target,unavailable)??[];
       resetOrders(unit);unit.platformTravel={buildingId:building.id,phase:"roof",route,destination:target};
       unit.garrisonTargetId=building.id;accepted++;continue;
     }
@@ -152,23 +167,21 @@ export function cancelPlatformOrder(grid:WorldGrid,unit:GameEntity):boolean{
   if(["waiting","gate"].includes(t.phase)){abortApproach(grid,unit);return true;}
   if(t.phase==="exit-wait"){unit.platformTravel=undefined;unit.garrisonTargetId=undefined;return true;}
   if(t.phase==="roof"){
-    // Stop at the next already reserved roof cell, not mid-edge.
-    t.route=t.route.slice(0,1);t.destination=t.route[0];return false;
+    unit.platformTravel=undefined;unit.garrisonTargetId=undefined;return true;
   }
   // When crossing a reserved roof edge, finish it
   // before accepting another command, rather than snapping to another cell.
   return false;
 }
-function walkRoof(unit:GameEntity,route:Point3D[],delta:number):boolean{
-  let budget=(unit.moveSpeed??76)*.65*Math.max(0,delta);
-  while(route.length&&budget>1e-8){
-    const p=route[0]!,dx=p.x-unit.x,dy=p.y-unit.y,d=Math.hypot(dx,dy);
-    const step=Math.min(budget,d),a=d<1e-8?1:step/d;
-    unit.x+=dx*a;unit.y+=dy*a;budget-=step;
-    if(d-step>1e-8)break;
-    unit.x=p.x;unit.y=p.y;route.shift();
-  }
-  return route.length===0;
+function walkRoof(unit:GameEntity,platform:BuildingPlatform,route:Point3D[],reserved:ReadonlySet<string>,delta:number):boolean{
+  const surface=roofGrid(platform,reserved);
+  // Adapt the persisted platform waypoints to the shared movement integrator.
+  // Never set the ground movement order fields while garrisoned.
+  const cursor={...surface.local(unit),moveTarget:route[0]&&surface.local(route[0]),movementQueue:route.slice(1).map(surface.local)};
+  const result=advanceUnitRoute(surface.grid,cursor,unitMovementBudget(unit,delta));
+  const p=surface.absolute(cursor);unit.x=p.x;unit.y=p.y;
+  route.splice(0,route.length,...(cursor.moveTarget?[cursor.moveTarget,...cursor.movementQueue].map(surface.absolute):[]));
+  return result==="arrived";
 }
 /** Preserve the original keep-loss rule: occupants fall back to valid ground.
  * Reserve distinct cells and cancel all platform orders atomically. */
@@ -226,7 +239,13 @@ export function advancePlatforms(grid:WorldGrid,entities:GameEntity[],delta:numb
       travel.route=roofRoute;travel.phase="exit";
     }
     if(!["roof","exit"].includes(travel.phase))continue;
-    const finished=walkRoof(unit,travel.route,delta);
+    const unavailable=blocked(platform,entities,unit,false);
+    if(travel.phase==="roof"&&!travel.route.length&&travel.destination&&!same(unit,travel.destination)){
+      const route=platformRoute(platform,unit,travel.destination,unavailable);
+      if(!route)continue;
+      travel.route=route;
+    }
+    const finished=walkRoof(unit,platform,travel.route,unavailable,delta);
     if(finished){
       if(travel.phase==="exit"){
         const approach=worldToCell(grid,platform.approach);

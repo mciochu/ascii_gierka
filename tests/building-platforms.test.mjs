@@ -141,3 +141,76 @@ test("old mid-stair saves migrate to flat roof travel without losing their unit"
  const r=restoreGameSession(cp,0),u=own(r,"archers").find(e=>e.id===unit.id);
  assert.equal(u.heightZ,75);assert.equal(u.platformId,p.id);assert.equal(u.platformTravel,undefined);assert.equal(u.health,unit.health);
 });
+
+test("roof and ground use identical speed, smooth diagonal routing and exact sub-cell targets",async()=>{
+ const {platformRoute,issuePlatformOrder,advancePlatforms}=await import("../src/engine/building-platforms.ts");
+ const {advanceUnitRoute,unitMovementBudget,installRoute}=await import("../src/engine/movement.ts");
+ const cp=fresh().checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),lord=cp.entities.find(e=>e.side===0&&e.type==="lord");
+ const grid=createScenarioGrid(scenario),p=buildingPlatform(keep);
+ for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+ const from={x:lord.x,y:lord.y},goal={x:keep.x+43,y:keep.y-56,z:75};
+ const route=platformRoute(p,from,goal,new Set());
+ assert.deepEqual(route,[goal],"clear roof permits direct diagonal movement");
+ const g={columns:8,rows:8,tileWidth:25,tileHeight:25,heightStep:0,tiles:Array.from({length:64},(_,i)=>({col:i%8,row:Math.floor(i/8),terrain:"sand",elevation:0,walkable:true,buildable:false}))};
+ const origin={x:keep.x-100,y:keep.y-100};
+ const ground={x:from.x-origin.x,y:from.y-origin.y,moveSpeed:lord.moveSpeed};
+ installRoute(ground,[{x:goal.x-origin.x,y:goal.y-origin.y}]);
+ assert.equal(issuePlatformOrder(grid,cp.entities,[lord],keep,goal),1);
+ for(let i=0;i<100;i++){
+  const before={x:lord.x,y:lord.y};
+  const budget=unitMovementBudget(ground,.05);
+  const result=advanceUnitRoute(g,ground,budget);
+  advancePlatforms(grid,cp.entities,.05);
+  assert.ok(Math.hypot(lord.x-origin.x-ground.x,lord.y-origin.y-ground.y)<1e-8);
+  assert.ok(Math.hypot(lord.x-before.x,lord.y-before.y)<=budget+1e-8);
+  assert.equal(lord.heightZ,75);
+  if(result==="arrived")break;
+ }
+ assert.deepEqual([lord.x,lord.y],[goal.x,goal.y]);assert.equal(lord.platformTravel,undefined);
+});
+
+test("roof path smoothing respects occupied cells and diagonal corner reservations",async()=>{
+ const {platformRoute}=await import("../src/engine/building-platforms.ts");
+ const {visitSegmentCells}=await import("../src/engine/movement.ts");
+ const keep=own(fresh(),"keep")[0],p=buildingPlatform(keep);
+ const a=p.cells[0],b=p.cells.at(-1),blocked=p.cells[1];
+ const key=p=>Math.floor(p.x/25)+":"+Math.floor(p.y/25);
+ const reserved=new Set([key(blocked)]);
+ const route=platformRoute(p,a,b,reserved);
+ assert.ok(route?.length>1);
+ let from=a;
+ for(const next of route){
+  assert.ok(visitSegmentCells(from,next,25,25,(col,row)=>!reserved.has(col+":"+row)));
+  from=next;
+ }
+ assert.deepEqual(from,b);
+});
+
+test("two simultaneous roof orders reserve all swept cells, not just the endpoints",async()=>{
+ const {issuePlatformOrder,advancePlatforms}=await import("../src/engine/building-platforms.ts");
+ const cp=fresh().checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),lord=cp.entities.find(e=>e.side===0&&e.type==="lord"),archer=cp.entities.find(e=>e.side===0&&e.type==="archers"),p=buildingPlatform(keep);
+ const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+ const a=p.cells[0],b=p.cells[5],c=p.cells[30],d=p.cells[35];
+ Object.assign(lord,a);
+ Object.assign(archer,c,{platformId:p.id,garrisonId:keep.id,garrisonType:"keep",heightZ:75});
+ assert.equal(issuePlatformOrder(grid,cp.entities,[lord],keep,d),1);
+ assert.equal(issuePlatformOrder(grid,cp.entities,[archer],keep,b),1);
+ for(let i=0;i<100;i++){
+  advancePlatforms(grid,cp.entities,.05);
+  assert.notEqual(Math.floor(lord.x/25)+":"+Math.floor(lord.y/25),Math.floor(archer.x/25)+":"+Math.floor(archer.y/25));
+ }
+ assert.deepEqual([lord.x,lord.y],[d.x,d.y]);
+ assert.equal(lord.platformTravel,undefined);
+});
+
+test("roof order waits for a crossing soldier instead of redirecting the requested destination",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],lord=own(s,"lord")[0];
+ let t=0;s.command(0,{type:"garrison",ids:[archer.id],building:keep.id});
+ for(let i=0;i<350;i++){s.advance(t+=100,["a","b"]);if(own(s,"archers")[0].heightZ===75)break;}
+ assert.equal(own(s,"archers")[0].heightZ,75);
+ const goal={x:keep.x+37.5,y:keep.y+12.5};
+ s.command(0,{type:"garrison",ids:[lord.id],building:keep.id,point:goal});
+ assert.deepEqual(own(s,"lord")[0].platformTravel.destination,{...goal,z:75});
+ for(let i=0;i<100;i++)s.advance(t+=100,["a","b"]);
+ const moved=own(s,"lord")[0];assert.deepEqual([moved.x,moved.y],[goal.x,goal.y]);assert.equal(moved.platformTravel,undefined);
+});

@@ -2,7 +2,7 @@ import {platformSpec} from "./building-platforms.ts";
 /** Original DOMINIUM battle simulation; UI and transport are adapters. */
 import type {GameEntity} from "./world.ts";
 import {worldToCell,type WorldGrid} from "./grid.ts";
-import {advanceUnitRoute,tickMovementOrder,installRoute,enqueueMovementOrder,planMovementRoute,MovementCrowd} from "./movement.ts";
+import {advanceUnitRoute,unitMovementBudget,tickMovementOrder,installRoute,enqueueMovementOrder,planMovementRoute,MovementCrowd} from "./movement.ts";
 import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance,combatElevation} from "./unit-ai.ts";
 import {advanceFireSystem,canCatchFire,igniteFire,type FireSystemState} from "./fire-system.ts";
 import {advanceProjectile,projectileDuration,projectilePointAt} from "./projectiles.ts";
@@ -61,7 +61,7 @@ export function resetCombatTarget(unit: GameEntity): void {
 export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeconds: number, crowd: MovementCrowd<GameEntity>, allowPlan: () => boolean): void {
   if (unit.health <= 0 || unit.garrisonId || (!unit.moveTarget && !unit.movementOrders?.length)) return;
   const before = { x: unit.x, y: unit.y };
-  const budget = (unit.moveSpeed ?? 92) * deltaSeconds;
+  const budget = unitMovementBudget(unit,deltaSeconds);
   if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId && !unit.miningTargetId) {
     tickMovementOrder(grid, unit, budget, deltaSeconds, allowPlan);
   } else {

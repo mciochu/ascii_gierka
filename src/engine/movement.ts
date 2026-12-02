@@ -5,27 +5,35 @@ const clamp = (x:number,min:number,max:number):number => Math.max(min,Math.min(m
 
 /** Exact grid traversal (supercover), including both cells at diagonal corners.
  * No sampling gaps; work is proportional to the number of crossed cells. */
-export function walkableSegment(grid:WorldGrid,from:WorldPoint,to:WorldPoint):boolean {
-  const start=worldToCell(grid,from), end=worldToCell(grid,to);
-  if(!start||!end||!start.walkable||!end.walkable)return false;
-  let x=start.col,y=start.row;
+export function visitSegmentCells(from:WorldPoint,to:WorldPoint,tileWidth:number,tileHeight:number,visit:(col:number,row:number)=>boolean):boolean {
+  let x=Math.floor(from.x/tileWidth),y=Math.floor(from.y/tileHeight);
+  const endX=Math.floor(to.x/tileWidth),endY=Math.floor(to.y/tileHeight);
+  if(!visit(x,y))return false;
   const dx=to.x-from.x,dy=to.y-from.y,sx=Math.sign(dx),sy=Math.sign(dy);
-  const stepX=dx===0?Infinity:grid.tileWidth/Math.abs(dx);
-  const stepY=dy===0?Infinity:grid.tileHeight/Math.abs(dy);
-  let tx=dx===0?Infinity:((sx>0?(x+1):x)*grid.tileWidth-from.x)/dx;
-  let ty=dy===0?Infinity:((sy>0?(y+1):y)*grid.tileHeight-from.y)/dy;
-  while(x!==end.col||y!==end.row){
-    // Once an axis has reached the endpoint cell, do not step beyond it.
-    if(x===end.col)tx=Infinity;
-    if(y===end.row)ty=Infinity;
+  const stepX=dx===0?Infinity:tileWidth/Math.abs(dx);
+  const stepY=dy===0?Infinity:tileHeight/Math.abs(dy);
+  let tx=dx===0?Infinity:((sx>0?(x+1):x)*tileWidth-from.x)/dx;
+  let ty=dy===0?Infinity:((sy>0?(y+1):y)*tileHeight-from.y)/dy;
+  while(x!==endX||y!==endY){
+    if(x===endX)tx=Infinity;
+    if(y===endY)ty=Infinity;
     if(Math.abs(tx-ty)<1e-10){
-      if(!tileAt(grid,x+sx,y)?.walkable||!tileAt(grid,x,y+sy)?.walkable)return false;
+      if(!visit(x+sx,y)||!visit(x,y+sy))return false;
       x+=sx;y+=sy;tx+=stepX;ty+=stepY;
     }else if(tx<ty){x+=sx;tx+=stepX;}
     else{y+=sy;ty+=stepY;}
-    if(!tileAt(grid,x,y)?.walkable)return false;
+    if(!visit(x,y))return false;
   }
   return true;
+}
+
+export function walkableSegment(grid:WorldGrid,from:WorldPoint,to:WorldPoint):boolean {
+  return visitSegmentCells(from,to,grid.tileWidth,grid.tileHeight,(col,row)=>!!tileAt(grid,col,row)?.walkable);
+}
+
+/** Same movement speed and distance budget on every horizontal surface. */
+export function unitMovementBudget(unit:{moveSpeed?:number},deltaSeconds:number):number{
+  return (unit.moveSpeed??92)*Math.max(0,deltaSeconds);
 }
 
 export function smoothRoute(grid:WorldGrid,start:WorldPoint,route:readonly WorldPoint[]):WorldPoint[]{

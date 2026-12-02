@@ -109,6 +109,21 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
      front=true;for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;box(a,Y-.10,a+.12,Y,h,h+5,S);box(X-.10,b,X,b+.12,h,h+5,S);}front=false;
    }deck=h;
  };
+ const dome=(cx:number,cy:number,rx:number,ry:number,z:number,rise:number,c:number)=>{
+   const n=16,levels=5;
+   for(let j=0;j<levels;j++){
+     const a=j*Math.PI/(2*levels),b=(j+1)*Math.PI/(2*levels);
+     for(let i=0;i<n;i++){
+       const t=i*2*Math.PI/n,T=(i+1)*2*Math.PI/n;
+       const v=(q:number,s:number)=>[cx+rx*Math.cos(q)*Math.cos(s),cy+ry*Math.sin(q)*Math.cos(s),z+rise*Math.sin(s)] as const;
+       poly("roof",[v(t,a),v(T,a),v(T,b),v(t,b)],shade(c,Math.round(16*Math.sin((t+T)/2)+j*3-12)),true);
+     }
+   }
+ };
+ const archFace=(x:number,X:number,y:number,z:number,h:number)=>{
+   const mid=(x+X)/2,r=(X-x)/2;
+   poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.60],...Array.from({length:7},(_,i)=>[mid+r*Math.cos(i*Math.PI/6),y,z+h*.60+h*.40*Math.sin(i*Math.PI/6)] as const),[x,y,z+h*.60]],D);
+ };
  const field=(c:number)=>{top(.04,.04,.96,.96,.2,shade(c,-30));for(let i=0;i<6;i++)top(.12,.12+i*.135,.88,.17+i*.135,.5,c);};
  const barrel=(x:number,y:number,z=0)=>cylinder(x,y,.075,.075,z,z+u*.13,W,8);
  const tent=(x:number,y:number,X:number,Y:number,h=u*.32,c=A)=>{gable(x,y,X,Y,0,h,c);};
@@ -153,13 +168,30 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    for(let j=0;j<7;j++)for(let i=0;i<7;i++)top(.04+i*.13,.04+j*.13,.04+(i+1)*.13,.04+(j+1)*.13,u*.045+.1,shade(S,((i*17+j*31)%17)-8));
    break;}
 
- case "chapel":case "church":case "cathedral":{
-   const h=u*(type==="cathedral"?.43:.34);
-   house(.13,.12,.87,.79,h,R,true);door(.40,.60,.79,h*.76);
-   if(type!=="chapel"){stone(.37,.68,.63,.94,h*1.35);gable(.37,.68,.63,.94,h*1.35,h*1.65,R);cross(.50,.81,h*1.65);}
-   else cross(.50,.45,h+u*.16);
-   if(type==="cathedral"){stone(.08,.66,.29,.94,h*1.10);stone(.71,.66,.92,.94,h*1.10);gable(.08,.66,.29,.94,h*1.10,h*1.44,R);gable(.71,.66,.92,.94,h*1.10,h*1.44,R);}
-   break;}
+ case "chapel":{
+   const h=u*.47,rx=.36,ry=.36;
+   cylinder(.5,.5,rx,ry,0,h,S,16);archFace(.36,.64,.86,0,h*.78);
+   cylinder(.5,.5,.40,.40,h,h+u*.065,S,16);
+   dome(.5,.5,.39,.39,h+u*.065,u*.29,0xbfb5a0);cross(.50,.50,h+u*.355);break;}
+ case "church":{
+   const h=u*.47;
+   stone(.15,.08,.85,.82,h);gable(.12,.06,.88,.84,h,h+u*.25,R);
+   cylinder(.5,.69,.34,.25,0,h*.89,S);archFace(.36,.64,.94,0,h*.69);
+   dome(.5,.69,.34,.25,h*.89,u*.25,0xbba465);
+   for(const x of [.13,.71]){box(x,.36,x+.16,.90,0,h*.48,S);gable(x,.36,x+.16,.90,h*.48,h*.65,R);}
+   cross(.50,.69,h*.89+u*.25);break;}
+ case "cathedral":{
+   const h=u*.54;
+   stone(.23,.10,.77,.91,h);stone(.08,.27,.92,.73,h);
+   gable(.20,.08,.80,.93,h,h+u*.20,R);
+   gable(.06,.25,.94,.75,h,h+u*.17,R);
+   cylinder(.5,.48,.28,.28,h,h+u*.07,S,16);
+   dome(.5,.48,.29,.29,h+u*.07,u*.26,0xbda667);cross(.50,.48,h+u*.33);
+   cylinder(.5,.77,.25,.19,0,h*.73,S,16);archFace(.40,.60,.96,0,h*.60);
+   dome(.5,.77,.25,.19,h*.73,u*.17,0xbda667);
+   cylinder(.77,.48,.20,.20,0,h*.78,S,12);archFace(.70,.84,.68,0,h*.62);
+   dome(.77,.48,.20,.20,h*.78,u*.15,0xbda667);break;}
+
  case "inn":{
    const h=u*.50;stone(.10,.12,.90,.90,h);door(.16,.33,.90,u*.25);
    for(const x of [.43,.59,.75])fy(x,x+.09,.90,u*.20,u*.33,D,"detail");
@@ -239,23 +271,72 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    barrel(.25,.70);barrel(.48,.70);barrel(.72,.70);chimney(.60,.24,h+u*.08);
    break;}
 
- case "bowyer":shed(.09,.09,.90,.70,u*.31);rack();poly("detail",[[.22,.71,u*.08],[.36,.71,u*.24],[.50,.71,u*.08],[.36,.71,u*.19]],A);break;
- case "poleturner":shed(.09,.09,.88,.67,u*.31);rack();for(let i=0;i<3;i++)beam(.17+i*.20,.79,.30+i*.20,.79,0,u*.34,A);break;
- case "blacksmith":stone(.08,.08,.61,.66,u*.29);gable(.08,.08,.61,.66,u*.29,u*.45,R);chimney(.39,.20,u*.34);crate(.66,.62,.18,0,u*.10,M);circle(.77,.33,.13,.13,.1,0xb35e35);break;
- case "armourer":house(.08,.08,.88,.68,u*.32,R,true);rack();for(const x of [.25,.50,.75])poly("detail",[[x-.06,.72,u*.21],[x+.06,.72,u*.21],[x+.05,.72,u*.12],[x,.72,u*.07],[x-.05,.72,u*.12]],M);break;
- case "tanner":shed(.09,.09,.91,.62,u*.31);rack(.13,.76,.85);fy(.22,.76,.76,u*.07,u*.23,0x9c7047,"detail");break;
+ case "bowyer":{
+   shed(.07,.08,.93,.91,u*.40,0x829049);box(.10,.62,.40,.81,0,u*.13,W);
+   // Bow limb and string on the visible front.
+   poly("detail",[[.42,.84,u*.12],[.57,.84,u*.34],[.72,.84,u*.12],[.57,.84,u*.29]],A);
+   fy(.43,.71,.84,u*.12,u*.13,D,"detail");break;}
+ case "poleturner":{
+   shed(.07,.08,.93,.91,u*.40,0x788746);
+   box(.13,.62,.52,.78,0,u*.15,W);
+   for(let i=0;i<3;i++)beam(.17+i*.22,.83,.31+i*.22,.83,0,u*.34,A);break;}
+ case "blacksmith":{
+   shed(.07,.08,.93,.91,u*.40,0x7d8643);stone(.14,.20,.42,.49,u*.25);
+   door(.20,.36,.49,u*.17);chimney(.23,.30,u*.41);
+   box(.56,.64,.81,.82,0,u*.11,M);box(.61,.67,.76,.79,u*.11,u*.16,shade(M,-25));
+   circle(.29,.44,.07,.07,u*.25+.1,0xb35e35);break;}
+ case "armourer":{
+   shed(.07,.08,.93,.91,u*.40,0x888943);
+   rack(.14,.83,.86);
+   for(const x of [.29,.50,.71])poly("detail",[[x-.06,.83,u*.21],[x+.06,.83,u*.21],[x+.05,.83,u*.12],[x,.83,u*.07],[x-.05,.83,u*.12]],M);
+   for(const x of [.10,.76])beam(x,.87,x+.10,.87,0,u*.39,W);
+   break;}
+ case "tanner":{
+   shed(.07,.08,.93,.91,u*.40,0x4c743f);
+   rack(.13,.83,.85);fy(.22,.76,.83,u*.07,u*.23,0x9c7047,"detail");
+   cylinder(.24,.57,.10,.10,0,u*.13,W);circle(.24,.57,.08,.08,u*.13+.1,0x66503c);break;}
+
  case "mercenary-post":case "mercenary-camp":{
    hipRoof(.07,.08,.93,.91,u*.06,u*.46,0x896a4d);
    for(const x of [.11,.86])for(const y of [.12,.84])beam(x,y,.5,.5,0,u*.41,A);
    for(let i=0;i<3;i++)crate(.22+i*.22,.78,.13,0,u*.10,W);break;}
 
  case "engineer-guild":shed(.08,.09,.92,.69,u*.32);post(.20,.78,0,u*.36);post(.78,.78,0,u*.36);beam(.20,.78,.78,.78,0,u*.36);beam(.78,.78,.20,.78,0,u*.36);break;
- case "diggers-guild":house(.10,.08,.68,.69,u*.30,T);circle(.77,.77,.15,.13,.15,D);beam(.67,.76,.87,.76,0,u*.30,W);break;
- case "stables":shed(.08,.08,.92,.55,u*.34);fence(.08,.56,.92,.94);for(const x of [.20,.42,.64,.82])post(x,.58,0,u*.16);break;
- case "dog-kennel":fence();shed(.12,.13,.86,.49,u*.25);for(let i=0;i<5;i++)post(.15+i*.17,.87,0,u*.23);break;
- case "apothecary":house(.09,.09,.90,.69,u*.33,G,true);for(const x of [.20,.45,.70])crate(x,.76,.15,0,u*.07,G);cross(.76,.70,u*.22);break;
+ case "diggers-guild":{
+   const h=u*.47;stone(.08,.09,.92,.70,h);door(.39,.60,.70,u*.29);plankRoof(.13,.14,.87,.65,h+.1);
+   rim(.08,.09,.92,.70,h,u*.06);
+   for(const x of [.10,.32,.54,.76])box(x,.09,x+.13,.17,h,h+u*.10,S);
+   for(const x of [.12,.82])post(x,.91,0,u*.19);
+   poly("roof",[[.08,.67,h*.75],[.92,.67,h*.75],[.92,.94,u*.22],[.08,.94,u*.22]],T,true);
+   break;}
+ case "stables":{
+   const h=u*.37;box(.10,.11,.90,.86,0,h,W);
+   fy(.21,.43,.86,0,h*.78,D,"door");fy(.57,.79,.86,0,h*.78,D,"door");
+   for(const x of [.11,.43,.76])post(x,.86,0,h);
+   gable(.07,.08,.93,.93,h,h+u*.25,0xc0ad8e);
+   for(let i=0;i<4;i++){const x=.08+i*.21;beam(x,.89,x+.16,.89,0,h*.55,W);}
+   break;}
+ case "dog-kennel":{
+   const h=u*.44;
+   for(const x of [.12,.83])for(const y of [.12,.83])post(x,y,0,h);
+   for(let i=0;i<7;i++){const x=.12+i*.115;post(x,.84,0,h,M);post(.84,x,0,h,M);}
+   for(let i=0;i<5;i++){const x=.09+i*.17;box(x,.08,x+.15,.92,h,h+u*.035,W);}
+   break;}
+ case "apothecary":{
+   const h=u*.45;stone(.08,.10,.92,.79,h);
+   box(.15,.14,.45,.44,h,h+u*.22,0xc2af8b);box(.55,.21,.79,.49,h,h+u*.18,0xc2af8b);
+   door(.22,.40,.79,u*.26);for(const x of [.52,.75])crate(x,.82,.13,0,u*.08,G);
+   barrel(.18,.86);post(.57,.87,0,u*.27);
+   poly("roof",[[.50,.79,u*.32],[.87,.79,u*.32],[.87,.94,u*.23],[.50,.94,u*.23]],T,true);
+   break;}
+
  case "well":cylinder(.5,.5,.31,.31,0,u*.19,S);circle(.5,.5,.23,.23,u*.19+.1,0x315563);post(.15,.44,0,u*.46);post(.79,.44,0,u*.46);beam(.15,.44,.79,.44,u*.46,u*.46);break;
- case "water-pot":cylinder(.5,.5,.37,.37,0,u*.44,0x996c49);circle(.5,.5,.27,.27,u*.44+.1,0x416b7a);break;
+ case "water-pot":{
+   cylinder(.5,.5,.37,.37,0,u*.54,0x996c49);circle(.5,.5,.29,.29,u*.54+.1,0x416b7a);
+   for(const [x,y] of [[.11,.16],[.80,.16],[.80,.80]])post(x,y,0,u*.69,W);
+   post(.13,.78,0,u*.60);post(.31,.78,0,u*.60);
+   for(let i=0;i<6;i++)fy(.13,.36,.81,u*.06+i*u*.085,u*.085+i*u*.085,W,"detail");
+   break;}
  case "oil-cauldron":case "braizer":cylinder(.5,.5,.30,.30,0,u*.24,M);circle(.5,.5,.24,.24,u*.24+.1,type==="braizer"?0xc76632:D);break;
  case "good":case "good-things":top(.07,.07,.93,.93,.1,G);top(.43,.08,.57,.92,.2,S);top(.08,.43,.92,.57,.2,S);for(const x of [.22,.78])for(const y of [.22,.78])cylinder(x,y,.12,.12,0,u*.15,G,8);break;
  case "bad":case "bad-things":post(.25,.32,0,u*.65);post(.72,.32,0,u*.65);beam(.25,.32,.72,.32,u*.65,u*.65);beam(.52,.32,.52,.32,u*.65,u*.40,D);break;

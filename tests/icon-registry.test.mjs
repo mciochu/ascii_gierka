@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {ICON_REGISTRY,resolveIcon,CATEGORY_ICONS} from "../src/ui/action-icons.ts";
+import {MATCH_BUILDINGS,MATCH_UNITS,createMatchStock} from "../src/engine/game-definitions.ts";
+import {BUILD_CATEGORIES} from "../src/engine/build-catalog.ts";
+import {SIEGE_MACHINES} from "../src/engine/siege.ts";
+test("one explicit SVG registry covers all game entities, categories and static UI",()=>{
+ for(const id of Object.keys(MATCH_BUILDINGS))assert.ok(resolveIcon("building:"+id).known,id);
+ for(const id of BUILD_CATEGORIES.flatMap(c=>c.items.map(i=>i.id)))assert.ok(resolveIcon(id).known,id);
+ for(const id of [...Object.keys(MATCH_UNITS),...Object.keys(SIEGE_MACHINES),"lord","dogs","villagers","cavalry","scouts","raiders","priests","messengers"])assert.ok(resolveIcon("unit:"+id).known,id);
+ for(const id of [...Object.keys(createMatchStock()),"food"])assert.ok(resolveIcon("res:"+id).known,id);
+ for(const c of BUILD_CATEGORIES)assert.ok(CATEGORY_ICONS[c.id],c.id);
+ const html=readFileSync("index.html","utf8");
+ for(const [,id] of html.matchAll(/data-hud-icon="([^"]+)"/g))assert.ok(resolveIcon(id).known,id);
+ assert.equal(resolveIcon("not-a-real-icon").known,false);
+ assert.equal(resolveIcon("cmd:castle").path, CATEGORY_ICONS.castle);
+ assert.notEqual(resolveIcon("ui:gate-open").path,resolveIcon("ui:gate-close").path);
+ assert.notEqual(resolveIcon("ui:stand-ground").path,resolveIcon("cmd:stop").path);
+ assert.equal(new Set(Object.values(ICON_REGISTRY)).size,Object.keys(ICON_REGISTRY).length);
+});

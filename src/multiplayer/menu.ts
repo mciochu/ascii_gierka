@@ -1,3 +1,4 @@
+import {createActionIcon} from "../ui/action-icons";
 import { LobbyClient, LobbyRequestError, normalizeCode, type LobbySession, type RoomSummary } from "./client";
 import {SCENARIO_CATALOG,type ScenarioId,type ScenarioConfig} from "../maps/session-scenarios";
 import { generateNickname, loadNickname, saveNickname, validNickname } from "./profile";
@@ -36,7 +37,7 @@ export function installMultiplayerMenu() {
     for(const r of publicRooms.slice(roomPage*pageSize,(roomPage+1)*pageSize)){
       const row=document.createElement("li");row.className="mp-room-row";
       const names=document.createElement("span"), name=document.createElement("strong"), host=document.createElement("small");
-      name.textContent=r.name;host.textContent="♜ "+r.host;names.append(name,host);
+      name.textContent=r.name;host.replaceChildren(createActionIcon("unit:lord"),document.createTextNode(" "+r.host));names.append(name,host);
       const occupancy=document.createElement("span");occupancy.className="mp-occupancy";occupancy.textContent=r.players+"/"+r.capacity;
       const button=document.createElement("button");button.type="button";button.className="mp-secondary";button.dataset.roomCode=r.code;
       button.textContent=r.players>=r.capacity?"Pełny":"Dołącz";button.disabled=busy||r.players>=r.capacity;
@@ -73,7 +74,7 @@ export function installMultiplayerMenu() {
     members.replaceChildren();
     for(let i=0;i<r.capacity;i++){
       const p=r.players[i],row=document.createElement("li");row.className="mp-member"+(p?"":" vacant");
-      const icon=document.createElement("span");icon.className="mp-avatar";icon.textContent=p?(p.id===r.hostId?"♜":"⚑"):"＋";
+      const icon=document.createElement("span");icon.className="mp-avatar";icon.append(createActionIcon(p?(p.id===r.hostId?"unit:lord":"ui:flag"):"cmd:plus"));
       const label=document.createElement("span");label.className="mp-member-name";
       const name=document.createElement("strong");name.textContent=p?p.nick:"Wolne miejsce";
       const meta=document.createElement("small");meta.textContent=p?(p.id===r.hostId?"Gospodarz":"Gracz")+(p.id===r.selfId?" · Ty":""):"Oczekiwanie na gracza";

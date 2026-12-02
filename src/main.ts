@@ -6,7 +6,7 @@ import {garrisonCapacity} from "./engine/battle";
 import {takeGameRuntime} from "./runtime/game-runtime";
 import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
-import {createActionIcon} from "./ui/action-icons";
+import {createActionIcon,hydrateIcons} from "./ui/action-icons";
 import {SessionWorld} from "./rendering/session-world";
 import {supportedBuild,sessionBuildingId,renderSessionInspector} from "./ui/session-inspector";
 import {MATCH_BUILDINGS,MATCH_UNITS,foodTotal,type MatchSnapshot,type MatchCommand,type Resource} from "./engine/game-definitions";
@@ -556,7 +556,7 @@ function renderSelectionPanel(): void {
     if (hud.dataset.mobilePanel === "selected") {
       contextTitle.textContent = "BRAK ZAZNACZENIA";
       contextSubtitle.textContent = "DOTKNIJ OBIEKT NA MAPIE, ABY ZOBACZYĆ JEGO SZCZEGÓŁY";
-      contextContent.innerHTML = '<div class="empty-context"><span>⚑</span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub żołnierza na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';
+      contextContent.innerHTML = '<div class="empty-context"><span data-hud-icon="ui:select"></span><b>Nic nie zaznaczono</b><p>Dotknij budynku lub żołnierza na mapie. Tutaj pojawią się jego informacje i dostępne rozkazy.</p></div>';hydrateIcons(contextContent);
     } else {
       renderBuildCategory();
     }
@@ -1058,7 +1058,8 @@ function toggleFlatten(): void {
 function openDialog(title: string, kicker: string, html: string): void {
   dialogTitle.textContent = title;
   dialogKicker.textContent = kicker;
-  dialogContent.innerHTML = html;
+  dialogContent.innerHTML = html;hydrateIcons(dialogContent);
+  for(const button of dialogContent.querySelectorAll<HTMLButtonElement>("[data-dialog-action]")){const id=({slower:"cmd:minus",faster:"cmd:plus",flatten:"ui:view-flat",hud:"ui:hud-hide",save:"ui:save",load:"ui:load",menu:"ui:exit"} as Record<string,string>)[button.dataset.dialogAction!];if(id){if(["slower","faster"].includes(button.dataset.dialogAction!))button.replaceChildren(createActionIcon(id));else button.prepend(createActionIcon(id));}}
   dialogOverlay.hidden = false;
   document.querySelector<HTMLButtonElement>("#dialog-close")?.focus();
 }
@@ -1350,7 +1351,7 @@ function togglePause(): void {
 
     if(!gameRuntime.pause){setStatus("Czas meczu kontroluje serwer.");return;}
     applySessionSnapshot(gameRuntime.pause(!paused));
-    const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.querySelector("span")?.replaceChildren(createActionIcon(paused?"play":"pause"));const small=button.querySelector("small");if(small)small.textContent=paused?"WZNÓW":"PAUZA";button.classList.toggle("paused",paused);}
+    const button=document.querySelector<HTMLButtonElement>("#pause-button");if(button){button.querySelector("span")?.replaceChildren(createActionIcon(paused?"cmd:play":"cmd:pause"));const small=button.querySelector("small");if(small)small.textContent=paused?"WZNÓW":"PAUZA";button.classList.toggle("paused",paused);}
     updateSelection();setStatus(paused?"Symulacja zatrzymana.":"Symulacja wznowiona.");return;
 
 }
@@ -1692,9 +1693,10 @@ async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>
  commandTail=task;await task;
 }
 function installHudIcons(){
- for(const button of document.querySelectorAll<HTMLButtonElement>("[data-category]"))button.querySelector("span")?.replaceChildren(createActionIcon(button.dataset.category!));
- for(const [id,key] of Object.entries({"undo-button":"ui:undo","demolish-button":"hammer","rank-button":"ui:ranking","diplomacy-button":"ui:diplomacy","options-button":"ui:settings","book-button":"ui:report","pause-button":"pause"}))document.querySelector("#"+id+" span")?.replaceChildren(createActionIcon(key));
- for(const [id,key] of Object.entries({build:"castle",selected:"ui:select",manage:"ui:report",map:"ui:map"}))document.querySelector('#mobile-dock [data-mobile-panel="'+id+'"] span')?.replaceChildren(createActionIcon(key));
+ hydrateIcons();
+ for(const button of document.querySelectorAll<HTMLButtonElement>("[data-category]"))button.querySelector("span")?.replaceChildren(createActionIcon("cmd:"+button.dataset.category!));
+ for(const [id,key] of Object.entries({"undo-button":"ui:undo","demolish-button":"ui:demolish","rank-button":"ui:ranking","diplomacy-button":"ui:diplomacy","options-button":"ui:settings","book-button":"ui:report","pause-button":"pause"}))document.querySelector("#"+id+" span")?.replaceChildren(createActionIcon(key));
+ for(const [id,key] of Object.entries({build:"cmd:castle",selected:"ui:select",manage:"ui:report",map:"ui:map"}))document.querySelector('#mobile-dock [data-mobile-panel="'+id+'"] span')?.replaceChildren(createActionIcon(key));
  for(const el of document.querySelectorAll<HTMLElement>(".resource-symbol")){const id=el.nextElementSibling?.querySelector("b")?.id.replace("-value","");if(id){el.replaceChildren(createActionIcon("res:"+id));const parent=el.parentElement!;parent.tabIndex=0;parent.setAttribute("role","button");parent.addEventListener("click",renderReports);parent.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();renderReports();}});}}
 }
 function initializeSession():void{

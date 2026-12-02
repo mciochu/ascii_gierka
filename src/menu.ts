@@ -1,3 +1,4 @@
+import {hydrateIcons} from "./ui/action-icons";
 import "./style.css";
 import "./menu.css";
 import "./multiplayer/menu.css";
@@ -11,6 +12,7 @@ try{removeRetiredSaves(window.localStorage);}catch{/* Unavailable browser storag
 import { TERRAIN_RGB } from "./engine/minimap";
 import { initializeMapOne, createMapOneGrid } from "./maps/map-01";
 
+hydrateIcons();
 const menu=document.querySelector<HTMLElement>("#start-menu")!;
 const home=document.querySelector<HTMLElement>("#start-home")!;
 const maps=document.querySelector<HTMLElement>("#start-maps")!;

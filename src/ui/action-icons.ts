@@ -1,7 +1,6 @@
 import {RESOURCE_ICONS,UNIT_ICONS,HUD_ICONS} from "./hud-icons.ts";
-import {buildingIconPath} from "./building-icons.ts";
-// Inline SVG keeps HUD icons independent of installed fonts; the world remains ASCII.
-const shapes:Record<string,string>={
+import {BUILDING_ICON_PATHS,buildingIconPath} from "./building-icons.ts";
+export const CONTROL_ICONS:Readonly<Record<string,string>>={
  castle:"M3 21V7h4V3h4v4h2V3h4v4h4v14H3m6 0v-6a3 3 0 0 1 6 0v6",
  wall:"M2 5h20v15H2zM2 10h20M2 15h20M7 5v5m10-5v5m-5 0v5M7 15v5m10-5v5",
  gate:"M3 21V3h18v18M7 21V11a5 5 0 0 1 10 0v10M10 9v12m4-12v12",
@@ -24,11 +23,29 @@ const shapes:Record<string,string>={
  ladder:"M6 2v20M18 2v20M6 6h12M6 12h12M6 18h12",
  pause:"M8 4v16M16 4v16", play:"M7 4l14 8-14 8z", town:"M2 21V11l5-4 5 4v10m0 0V6l5-4 5 4v15M4 21h18"
 };
-const exact:Record<string,string>={"✋":"stop","➶":"move","■":"stop","♜":"shield","⚔":"weapons","＋":"plus","−":"minus","×":"close","╫":"gate","↘":"move","⚒":"hammer","Ⅱ":"pause","▶":"play","⌑":"siege","⟟":"siege","▰":"siege","▣":"siege",archers:"bow",crossbowmen:"bow","arab-archers":"bow","horse-archers":"horse",knights:"horse",spearmen:"spear",pikemen:"spear",laddermen:"ladder",engineers:"hammer",miners:"hammer"};
-export function createActionIcon(id:string,fallback="weapons"):SVGSVGElement{
- const building=buildingIconPath(id);
- const explicit=id.startsWith("res:")?RESOURCE_ICONS[id.slice(4)]:id.startsWith("ui:")?HUD_ICONS[id.slice(3)]:UNIT_ICONS[id];
- const key=exact[id]??(/wall|crenellation/.test(id)?"wall":/gate|bridge/.test(id)?"gate":/moat/.test(id)?"water":/tower|keep|barracks/.test(id)?"castle":/chapel|church|cathedral/.test(id)?"church":/stockpile|granary|armory/.test(id)?"storage":/hovel|house|inn/.test(id)?"house":/market/.test(id)?"market":/fire|tar|brazier/.test(id)?"fire":/stairs|ladder/.test(id)?"ladder":/stables|horse/.test(id)?"horse":shapes[id]?id:fallback);
- const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("class","action-icon");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.7");svg.setAttribute("stroke-linecap","square");svg.setAttribute("stroke-linejoin","miter");
- const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",building??explicit??shapes[key]??shapes.weapons!);if(building)svg.classList.add("building-icon");svg.append(path);return svg;
+
+export const CATEGORY_ICONS=Object.freeze(Object.fromEntries(["castle","industry","agriculture","town","weapons","food"].map(id=>[id,CONTROL_ICONS[id]!])));
+export const ICON_REGISTRY=Object.freeze({...Object.fromEntries(Object.entries(BUILDING_ICON_PATHS).map(([id,path])=>["building:"+id,path])),...Object.fromEntries(Object.entries(RESOURCE_ICONS).map(([id,path])=>["res:"+id,path])),...Object.fromEntries(Object.entries(UNIT_ICONS).map(([id,path])=>["unit:"+id,path])),...Object.fromEntries(Object.entries(HUD_ICONS).map(([id,path])=>["ui:"+id,path])),...Object.fromEntries(Object.entries(CONTROL_ICONS).map(([id,path])=>["cmd:"+id,path]))});
+export function resolveIcon(id:string):{path:string;known:boolean;building:boolean}{
+ const qualified=Object.hasOwn(ICON_REGISTRY,id)?ICON_REGISTRY[id]:undefined;
+ const building=id.startsWith("building:")?buildingIconPath(id.slice(9)):buildingIconPath(id);
+ const path=qualified??building??(Object.hasOwn(UNIT_ICONS,id)?UNIT_ICONS[id]:undefined)??(Object.hasOwn(CONTROL_ICONS,id)?CONTROL_ICONS[id]:undefined);
+ return {path:path??HUD_ICONS.unknown!,known:!!path,building:!!building||id.startsWith("building:")};
 }
+const templates=new Map<string,SVGSVGElement>();
+// Every call receives its own DOM node; only immutable SVG templates are cached.
+export function createActionIcon(id:string,_legacyCategory?:string):SVGSVGElement{
+ const cached=templates.get(id);if(cached)return cached.cloneNode(true) as SVGSVGElement;
+ const icon=resolveIcon(id);
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("focusable","false");svg.setAttribute("class","action-icon"+(icon.building?" building-icon":""));
+ svg.setAttribute("data-icon-id",id);if(!icon.known)svg.setAttribute("data-icon-missing",id);
+ svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.55");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");
+ const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",icon.path);svg.append(path);templates.set(id,svg);return svg.cloneNode(true) as SVGSVGElement;
+}
+export function hydrateIcons(root:ParentNode=document):void{
+ for(const el of root.querySelectorAll<HTMLElement>("[data-hud-icon]")){
+ const id=el.dataset.hudIcon!;if(el.firstElementChild?.getAttribute("data-icon-id")===id)continue;el.replaceChildren(createActionIcon(id));
+ }
+}
+export function iconMarkup(id:string):string{return createActionIcon(id).outerHTML;}

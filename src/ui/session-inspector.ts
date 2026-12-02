@@ -27,7 +27,7 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  const buttons:HTMLButtonElement[]=[],details:HTMLElement[]=[],controls:HTMLElement[]=[];
  const tabs=document.createElement("button");tabs.type="button";tabs.className="session-detail-toggle";tabs.hidden=true;tabs.onclick=()=>{tabs.blur();ui.tab=ui.tab==="actions"?"details":"actions";paginate();};info.insertBefore(tabs,pager);
  const detailGrid=document.createElement("div");detailGrid.className="session-detail-grid";panel.append(detailGrid);
- function detail(name:string,value:string|number){const cell=document.createElement("div"),k=document.createElement("small"),v=document.createElement("b");k.textContent=name;v.textContent=String(value);cell.append(k,v);details.push(cell);}
+ function detail(name:string,value:string|number,icon?:string){const cell=document.createElement("div"),k=document.createElement("small"),v=document.createElement("b");k.textContent=name;if(icon)k.prepend(createActionIcon(icon));v.textContent=String(value);cell.append(k,v);details.push(cell);}
  const qty=(n:number|undefined)=>String(Math.round((n??0)*100)/100);
  function paginate(){
   tabs.hidden=details.length===0;tabs.textContent=ui.tab==="details"?"Rozkazy":"Dane";tabs.setAttribute("aria-label",ui.tab==="details"?"Pokaż rozkazy":"Pokaż szczegóły");tabs.setAttribute("aria-pressed",String(ui.tab==="details"));
@@ -36,40 +36,40 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
   ui[key]=Math.max(0,Math.min(ui[key],count-1));actions.hidden=showDetails;detailGrid.hidden=!showDetails;
   actions.replaceChildren(...buttons.slice(ui.page*5,ui.page*5+5));detailGrid.replaceChildren(...details.slice(ui.detailPage*4,ui.detailPage*4+4));
   for(const control of controls)control.hidden=showDetails;
-  pager.replaceChildren();if(count>1){for(const [title,delta] of [["‹",-1],["›",1]] as const){const b=document.createElement("button");b.type="button";b.textContent=title;b.setAttribute("aria-label",delta<0?"Poprzednia strona":"Następna strona");b.disabled=ui[key]+delta<0||ui[key]+delta>=count;b.onclick=()=>{b.blur();ui[key]+=delta;paginate();};pager.append(b);if(delta===-1)pager.append(`${ui[key]+1}/${count}`);}}
+  pager.replaceChildren();if(count>1){for(const [,delta] of [["‹",-1],["›",1]] as const){const b=document.createElement("button");b.type="button";b.append(createActionIcon(delta<0?"ui:left":"ui:right"));b.setAttribute("aria-label",delta<0?"Poprzednia strona":"Następna strona");b.disabled=ui[key]+delta<0||ui[key]+delta>=count;b.onclick=()=>{b.blur();ui[key]+=delta;paginate();};pager.append(b);if(delta===-1)pager.append(`${ui[key]+1}/${count}`);}}
  }
 
  function button(icon:string,name:string,fn:()=>void,off=false,tag?:string,reason="Brak wymaganych zasobów lub pracowników.",price?:ActionCost){
   const b=document.createElement("button");b.type="button";b.title=name+(disabled?" · Rozgrywka wstrzymana lub zakończona.":off?" · "+reason:"");b.disabled=disabled||off;b.setAttribute("aria-label",b.title);
-  const glyph=document.createElement("span"),text=document.createElement("small");glyph.append(createActionIcon(tag??icon));text.textContent=name;b.append(glyph,text);if(price){const cost=document.createElement("div");renderCost(cost,price,own.stock);b.append(cost);b.title+=" · "+costText(price);b.setAttribute("aria-label",b.title);}if(disabled||off){const hint=document.createElement("small");hint.className="session-action-reason";hint.textContent=disabled?"Wstrzymano":price&&reason.includes("Brakuje:")?(reason.includes("Brak chłopów")?"Brak chłopów i zasobów":"Brak zasobów"):reason==="Brak wymaganych zasobów lub pracowników."?"Brak zasobów":reason;b.append(hint);}b.addEventListener("click",()=>{b.blur();fn();});
+  const glyph=document.createElement("span"),text=document.createElement("small");glyph.append(createActionIcon(tag?"unit:"+tag:icon));text.textContent=name;b.append(glyph,text);if(price){const cost=document.createElement("div");renderCost(cost,price,own.stock);b.append(cost);b.title+=" · "+costText(price);b.setAttribute("aria-label",b.title);}if(disabled||off){const hint=document.createElement("small");hint.className="session-action-reason";hint.textContent=disabled?"Wstrzymano":price&&reason.includes("Brakuje:")?(reason.includes("Brak chłopów")?"Brak chłopów i zasobów":"Brak zasobów"):reason==="Brak wymaganych zasobów lub pracowników."?"Brak zasobów":reason;b.append(hint);}b.addEventListener("click",()=>{b.blur();fn();});
   if(tag)b.dataset.netRecruit=tag;buttons.push(b);paginate();return b;
  }
  const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs").slice(0,64);
  const single=units.length===1&&selection.length===1?units[0]:undefined;
- const unitRecord=single&&snapshot.entities.find(e=>e.id===single.id);if(unitRecord)label.prepend(createActionIcon(unitRecord.type));
+ const unitRecord=single&&snapshot.entities.find(e=>e.id===single.id);if(unitRecord)label.prepend(createActionIcon("unit:"+unitRecord.type));
  if(unitRecord?.miningTargetId){label.textContent="Podkop · "+Math.floor((unitRecord.miningProgress??0)/12*100)+"%";}
  if(unitRecord?.crownRemaining){label.textContent="Przejście po murze · "+unitRecord.crownRemaining+" pól";}
  if(unitRecord?.siegeBuildRemaining||unitRecord?.siegeJobId){label.textContent="Budowa machiny · "+(unitRecord.siegeBuildRemaining?Math.ceil(unitRecord.siegeBuildRemaining)+" s":"inżynier zajęty");return;}
- if(single?.unitClass==="engineers"){for(const [id,spec] of Object.entries(SIEGE_MACHINES))button(id,spec.label,()=>send({type:"construct-siege",engineer:single.id,machine:id as SiegeMachine}),!!shortageMessage(siegeCost(id as SiegeMachine),own.stock),undefined,shortageMessage(siegeCost(id as SiegeMachine),own.stock),siegeCost(id as SiegeMachine));}
- if(units.length){button("✋","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("➶","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["■","Utrzymaj pozycję","stand-ground"],["♜","Obronna","defensive"],["⚔","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
+ if(single?.unitClass==="engineers"){for(const [id,spec] of Object.entries(SIEGE_MACHINES))button("unit:"+id,spec.label,()=>send({type:"construct-siege",engineer:single.id,machine:id as SiegeMachine}),!!shortageMessage(siegeCost(id as SiegeMachine),own.stock),undefined,shortageMessage(siegeCost(id as SiegeMachine),own.stock),siegeCost(id as SiegeMachine));}
+ if(units.length){button("cmd:stop","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("ui:attack-move","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["ui:stand-ground","Utrzymaj pozycję","stand-ground"],["ui:stance-defensive","Obronna","defensive"],["ui:stance-aggressive","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
  const e=selection[0];if(selection.length!==1||!e||e.team!=="player")return;
  const record=snapshot.entities.find(r=>r.id===e.id);if(!record||record.kind!=="building")return;
  const rule=MATCH_BUILDINGS[record.type];if(!rule)return;
  const worksite=own.economy?.worksites.find(w=>w.id===e.id);
  const spec=specialSpec(record.type),capacity=garrisonCapacity(e);
  const health=document.createElement("span");health.dataset.sessionHealth="";health.textContent=qty(e.health)+"/"+qty(e.maxHealth)+" HP";label.replaceChildren(createActionIcon(record.type,rule.category),health);
- detail("Wytrzymałość",qty(e.health)+"/"+qty(e.maxHealth)+" HP");details[0]!.querySelector("b")!.dataset.sessionHealth="";detail("Rozmiar",(record.width??record.size)+" × "+(record.height??record.size));
- if(rule.housing)detail("Miejsca mieszkalne","+"+rule.housing);
- if(capacity)detail("Załoga",snapshot.entities.filter(u=>u.garrisonId===e.id).length+"/"+capacity);
- if(record.crenellated)detail("Blanki","Wzmocnione");if(record.gateOpen!==undefined)detail("Brama",record.gateOpen?"Otwarta":"Zamknięta");
+ detail("Wytrzymałość",qty(e.health)+"/"+qty(e.maxHealth)+" HP","ui:health");details[0]!.querySelector("b")!.dataset.sessionHealth="";detail("Rozmiar",(record.width??record.size)+" × "+(record.height??record.size),"ui:footprint");
+ if(rule.housing)detail("Miejsca mieszkalne","+"+rule.housing,"ui:housing");
+ if(capacity)detail("Załoga",snapshot.entities.filter(u=>u.garrisonId===e.id).length+"/"+capacity,"ui:population");
+ if(record.crenellated)detail("Blanki","Wzmocnione");if(record.gateOpen!==undefined)detail("Brama",record.gateOpen?"Otwarta":"Zamknięta",record.gateOpen?"ui:gate-open":"ui:gate-close");
  if(record.storageParentId)detail("Rozbudowa","+"+STORAGE_MODULE_CAPACITY+" pól");
- if(spec?.range)detail("Zasięg",Math.round(spec.range/25)+" pól");
+ if(spec?.range)detail("Zasięg",Math.round(spec.range/25)+" pól","ui:range");
  if(rule.production){
   const recipe=PRODUCTION_RECIPES[rule.production],percent=Math.min(100,Math.floor(100*(worksite?.progress??0)/recipe.cycleSeconds));
-  detail("Pracownicy",(record.workers??0)+"/"+recipe.workers);detail("Stan",record.waiting||(worksite?.enabled===false?"Wstrzymano":"Produkcja"));detail("Postęp",percent+"%");label.append(document.createTextNode(" · "+percent+"%"));detail("Produkt",STOCK_LABELS[worksite?.activeOutputVariant??record.output??recipe.output.resource]);
-  if(recipe.input)detail("Potrzebuje",STOCK_LABELS[recipe.input.resource]+" × "+recipe.input.amount);
-  for(const [id,n] of Object.entries(worksite?.inputBuffer??{}))detail("Wejście · "+STOCK_LABELS[id as Resource],qty(n));
-  for(const o of worksite?.pendingOutputs??[])detail("Gotowe · "+STOCK_LABELS[o.resource],qty(o.amount));
+  detail("Pracownicy",(record.workers??0)+"/"+recipe.workers,"ui:population");detail("Stan",record.waiting||(worksite?.enabled===false?"Wstrzymano":"Produkcja"),worksite?.enabled===false?"cmd:pause":record.waiting?"ui:warning":"ui:progress");detail("Postęp",percent+"%","ui:progress");label.append(document.createTextNode(" · "+percent+"%"));const product=worksite?.activeOutputVariant??record.output??recipe.output.resource;detail("Produkt",STOCK_LABELS[product],"res:"+product);
+  if(recipe.input)detail("Potrzebuje",STOCK_LABELS[recipe.input.resource]+" × "+recipe.input.amount,"res:"+recipe.input.resource);
+  for(const [id,n] of Object.entries(worksite?.inputBuffer??{}))detail("Wejście · "+STOCK_LABELS[id as Resource],qty(n),"res:"+id);
+  for(const o of worksite?.pendingOutputs??[])detail("Gotowe · "+STOCK_LABELS[o.resource],qty(o.amount),"res:"+o.resource);
 
  }
  if(rule.source){
@@ -81,29 +81,29 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
   }
  }
  if(worksite?.waiting)label.title=worksite.waiting;
- if(worksite&&!rule.production){detail("Pracownicy",worksite.workers+"/"+worksite.requiredWorkers);detail("Stan",worksite.waiting||(worksite.enabled?"Aktywny":"Wstrzymano"));if(record.type==="inn")detail("Piwo",qty(worksite.inputBuffer?.beer));}
+ if(worksite&&!rule.production){detail("Pracownicy",worksite.workers+"/"+worksite.requiredWorkers,"ui:population");detail("Stan",worksite.waiting||(worksite.enabled?"Aktywny":"Wstrzymano"),!worksite.enabled?"cmd:pause":worksite.waiting?"ui:warning":"ui:work-active");if(record.type==="inn")detail("Piwo",qty(worksite.inputBuffer?.beer),"res:beer");}
 
- if(worksite)button(worksite.enabled?"Ⅱ":"▶",worksite.enabled?"Wstrzymaj":"Wznów",()=>send({type:"set-worksite",building:e.id,enabled:!worksite.enabled}));
+ if(worksite)button(worksite.enabled?"cmd:pause":"cmd:play",worksite.enabled?"Wstrzymaj":"Wznów",()=>send({type:"set-worksite",building:e.id,enabled:!worksite.enabled}));
  for(const resource of OUTPUT_VARIANTS[record.type]??[])button("res:"+resource,STOCK_LABELS[resource],()=>send({type:"output",building:e.id,resource}));
- if(record.type.startsWith("gate-")||record.type==="drawbridge")button("╫",record.gateOpen?"Zamknij":"Otwórz",()=>send({type:"gate",building:e.id}));
- if(e.health<e.maxHealth){const cost=repairCost(record.type,e.health,e.maxHealth)??{},lack=shortageMessage(cost,own.stock);button("hammer","Napraw",()=>send({type:"repair",building:e.id}),!!lack,undefined,lack,cost);}
+ if(record.type.startsWith("gate-")||record.type==="drawbridge")button(record.gateOpen?"ui:gate-close":"ui:gate-open",record.gateOpen?"Zamknij":"Otwórz",()=>send({type:"gate",building:e.id}));
+ if(e.health<e.maxHealth){const cost=repairCost(record.type,e.health,e.maxHealth)??{},lack=shortageMessage(cost,own.stock);button("ui:repair","Napraw",()=>send({type:"repair",building:e.id}),!!lack,undefined,lack,cost);}
  if(rule.storage){
-  const storage=own.economy?.storages.find(s=>s.id===e.id);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" pól");for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
+  const storage=own.economy?.storages.find(s=>s.id===e.id);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" pól","cmd:storage");for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
 
-  button("＋","Rozbuduj",()=>send({type:"expand-storage",building:e.id}),own.stock.wood<STORAGE_MODULE_COST.wood||own.stock.stone<STORAGE_MODULE_COST.stone,undefined,shortageMessage(storageExpansionCost,own.stock),storageExpansionCost);
+  button("ui:expand","Rozbuduj",()=>send({type:"expand-storage",building:e.id}),own.stock.wood<STORAGE_MODULE_COST.wood||own.stock.stone<STORAGE_MODULE_COST.stone,undefined,shortageMessage(storageExpansionCost,own.stock),storageExpansionCost);
  }
  if(record.type==="market"){
   const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · "+r.buyPrice+"/"+r.sellPrice;control.append(option);}control.value=ui.resource;if(!control.value)control.selectedIndex=0;control.className="session-market-resource";const marketControls=document.createElement("div");marketControls.className="session-market-controls";marketControls.append(control);panel.prepend(marketControls);controls.push(marketControls);
   const thresholds=document.createElement("div");thresholds.className="session-market-thresholds";const buy=document.createElement("input"),sell=document.createElement("input");for(const [input,name] of [[buy,"Kup do"],[sell,"Sprzedaj ponad"]] as const){input.type="number";input.min="0";input.max=String(MARKET_TARGET_MAX);input.step="1";input.placeholder=name;input.setAttribute("aria-label",name);thresholds.append(input);}const apply=document.createElement("button");apply.textContent="Ustaw";apply.type="button";apply.disabled=disabled;thresholds.append(apply);marketControls.append(thresholds);
   function updateThresholds(){ui.resource=control.value;const t=own.economy?.marketOrders[control.value as ResourceId];buy.value=t?.buy===undefined?"":String(t.buy);sell.value=t?.sell===undefined?"":String(t.sell);}control.onchange=updateThresholds;updateThresholds();apply.onclick=()=>{if(!buy.reportValidity()||!sell.reportValidity())return;apply.blur();send({type:"set-market-order",building:e.id,resource:control.value as ResourceId,buy:buy.value===""?undefined:Number(buy.value),sell:sell.value===""?undefined:Number(sell.value)});};
   const marketButtons:{direction:"buy"|"sell";quantity:number;button:HTMLButtonElement}[]=[];
-  for(const direction of ["buy","sell"] as const)for(const quantity of [1,5] as const)marketButtons.push({direction,quantity,button:button(direction==="buy"?"＋":"−",(direction==="buy"?"Kup ":"Sprzedaj ")+quantity,()=>send({type:"trade",building:e.id,resource:control.value as Resource,quantity,direction}))});
+  for(const direction of ["buy","sell"] as const)for(const quantity of [1,5] as const)marketButtons.push({direction,quantity,button:button(direction==="buy"?"ui:buy":"ui:sell",(direction==="buy"?"Kup ":"Sprzedaj ")+quantity,()=>send({type:"trade",building:e.id,resource:control.value as Resource,quantity,direction}))});
   function updateQuotes(){for(const item of marketButtons){const resource=control.value as ResourceId,quote=marketQuote(resource,item.quantity,item.direction)??0,price=item.direction==="buy"?{gold:quote}:{[resource]:item.quantity},lack=shortageMessage(price,own.stock),b=item.button;let costs=b.querySelector<HTMLElement>(".cost-strip");if(!costs){costs=document.createElement("div");b.append(costs);}renderCost(costs,price,own.stock);b.disabled=disabled||!!lack;b.title=(item.direction==="buy"?"Kup ":"Sprzedaj ")+item.quantity+" · "+STOCK_LABELS[resource]+" · "+(item.direction==="buy"?"Koszt ":"Otrzymasz ")+quote+" złota"+(lack?" · "+lack:"");let hint=b.querySelector<HTMLElement>(".session-action-reason");if(!hint){hint=document.createElement("small");hint.className="session-action-reason";b.append(hint);}hint.hidden=!b.disabled;hint.textContent=disabled?"Wstrzymano":lack?"Brak zasobów":"";b.setAttribute("aria-label",b.title);}}
   control.onchange=()=>{updateThresholds();updateQuotes();};updateQuotes();
  }
- if(["watchtower","wall-high","wall-low","towers","tower-defense","tower-square","tower-round"].includes(record.type))button("↘","Wyprowadź załogę",()=>send({type:"release-garrison",building:e.id}));
- if(record.type==="stables"||record.type==="dog-kennel")detail(record.type==="stables"?"Konie":"Psy",(record.specialStock??0)+"/"+(spec?.capacity??4));
- if(["dog-kennel","oil-cauldron","tar-pit"].includes(record.type))button("⚒",record.type==="dog-kennel"?"Uwolnij psy":record.type==="oil-cauldron"?"Wylej olej":"Podpal",()=>send({type:"special",building:e.id}));
- if(record.type!=="keep")button("×","Rozbierz",()=>{if(confirm("Rozebrać budynek?"))send({type:"demolish",building:e.id});});
+ if(["watchtower","wall-high","wall-low","towers","tower-defense","tower-square","tower-round"].includes(record.type))button("ui:release-garrison","Wyprowadź załogę",()=>send({type:"release-garrison",building:e.id}));
+ if(record.type==="stables"||record.type==="dog-kennel")detail(record.type==="stables"?"Konie":"Psy",(record.specialStock??0)+"/"+(spec?.capacity??4),record.type==="stables"?"res:horse":"unit:dogs");
+ if(["dog-kennel","oil-cauldron","tar-pit"].includes(record.type))button(record.type==="dog-kennel"?"ui:release-dogs":record.type==="oil-cauldron"?"ui:pour-oil":"ui:ignite-pit",record.type==="dog-kennel"?"Uwolnij psy":record.type==="oil-cauldron"?"Wylej olej":"Podpal",()=>send({type:"special",building:e.id}));
+ if(record.type!=="keep")button("ui:demolish","Rozbierz",()=>{if(confirm("Rozebrać budynek?"))send({type:"demolish",building:e.id});});
  if(!buttons.length)ui.tab="details";paginate();
 }

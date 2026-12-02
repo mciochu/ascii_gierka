@@ -47,6 +47,8 @@ try{
     const failures=[];let pages=0,actions=0;
     function inspect(label){
      pages++;
+     for(const el of panel.querySelectorAll("[data-icon-missing]"))failures.push({item:item.id,label,kind:"missing-icon",id:el.dataset.iconMissing});
+     for(const el of panel.querySelectorAll(".order-grid button"))if(!el.querySelector("svg[data-icon-id]"))failures.push({item:item.id,label,kind:"no-action-svg"});
      const bounds=panel.getBoundingClientRect();
      if(panel.scrollHeight>panel.clientHeight+2||panel.scrollWidth>panel.clientWidth+2)failures.push({item:item.id,label,kind:"overflow",h:panel.clientHeight,sh:panel.scrollHeight,w:panel.clientWidth,sw:panel.scrollWidth});
      for(const el of panel.querySelectorAll("button,input,select,.session-detail-grid>div,.order-summary")){

@@ -598,3 +598,11 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 @media(min-width:761px) and (max-width:1000px) and (max-height:500px){
  .bottom-hud:has(.orders-inspector .session-market-controls:not([hidden])){height:194px;flex-basis:194px}
 }
+
+/* Icon sizing follows existing control geometry, without changing panel layout. */
+.metric-icon{display:inline-flex;align-items:center}.metric-icon .action-icon{width:12px;height:12px;margin-right:2px}.sim-clock>.metric-icon{display:none}
+.resource-symbol>.action-icon{width:18px;height:18px}.map-compass .action-icon{width:18px;height:18px}.brand-mark>.action-icon{width:20px;height:20px}
+.session-action-pager button .action-icon,.build-pager button .action-icon{width:16px;height:16px}.session-detail-grid small .action-icon,.dialog-row .action-icon{width:12px;height:12px;margin-right:3px}.dialog-actions .action-icon{width:15px;height:15px;margin-right:3px}
+@media(max-width:1000px){.metric-icon .action-icon{width:10px;height:10px;margin-right:1px}}
+
+@media(min-width:1001px){.sim-clock>.month-icon{display:inline-flex}}

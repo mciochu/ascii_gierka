@@ -32,6 +32,8 @@ test("plain walls stay clean; crenellations appear only as their separate wall a
  const plain=architecturalGeometry("wall-high",1,1);
  const upgraded=architecturalGeometry("wall-high",1,1,false,true);
  assert.ok(upgraded.surfaces.length>plain.surfaces.length);
+ assert.ok(upgraded.surfaces.slice(plain.surfaces.length).every(s=>s.vertices.some(v=>v.z>plain.height)));
+ assert.ok(plain.surfaces.every(s=>s.vertices.every(v=>v.z<=plain.height)));
  assert.equal(plain,architecturalGeometry("wall-high",1,1,false,false));
  assert.notEqual(plain,upgraded);
  assert.ok(upgraded.height>plain.height);

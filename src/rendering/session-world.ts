@@ -39,7 +39,7 @@ export class SessionWorld {
    const placement={width,height,col,row,cells,center:{x,y}};
    e.passable=rule?.passable;
    if(!reserveBuildingFootprint(g,e,placement)){e.group.destroy({children:true});return;}
-   if(type==="keep"&&record.campfire)reserveKeepCampfire(g,e);
+   if(type==="keep"&&record.campfire)reserveKeepCampfire(g,e,Math.round(record.campfire.y/g.tileHeight)-1-row-height);
    addBuildingFootprintOutline(e,g,placement);
   }
   if(e.fortificationKind)applyArchitecturalVisual(e,1,1);

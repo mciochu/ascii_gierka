@@ -215,28 +215,30 @@ export function rebuildBuildingFootprints(grid: WorldGrid, entities: FootprintEn
 }
 
 /** A separate 2x2 courtyard, facing the door on the positive Y wall.
- * Exactly one open grid row separates it from the keep. */
-export function keepCampfirePlacement(grid:WorldGrid,keep:Pick<FootprintPlacement,"col"|"row"|"width"|"height">):FootprintPlacement|null{
-  const col=keep.col+Math.floor((keep.width-1)/2),row=keep.row+keep.height+1;
+ * Three open grid rows separate it from the keep. */
+export const KEEP_CAMPFIRE_GAP=3;
+export function keepCampfirePlacement(grid:WorldGrid,keep:Pick<FootprintPlacement,"col"|"row"|"width"|"height">,gap=KEEP_CAMPFIRE_GAP):FootprintPlacement|null{
+  if(!Number.isInteger(gap)||gap<1||gap>KEEP_CAMPFIRE_GAP)return null;
+  const col=keep.col+Math.floor((keep.width-1)/2),row=keep.row+keep.height+gap;
   const fire=makePlacement(grid,col,row,{width:2,height:2},undefined,true);
   if(!fire)return null;
-  for(let dx=0;dx<2;dx++){
-    const t=tileAt(grid,col+dx,row-1);
+  for(let dy=1;dy<=gap;dy++)for(let dx=0;dx<2;dx++){
+    const t=tileAt(grid,col+dx,row-dy);
     if(!t?.walkable||!t.buildable||t.structureId||t.fortificationId||t.campfireOwner||t.keepEntranceId)return null;
   }
   return fire;
 }
-export function reserveKeepCampfire(grid:WorldGrid,keep:FootprintEntity):boolean{
+export function reserveKeepCampfire(grid:WorldGrid,keep:FootprintEntity,gap=KEEP_CAMPFIRE_GAP):boolean{
   if(keep.footprintCol===undefined||keep.footprintRow===undefined||keep.footprintWidth===undefined||keep.footprintHeight===undefined)return false;
-  const f=keepCampfirePlacement(grid,{col:keep.footprintCol,row:keep.footprintRow,width:keep.footprintWidth,height:keep.footprintHeight});
+  const f=keepCampfirePlacement(grid,{col:keep.footprintCol,row:keep.footprintRow,width:keep.footprintWidth,height:keep.footprintHeight},gap);
   if(!f)return false;
   for(const c of f.cells){
     const t=tileAt(grid,c.col,c.row)!;
     t.naturalWalkable??=t.walkable;t.naturalBuildable??=t.buildable;
     t.campfireOwner=keep.id;t.walkable=false;t.buildable=false;
   }
-  for(let dx=0;dx<2;dx++){
-    const t=tileAt(grid,f.col+dx,f.row-1)!;
+  for(let dy=1;dy<=gap;dy++)for(let dx=0;dx<2;dx++){
+    const t=tileAt(grid,f.col+dx,f.row-dy)!;
     t.naturalWalkable??=t.walkable;t.naturalBuildable??=t.buildable;
     t.keepEntranceId=keep.id;t.buildable=false;
   }
@@ -246,7 +248,7 @@ export function releaseKeepCampfire(grid:WorldGrid,keep:FootprintEntity):boolean
   if(!keep.campfire)return false;
   const col=Math.round(keep.campfire.x/grid.tileWidth)-1,row=Math.round(keep.campfire.y/grid.tileHeight)-1;
   let changed=false;
-  for(let dy=-1;dy<2;dy++)for(let dx=0;dx<2;dx++){
+  for(let dy=-KEEP_CAMPFIRE_GAP;dy<2;dy++)for(let dx=0;dx<2;dx++){
     const t=tileAt(grid,col+dx,row+dy);
     if(!t||(t.campfireOwner!==keep.id&&t.keepEntranceId!==keep.id))continue;
     delete t.campfireOwner;delete t.keepEntranceId;

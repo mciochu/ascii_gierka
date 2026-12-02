@@ -30,9 +30,9 @@ test("representative production and tower silhouettes are distinct",()=>{
 });
 test("ordinary architecture switches projection; gate changes without recreating a container",()=>{
  const root=new Container(),m=architecturalGeometry("gate-large",1,1),art=drawVectorGeometry(root,m);
- const iso=art.getLocalBounds();setVectorKeepProjection(root,true);
+ const isoMinY=art.getLocalBounds().minY;setVectorKeepProjection(root,true);
  const flat=art.getLocalBounds();assert.ok(flat.minX>=-13&&flat.maxX<=13&&flat.minY>=-13&&flat.maxY<=13);
- assert.ok(iso.minY<flat.minY);
+ assert.ok(isoMinY<flat.minY);
  replaceVectorGeometry(root,architecturalGeometry("gate-large",1,1,true));
  assert.equal(root.children.length,1);setVectorKeepProjection(root,false);root.destroy({children:true});
 });

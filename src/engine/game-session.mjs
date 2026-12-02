@@ -21,7 +21,7 @@ import {buildingCost,recruitCost,repairCost,siegeCost,storageExpansionCost,short
 import {formationDestinations} from "./movement.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "./economy-rules.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "./grid.ts";
-import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,restorePlacement,buildingAllowedTerrainForId,keepCampfirePlacement,reserveKeepCampfire,releaseKeepCampfire} from "./placement.ts";
+import {resolveFootprintPlacement,reserveBuildingFootprint,releaseBuildingFootprint,restorePlacement,buildingAllowedTerrainForId,keepCampfirePlacement,reserveKeepCampfire,releaseKeepCampfire,KEEP_CAMPFIRE_GAP} from "./placement.ts";
 import {unitCombatStats} from "./warfare.ts";
 import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,UNIT_LIMIT,MATCH_UNITS,OUTPUT_VARIANTS,canonicalBuildingId,createMatchStock} from "./game-definitions.ts";
 import {CombatSpatialIndex,canStrike} from "./unit-ai.ts";
@@ -615,7 +615,9 @@ export function createGameSession(players,now=0,options={}){
    }
    const camp=sides[b.side].economy;
    const fireTile=b.campfire&&worldToCell(grid,b.campfire);
-   if(!fireTile||fireTile.campfireOwner!==b.id){
+   const validOld=fireTile?.campfireOwner===b.id;
+   const oldGap=validOld?Math.round(b.campfire.y/grid.tileHeight)-1-b.footprintRow-b.footprintHeight:undefined;
+   if(!validOld||oldGap!==KEEP_CAMPFIRE_GAP){
     releaseKeepCampfire(grid,b);
     // Old settlements may already contain a building in this courtyard.
     // Never overwrite one or delete saved residents just to force a new layout.
@@ -624,7 +626,8 @@ export function createGameSession(players,now=0,options={}){
     if(desired&&!desired.cells.some(c=>soldiers.some(e=>worldToCell(grid,e)===tileAt(grid,c.col,c.row)))&&reserveKeepCampfire(grid,b)){
       restoreFactionCampfire(camp,b.campfire);
       arrangeCampfireResidents(camp,grid,soldiers,v=>v.status==="idle"||desired.cells.some(c=>worldToCell(grid,v)===tileAt(grid,c.col,c.row)));
-    }
+      for(const v of camp.villagers)if(v.status==="returning-to-campfire"){v.moveTarget=undefined;v.movementQueue=[];}
+    }else if(validOld&&reserveKeepCampfire(grid,b,oldGap))restoreFactionCampfire(camp,b.campfire);
    }else restoreFactionCampfire(camp,b.campfire);
    for(let dy=0;dy<b.footprintHeight;dy++)for(let dx=0;dx<b.footprintWidth;dx++){
     const t=tileAt(grid,b.footprintCol+dx,b.footprintRow+dy);if(t?.structureId===b.id)t.structureHeight=KEEP_HEIGHT;

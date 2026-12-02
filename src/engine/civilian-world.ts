@@ -35,11 +35,15 @@ export function campfireResidentSlots(grid:WorldGrid,simulation:SimulationState,
   const left=Math.round(origin.x/grid.tileWidth)-1,top=Math.round(origin.y/grid.tileHeight)-1;
   const key=(p:{x:number;y:number})=>Math.floor(p.x/grid.tileWidth)+":"+Math.floor(p.y/grid.tileHeight);
   const used=new Set<string>();
+  const occupiedAngles:number[]=[];
+  const angle=(p:{x:number;y:number})=>Math.atan2(p.y-origin.y,p.x-origin.x);
+  const remember=(p:{x:number;y:number})=>{if(Math.max(Math.abs(p.x-origin.x)/grid.tileWidth,Math.abs(p.y-origin.y)/grid.tileHeight)<=2.5)occupiedAngles.push(angle(p));};
   for(const other of simulation.villagers){
     if(other===villager||ignore.has(other.id)||other.departed)continue;
     used.add(key(other));
+    if(other.status==="idle")remember(other);
     if(other.status==="returning-to-campfire"){
-      const dest=other.movementQueue.at(-1)??other.moveTarget;if(dest)used.add(key(dest));
+      const dest=other.movementQueue.at(-1)??other.moveTarget;if(dest){used.add(key(dest));remember(dest);}
     }
   }
   for(const unit of entities)if(unit.kind==="unit"&&unit.health>0&&!unit.garrisonId)used.add(key(unit));
@@ -50,11 +54,12 @@ export function campfireResidentSlots(grid:WorldGrid,simulation:SimulationState,
       if(row!==top-r&&row!==top+1+r&&col!==left-r&&col!==left+1+r)continue;
       const t=tileAt(grid,col,row);
       if(!t?.walkable||t.structureId||t.fortificationId||t.campfireOwner||t.keepEntranceId||used.has(col+":"+row))continue;
-      // Do not fill the one-tile corridor along the entire door-facing wall.
-      if(row===top-1&&col>=left-3&&col<=left+4)continue;
+      // All sides are eligible, including the two corners facing the keep.
+      // The marked entrance corridor itself remains unoccupied.
       ring.push(worldPositionForCell(grid,col,row)!);
     }
-    ring.sort((a,b)=>Math.atan2(a.y-origin.y,a.x-origin.x)-Math.atan2(b.y-origin.y,b.x-origin.x));
+    const separation=(p:{x:number;y:number})=>occupiedAngles.length?Math.min(...occupiedAngles.map(a=>Math.acos(Math.max(-1,Math.min(1,Math.cos(angle(p)-a)))))):Math.PI;
+    ring.sort((a,b)=>separation(b)-separation(a)||angle(a)-angle(b));
     slots.push(...ring);
   }
   return slots;

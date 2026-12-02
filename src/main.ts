@@ -621,6 +621,7 @@ function findEntityAt(x:number,y:number,screen?:{x:number;y:number}):GameEntity|
   for(let i=entities.length-1;i>=0;i--){
     const e=entities[i]!;
     if(e.kind!=="building"||e.health<=0)continue;
+    if(e.campfire&&Math.abs(x-e.campfire.x)<world.grid.tileWidth&&Math.abs(y-e.campfire.y)<world.grid.tileHeight)return e;
     const f=selectionFootprint(e,world.grid);
     if(x>=f.left&&x<f.right&&y>=f.top&&y<f.bottom)return e;
   }
@@ -1649,14 +1650,42 @@ window.addEventListener("resize",resizeGameViewport);
 /** The original renderer/UI consumes server snapshots instead of running the local hudState. */
 let sessionBusy=false,sessionPolling=false,sessionEpoch=0,sessionPanelKey="",sessionFinished=false;
 let commandTail:Promise<void>=Promise.resolve(),pendingCommands=0;
-let campfireGlyph:GlyphDisplay|undefined,campfireLabel:GlyphDisplay|undefined;
+let campfireLabel:GlyphDisplay|undefined;
+const campfireViews=new Map<string,{outline:Graphics;glyph:GlyphDisplay;x:number;y:number}>();
 function renderCampfire(snapshot:MatchSnapshot):void{
  const p=snapshot.players[snapshot.self],report=p?.economy?.report;
- if(!report||p?.eliminated){campfireGlyph?.destroy();campfireLabel?.destroy();campfireGlyph=campfireLabel=undefined;return;}
+ const keeps=snapshot.entities.filter(e=>e.type==="keep"&&e.hp>0&&e.campfire);
+ const active=new Set(keeps.map(e=>e.id));
+ const legacy=snapshot.entities.find(e=>e.type==="keep"&&e.side===snapshot.self&&e.hp>0&&!e.campfire);
+ if(legacy&&report&&!p?.eliminated)active.add("legacy-"+legacy.id);
+ for(const [id,view] of campfireViews)if(!active.has(id)){view.outline.destroy();view.glyph.destroy();campfireViews.delete(id);}
+ for(const keep of keeps){
+  const {x,y}=keep.campfire!;
+  let view=campfireViews.get(keep.id);
+  if(!view){
+    const outline=new Graphics();
+    outline.label="keep-campfire:"+keep.id;
+    outline.rect(-world.grid.tileWidth,-world.grid.tileHeight,world.grid.tileWidth*2,world.grid.tileHeight*2).fill({color:0x73502d,alpha:.22}).stroke({color:keep.side===snapshot.self?0xc7b58c:0xa9796d,alpha:.78,width:1.2});
+    world.layers.details.addChild(outline);
+    const glyph=addGlyph(world.layers.details,{char:"♨",x,y,size:35,color:"#d1b16e",material:"vfx",emissive:1.35,emissiveColor:"#c77943",animated:true});
+    view={outline,glyph,x,y};campfireViews.set(keep.id,view);
+  }
+  view.outline.position.set(x,y);view.glyph.position.set(x,y);view.x=x;view.y=y;
+ }
+ const ownKeep=snapshot.entities.find(e=>e.type==="keep"&&e.side===snapshot.self&&e.hp>0);
+ if(!report||p?.eliminated||!ownKeep){campfireLabel?.destroy();campfireLabel=undefined;return;}
  const {x,y}=report.campfire;
- if(!campfireGlyph)campfireGlyph=addGlyph(world.layers.details,{char:"♨",x,y,size:35,color:"#d1b16e",material:"vfx",emissive:1.35,emissiveColor:"#c77943",animated:true});
- if(!campfireLabel)campfireLabel=addGlyph(world.layers.details,{char:"",x,y:y-44,size:13,color:"#9aa36d",weight:"bold"});
- campfireGlyph.position.set(x,y);campfireLabel.position.set(x,y-44);
+ // Legacy saves with an already built-up courtyard retain their former fire.
+ if(!ownKeep.campfire){
+   const id="legacy-"+ownKeep.id;active.add(id);
+   if(!campfireViews.has(id)){
+     const outline=new Graphics();world.layers.details.addChild(outline);
+     const glyph=addGlyph(world.layers.details,{char:"♨",x,y,size:35,color:"#d1b16e",material:"vfx",emissive:1.35,emissiveColor:"#c77943",animated:true});
+     campfireViews.set(id,{outline,glyph,x,y});
+   }
+ }
+ if(!campfireLabel)campfireLabel=addGlyph(world.layers.details,{char:"",x,y:y+39,size:13,color:"#9aa36d",weight:"bold"});
+ campfireLabel.position.set(x,y+39);
  campfireLabel.text=report.unemployed+" · "+Math.floor(report.spawnProgress*100)+"%";
 }
 function applySessionSnapshot(snapshot:MatchSnapshot):void{

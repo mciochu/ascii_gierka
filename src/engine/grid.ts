@@ -36,6 +36,9 @@ export interface GridTile {
   structureId?: string | null;
   /** Height of an opaque spatial building, above its ground plane. */
   structureHeight?: number;
+  /** Keep-owned courtyard fire and its protected walking approach. */
+  campfireOwner?:string;
+  keepEntranceId?:string;
   /** Fortification occupying this cell, if any. */
   fortificationId?: string | null;
   /** Natural terrain values restored when a building footprint is removed. */

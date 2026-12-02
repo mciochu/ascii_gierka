@@ -38,7 +38,7 @@ export function applyFortificationToTile(
 ): boolean {
   if (!entity.fortificationKind || entity.gridCol === undefined || entity.gridRow === undefined) return false;
   const tile = tileAt(grid, entity.gridCol, entity.gridRow);
-  if (!tile || tile.structureId) return false;
+  if (!tile || tile.structureId || tile.campfireOwner || tile.keepEntranceId) return false;
   const isBridge = entity.fortificationKind === "bridge" || entity.fortificationKind === "drawbridge";
   if (tile.fortificationId && tile.fortificationId !== entity.id && !isBridge) return false;
   if (entity.underlyingTerrain === undefined) entity.underlyingTerrain = tile.terrain;

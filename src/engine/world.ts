@@ -23,6 +23,7 @@ export interface GameEntity {
   id: string;
   /** Optional canonical building type for headless entities; legacy saves use id. */
   structureType?: string;
+  campfire?: {x:number;y:number};
   name: string;
   kind: EntityKind;
   description: string;

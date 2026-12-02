@@ -27,6 +27,49 @@ function routeVillagerTo(grid:WorldGrid,villager: Villager, target: { x: number;
   return true;
 }
 
+/** Free standing places around the fire, never on its four tiles or the door
+ * approach. Prefer the immediate perimeter, then expand to nearby free ground. */
+export function campfireResidentSlots(grid:WorldGrid,simulation:SimulationState,villager:Villager,entities:readonly GameEntity[]=[],ignore:ReadonlySet<string>=new Set()):{x:number;y:number}[]{
+  const origin=simulationCampfire(simulation),fire=worldToCell(grid,origin);
+  if(!fire?.campfireOwner)return [];
+  const left=Math.round(origin.x/grid.tileWidth)-1,top=Math.round(origin.y/grid.tileHeight)-1;
+  const key=(p:{x:number;y:number})=>Math.floor(p.x/grid.tileWidth)+":"+Math.floor(p.y/grid.tileHeight);
+  const used=new Set<string>();
+  for(const other of simulation.villagers){
+    if(other===villager||ignore.has(other.id)||other.departed)continue;
+    used.add(key(other));
+    if(other.status==="returning-to-campfire"){
+      const dest=other.movementQueue.at(-1)??other.moveTarget;if(dest)used.add(key(dest));
+    }
+  }
+  for(const unit of entities)if(unit.kind==="unit"&&unit.health>0&&!unit.garrisonId)used.add(key(unit));
+  const slots:{x:number;y:number}[]=[];
+  for(let r=1;r<=6;r++){
+    const ring:{x:number;y:number}[]=[];
+    for(let row=top-r;row<=top+1+r;row++)for(let col=left-r;col<=left+1+r;col++){
+      if(row!==top-r&&row!==top+1+r&&col!==left-r&&col!==left+1+r)continue;
+      const t=tileAt(grid,col,row);
+      if(!t?.walkable||t.structureId||t.fortificationId||t.campfireOwner||t.keepEntranceId||used.has(col+":"+row))continue;
+      // Do not fill the one-tile corridor along the entire door-facing wall.
+      if(row===top-1&&col>=left-3&&col<=left+4)continue;
+      ring.push(worldPositionForCell(grid,col,row)!);
+    }
+    ring.sort((a,b)=>Math.atan2(a.y-origin.y,a.x-origin.x)-Math.atan2(b.y-origin.y,b.x-origin.x));
+    slots.push(...ring);
+  }
+  return slots;
+}
+export function arrangeCampfireResidents(simulation:SimulationState,grid:WorldGrid,entities:readonly GameEntity[]=[],predicate:(v:Villager)=>boolean=()=>true):void{
+  const selected=simulation.villagers.filter(predicate),pending=new Set(selected.map(v=>v.id));
+  for(const villager of selected){
+    const target=campfireResidentSlots(grid,simulation,villager,entities,pending)[0];
+    pending.delete(villager.id);
+    if(!target)continue;
+    villager.x=target.x;villager.y=target.y;
+    villager.moveTarget=undefined;villager.movementQueue=[];
+  }
+}
+
 function routeVillagerOut(grid:WorldGrid,villager: Villager): boolean {
   const current = worldToCell(grid, villager);
   if (!current) return false;
@@ -206,7 +249,11 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       }
     }
     if (villager.status === "returning-to-campfire" && !villager.moveTarget && villager.movementQueue.length === 0) {
-      if(!routeVillagerTo(grid,villager, simulationCampfire(simulation)))defer(villager);
+      const slots=campfireResidentSlots(grid,simulation,villager,services?.entities);
+      if(worldToCell(grid,simulationCampfire(simulation))?.campfireOwner){
+        const route=routeToAny(grid,villager,slots);
+        if(route)installRoute(villager,route.length?route:[{x:villager.x,y:villager.y}]);else defer(villager);
+      }else if(!routeVillagerTo(grid,villager, simulationCampfire(simulation)))defer(villager);
     }
     if (villager.status === "leaving" && !villager.moveTarget && villager.movementQueue.length === 0) {
       if(!routeVillagerOut(grid,villager))defer(villager);
@@ -218,7 +265,7 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       if (arrived && villager.status === "leaving") villager.departed = true;
       if (arrived && villager.status === "returning-to-campfire") {
         const idlePosition = campfireIdlePosition(simulation.villagers.filter((candidate) => candidate.status === "idle").length,simulationCampfire(simulation));
-        if(worldToCell(grid,idlePosition)?.walkable&&Math.hypot(villager.x-idlePosition.x,villager.y-idlePosition.y)<=grid.tileWidth){villager.x=idlePosition.x;villager.y=idlePosition.y;}
+        if(!worldToCell(grid,simulationCampfire(simulation))?.campfireOwner&&worldToCell(grid,idlePosition)?.walkable&&Math.hypot(villager.x-idlePosition.x,villager.y-idlePosition.y)<=grid.tileWidth){villager.x=idlePosition.x;villager.y=idlePosition.y;}
         villager.status = "idle";
         villager.targetX = undefined;
         villager.targetY = undefined;

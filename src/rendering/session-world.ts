@@ -1,6 +1,6 @@
 import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuilding,createStorageBuilding,createProductionBuilding,createTownBuilding,createWatchtower,addBuildingFootprintOutline,type GameEntity,type WorldState,type TownBuildingType,type LogisticsBuildingType} from "../engine/world";
 import {specialBuildingType} from "../engine/special-buildings";
-import {releaseBuildingFootprint,reserveBuildingFootprint} from "../engine/placement";
+import {releaseBuildingFootprint,reserveBuildingFootprint,reserveKeepCampfire} from "../engine/placement";
 import {removeFortificationFromTile,setFortificationGate,type FortificationKind} from "../engine/fortifications";
 import {worldToCell,type WorldGrid} from "../engine/grid";
 import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "../engine/game-definitions";
@@ -39,6 +39,7 @@ export class SessionWorld {
    const placement={width,height,col,row,cells,center:{x,y}};
    e.passable=rule?.passable;
    if(!reserveBuildingFootprint(g,e,placement)){e.group.destroy({children:true});return;}
+   if(type==="keep"&&record.campfire)reserveKeepCampfire(g,e);
    addBuildingFootprintOutline(e,g,placement);
   }
   this.world.updateEntityVisualElevation(e);return e;

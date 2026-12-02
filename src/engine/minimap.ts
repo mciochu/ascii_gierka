@@ -89,8 +89,11 @@ export function minimapToWorld(point: WorldPoint, transform: MinimapTransform): 
 }
 
 /** The visible rectangle in projected space, including views crossing map edges. */
+export function minimapCameraCorners(transform:MinimapTransform,camera:MapCameraTransform,width:number,height:number):WorldPoint[]{
+  return [{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p=>worldToMinimap(viewportToWorld(p,camera),transform));
+}
 export function minimapCameraRect(transform: MinimapTransform, camera: MapCameraTransform, width: number, height: number) {
-  const corners=[{x:0,y:0},{x:width,y:0},{x:width,y:height},{x:0,y:height}].map(p=>worldToMinimap(viewportToWorld(p,camera),transform));
+  const corners=minimapCameraCorners(transform,camera,width,height);
   const x=Math.min(...corners.map(p=>p.x)),y=Math.min(...corners.map(p=>p.y));
   return {x,y,width:Math.max(...corners.map(p=>p.x))-x,height:Math.max(...corners.map(p=>p.y))-y};
 }

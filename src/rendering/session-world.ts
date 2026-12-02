@@ -13,6 +13,7 @@ export class SessionWorld {
  private goals=new Map<string,{x:number;y:number}>();
  private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number;z:number}>();
  constructor(private world:WorldState){}
+ find(id:string):GameEntity|undefined{return this.views.get(id);}
  private create(record:MatchEntity,self:number):GameEntity|undefined{
   const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
   const index=Number(id.slice(1));let e:GameEntity|null;
@@ -67,10 +68,8 @@ export class SessionWorld {
    // Door transfers change platform in a single authoritative tick. Never
    // interpolate XY across a wall while already showing the new height.
    if(view.kind==="unit"&&view.platformId!==record.platformId&&(view.platformId||record.platformId)){view.x=record.x;view.y=record.y;}
-   const crenellationsChanged=view.crenellated!==record.crenellated;
    view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.platformId=record.platformId;view.heightZ=record.heightZ;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;view.siegeBuildRemaining=record.siegeBuildRemaining;view.siegeJobId=record.siegeJobId;view.group.alpha=record.siegeBuildRemaining?0.55:1;
-   const gateChanged=view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen;
-   if(gateChanged||crenellationsChanged&&view.fortificationKind){if(gateChanged)setFortificationGate(this.world.grid,view,record.gateOpen!);applyArchitecturalVisual(view,1,1);this.world.updateEntityVisualElevation(view);changed=true;}
+   if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);applyArchitecturalVisual(view,1,1);this.world.updateEntityVisualElevation(view);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
   }
   if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());

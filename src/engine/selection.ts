@@ -1,5 +1,5 @@
 import { worldToViewport, viewportToWorld, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
-import {spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
+import {cameraBuildingSurfaces,spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
 import {depthSortKey,barrierKey,type DepthDescriptor} from "./depth-order.ts";
 import type { GameEntity } from "./world.ts";
 
@@ -39,13 +39,13 @@ export function unitsInsideScreenRect<T extends Selectable>(entities:readonly T[
 }
 
 /** Unit hit testing uses the visible glyph centre, not an inverse projection of the ground. */
-export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,flattened:boolean,point:WorldPoint,radius:number):T|null {
+export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,flattened:boolean,point:WorldPoint,radius:number,occluders:readonly Selectable[]=entities):T|null {
   let nearest:T|null=null,best=radius;
   for(let i=entities.length-1;i>=0;i--){
     const e=entities[i]!;
     if(e.kind!=="unit"||e.health<=0)continue;
     const p=unitScreenCenter(e,grid,camera,flattened),d=Math.hypot(p.x-point.x,p.y-point.y);
-    if(d<best&&!obscuredByKeep(e,entities,grid,camera,p)){best=d;nearest=e;}
+    if(d<best&&!obscuredByKeep(e,occluders,grid,camera,p)){best=d;nearest=e;}
   }
   return nearest;
 }
@@ -63,8 +63,8 @@ function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
 }
 function keepSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint){
  const model=keepModel(e),rise=baseRise(e,grid);
- for(const face of [...model.surfaces].reverse()){
-  if(camera.flat&&!face.topDown)continue;
+ const surfaces=cameraBuildingSurfaces(model,!!camera.flat,camera.quarter);
+ for(const face of [...surfaces.filter(s=>!s.foreground),...surfaces.filter(s=>s.foreground)].reverse()){
   if(face.kind==="foundation"||face.kind==="detail")continue;
   if(insidePolygon(p,face.vertices.map(v=>projectSpatialPoint({x:e.x+v.x,y:e.y+v.y,z:rise+v.z},camera))))return face;
  }
@@ -72,7 +72,7 @@ function keepSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:
 }
 /** Pick the foremost actual opaque surface, not the keep's ground rectangle. */
 export function pickKeepSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
- const keeps=entities.filter(isKeep).sort((a,b)=>b.x+b.y-a.x-a.y);
+ const keeps=entities.filter(isKeep).sort((a,b)=>barrierKey(b,camera.quarter)-barrierKey(a,camera.quarter));
  return keeps.find(e=>keepSurfaceHit(e,grid,camera,p))??null;
 }
 /** A click on a roof maps back to its physical XY position at that level. */
@@ -85,8 +85,8 @@ function obscuredByKeep(e:Selectable,entities:readonly Selectable[],grid:WorldGr
   if(!isKeep(b))continue;
   const face=keepSurfaceHit(b,grid,camera,p);if(!face)continue;
   const model=keepModel(b),barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
-  const key=depthSortKey({x:e.x,y:e.y,z:baseRise(e,grid)+(e.heightZ??0),platformZ:e.heightZ,platformId:e.platformId},[barrier],!!camera.flat);
-  if(key<barrierKey(barrier)+(face.foreground?.25:0))return true;
+  const key=depthSortKey({x:e.x,y:e.y,z:baseRise(e,grid)+(e.heightZ??0),platformZ:e.heightZ,platformId:e.platformId},[barrier],!!camera.flat,camera.quarter);
+  if(key<barrierKey(barrier,camera.quarter)+(face.foreground?.25:0))return true;
  }
  return false;
 }

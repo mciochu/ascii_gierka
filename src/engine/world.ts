@@ -58,6 +58,7 @@ export interface GameEntity {
   movementQueue?: { x: number; y: number }[];
   movementOrders?: { x: number; y: number }[];
   movementRetry?: number;
+  patrol?:boolean;
   movementFailures?: number;
   holdPosition?: boolean;
   stance?: UnitStance;
@@ -117,6 +118,7 @@ export interface WorldState {
   grid: WorldGrid;
   surface: TerrainSurface;
   setFlattened(flattened: boolean): void;
+  setCameraQuarter(quarter:number):void;
   /** Re-sync render-only terrain height after an entity changes map cell. */
   updateEntityVisualElevation(entity: GameEntity): void;
 }
@@ -308,6 +310,7 @@ export function createFortification(
       const rightDoor = addGlyph(group, { char: "╲", x: 3, y: 0, size: 10, color: "#bd8b55", weight: "bold", alpha: 0, material: "building" });
       rightDoor.label = "gate-open-right";
     }
+    if (kind === "wall-high") addGlyph(group, { char: "╥", x: 0, y: -5, size: 10, color: "#e0dfd0", alpha: 0.9, material: "building" });
   }
   // Fortifications occupy one 25×25 map cell; clip all custom glyphs to that cell.
   applyGlyphClipBounds(group, {
@@ -455,7 +458,7 @@ export function drawFootprintOutline(
 export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number):void{
   const type=target.structureType??target.fortificationKind;
   if(!type||type==="keep")return;
-  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated));
+  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen));
   if(!model)return;
   if(hasVectorGeometry(target.group)){replaceVectorGeometry(target.group,model);return;}
   for(const child of [...target.group.children])if(!child.label?.startsWith("footprint-outline:"))child.destroy({children:true});
@@ -533,10 +536,11 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
     const visualHeight=target.heightZ??roofHeight??(target.garrisonId?22:0);
     const rise=terrainRise+visualHeight;
     target.group.position.set(target.x, target.y);
-    if(hasVectorGeometry(target.group))setVectorKeepProjection(target.group,isFlattened,terrainRise);
+    if(hasVectorGeometry(target.group))setVectorKeepProjection(target.group,isFlattened,terrainRise,cameraQuarter);
     else setDepthDescriptor(target.group,{x:target.x,y:target.y,z:rise,platformZ:target.heightZ??roofHeight,platformId:target.platformId??(roofHeight!==undefined?target.garrisonId+":roof":undefined),id:target.id,base:target.x+target.y+(target.kind==="building"?TILE_WIDTH*.5:0)});
     setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
   };
+  let cameraQuarter=0;
   const setFlattened = (flattened: boolean): void => {
     if (flattened === isFlattened) return;
     for (const mark of elevationMarks) {
@@ -553,7 +557,7 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
     addWord(layers.details,"JELENIE "+(index+1),node.x,node.y+20,7,"#c2ad83",0.72);
   }
   surface.refresh(entities);
-  return { entities, layers, grid, surface, setFlattened, updateEntityVisualElevation };
+  return { entities, layers, grid, surface, setFlattened, setCameraQuarter:(quarter:number)=>{cameraQuarter=quarter;for(const e of entities)updateEntityVisualElevation(e);}, updateEntityVisualElevation };
 }
 
 /** One vector keep for the shared local and replicated world. */

@@ -1,3 +1,4 @@
+import {rotateMapVector} from "./grid.ts";
 import {getDepthDescriptor,depthSortKey,barrierKey} from "./depth-order.ts";
 import {
   Buffer,
@@ -181,6 +182,7 @@ export interface GlyphBatchRenderer {
   stats(): { layers: number; instances: number; uniqueGlyphs: number; capacity: number; dirtyLayerUpdates: number; skippedLayerUpdates: number };
   setView(density: GlyphDensity): void;
   setFlat(flat:boolean):void;
+  setCameraQuarter(quarter:number):void;
   setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void;
 }
 
@@ -194,7 +196,7 @@ interface AtlasData {
   dirtyEnd: number;
   temporaryCanvas: HTMLCanvasElement;
   temporaryContext: CanvasRenderingContext2D;
-  view: { density: GlyphDensity; flat:boolean };
+  view: { density: GlyphDensity; flat:boolean; quarter:number };
 }
 
 interface Transform2D {
@@ -243,7 +245,7 @@ function createAtlas(): AtlasData {
     dirtyEnd: 0,
     temporaryCanvas,
     temporaryContext,
-    view: { density: "medium", flat:false }
+    view: { density: "medium", flat:false,quarter:0 }
   };
 
   // Three fixed banks provide distinct low, standard and high-detail glyph masks.
@@ -442,7 +444,7 @@ function instanceValues(
   // map positions gain depth while letters stay upright and crisp on screen.
   const glyphScaleX = transform.scaleX;
   const glyphScaleY = transform.scaleY * (atlas.view.flat?1:2);
-  const rotation = transform.rotation - (atlas.view.flat?0:Math.PI / 4);
+  const rotation = transform.rotation - (atlas.view.flat?0:Math.PI / 4) - atlas.view.quarter*Math.PI/2;
   const cosine = Math.cos(rotation);
   const sine = Math.sin(rotation);
   const localCenterX = (clipped.left + clipped.right) * 0.5;
@@ -453,16 +455,16 @@ function instanceValues(
   // Inverse of the camera's dimetric matrix: (-√2, -√2) in map space
   // becomes a pure screen-up translation. The source clip coordinates below
   // deliberately do not include this lift, so the ground footprint stays exact.
-  const liftX = -Math.SQRT2 * visualLift * transform.scaleX;
-  const liftY = -Math.SQRT2 * visualLift * transform.scaleY;
+  const lift=rotateMapVector(-Math.SQRT2*visualLift,-Math.SQRT2*visualLift,-atlas.view.quarter);
+  const liftX=lift.x*transform.scaleX,liftY=lift.y*transform.scaleY;
   const baseX = transform.x +
     (record.offsetX * glyphScaleX + centerX) * cosine -
     (record.offsetY * glyphScaleY + centerY) * sine +
-    liftX * Math.cos(transform.rotation) - liftY * Math.sin(transform.rotation);
+    liftX;
   const baseY = transform.y +
     (record.offsetX * glyphScaleX + centerX) * sine +
     (record.offsetY * glyphScaleY + centerY) * cosine +
-    liftX * Math.sin(transform.rotation) + liftY * Math.cos(transform.rotation);
+    liftY;
   const width = (clipped.right - clipped.left) * Math.abs(glyphScaleX);
   const height = (clipped.bottom - clipped.top) * Math.abs(glyphScaleY);
 
@@ -477,6 +479,7 @@ function instanceValues(
   const alpha = Math.max(0, Math.min(1, transform.alpha));
   const materialLayerByte = materialId | (record.animated ? 128 : 0);
   const normal = record.normal;
+  const lightNormal=rotateMapVector(normal[0],normal[1],atlas.view.quarter);
   const heightValue = record.height >= 0 ? record.height : materialDefaultHeight(material);
 
   data[offset] = baseX;
@@ -499,8 +502,8 @@ function instanceValues(
   data[offset + 17] = (entityId >> 8) & 255;
   data[offset + 18] = (entityId >> 16) & 255;
   data[offset + 19] = materialLayerByte;
-  data[offset + 20] = normal[0];
-  data[offset + 21] = normal[1];
+  data[offset + 20] = lightNormal.x;
+  data[offset + 21] = lightNormal.y;
   data[offset + 22] = normal[2];
   data[offset + 23] = record.animated ? 1 : 0;
   const [emissionRed, emissionGreen, emissionBlue] = colorChannels(record.emissiveColor);
@@ -725,11 +728,11 @@ export function createGlyphBatchRenderer(
         continue;
       }
       const descriptors=children.map(child=>({child,d:getDepthDescriptor(child)}));
-      const barriers=descriptors.filter(e=>e.d.barrier).map(e=>e.d).sort((a,b)=>barrierKey(a)-barrierKey(b));
-      const cuts=[...new Set(barriers.map(barrierKey))];
+      const barriers=descriptors.filter(e=>e.d.barrier).map(e=>e.d).sort((a,b)=>barrierKey(a,atlas.view.quarter)-barrierKey(b,atlas.view.quarter));
+      const cuts=[...new Set(barriers.map(d=>barrierKey(d,atlas.view.quarter)))];
       const bands=Array.from({length:cuts.length+1},()=>[] as {child:Container;key:number}[]);
       for(const {child,d} of descriptors){
-        const key=depthSortKey(d,barriers,atlas.view.flat);
+        const key=depthSortKey(d,barriers,atlas.view.flat,atlas.view.quarter);
         if(child.zIndex!==key)child.zIndex=key;
         if(d.barrier)continue;
         let band=0;while(band<cuts.length&&key>cuts[band]!)band++;
@@ -766,6 +769,7 @@ export function createGlyphBatchRenderer(
       atlas.view={...atlas.view,flat};appearance.uFlatProjection.value=flat?1:0;
       for(const batch of batches)batch.dirty=true;
     },
+    setCameraQuarter(quarter:number):void {atlas.view.quarter=quarter;for(const batch of batches)batch.dirty=true;},
     setAppearance(terrainAmbient: number, glowIntensity: number, shimmerEnabled: boolean, timeSeconds: number): void {
       appearance.uTerrainAmbient.value = Number.isFinite(terrainAmbient) ? Math.max(0.5, Math.min(1.5, terrainAmbient)) : 1;
       appearance.uGlowIntensity.value = Number.isFinite(glowIntensity) ? Math.max(0, Math.min(1.5, glowIntensity)) : 0.85;

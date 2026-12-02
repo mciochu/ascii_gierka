@@ -1,4 +1,4 @@
-import { ISO_PROJECTION, TILE_WIDTH, TILE_HEIGHT, worldToViewport, type WorldPoint, type MapCameraTransform } from "./grid.ts";
+import { ISO_PROJECTION, rotateMapVector, TILE_WIDTH, TILE_HEIGHT, worldToViewport, type WorldPoint, type MapCameraTransform } from "./grid.ts";
 
 export type ProjectionMode = "dimetric" | "top-down";
 export interface Point3D extends WorldPoint { z: number }
@@ -36,16 +36,55 @@ export interface BuildingGeometrySpec {
   readonly platforms: readonly BuildingPlatformSpec[];
 }
 
+const cameraSurfaceCache=new WeakMap<BuildingGeometrySpec,Map<number,readonly BuildingSurface[]>>();
+
+export function cameraBuildingSurfaces(spec:BuildingGeometrySpec,flat:boolean,quarter=0):readonly BuildingSurface[]{
+  if(!flat&&(!quarter||!spec.platforms.length))return spec.surfaces;
+  let views=cameraSurfaceCache.get(spec);
+  if(!views){views=new Map();cameraSurfaceCache.set(spec,views);}
+  const key=flat?4:quarter,cached=views.get(key);
+  if(cached)return cached;
+  if(flat){
+    const surfaces=spec.surfaces.filter(s=>s.topDown).sort((a,b)=>Math.min(...a.vertices.map(v=>v.z))-Math.min(...b.vertices.map(v=>v.z)));
+    views.set(key,surfaces);return surfaces;
+  }
+  const surfaces:BuildingSurface[]=[];
+  const addRearWall=(x:number,y:number,vertices:Point3D[],fill:number)=>{
+    const normal=rotateMapVector(x,y,quarter);
+    if(normal.x+normal.y>0)surfaces.push({kind:"wall",vertices,fill,stroke:0x817052,width:.55,topDown:false});
+  };
+  const x=spec.width/2,y=spec.depth/2,h=spec.height;
+  addRearWall(-1,0,[{x:-x,y:-y,z:0},{x:-x,y,z:0},{x:-x,y,z:h},{x:-x,y:-y,z:h}],0x9c8565);
+  addRearWall(0,-1,[{x:-x,y:-y,z:0},{x,y:-y,z:0},{x,y:-y,z:h},{x:-x,y:-y,z:h}],0xb9a17c);
+  for(const s of spec.surfaces){
+    const v=s.vertices;
+    if(s.kind==="parapet"){
+      const center=v.reduce((p,n)=>({x:p.x+n.x/v.length,y:p.y+n.y/v.length}),{x:0,y:0});
+      const rotated=rotateMapVector(center.x/spec.width,center.y/spec.depth,quarter);
+      surfaces.push({...s,foreground:rotated.x+rotated.y>0});
+    }else{
+      const edgeX=v.every(p=>p.x===x),edgeY=v.every(p=>p.y===y);
+      if(!s.topDown&&(edgeX||edgeY)){
+        const normal=rotateMapVector(edgeX?1:0,edgeY?1:0,quarter);
+        if(normal.x+normal.y<0)continue;
+      }
+      surfaces.push(s);
+    }
+  }
+  views.set(key,surfaces);return surfaces;
+}
+
 /** Project a true spatial point, independently of the camera's world axes. */
 export function projectSpatialPoint(point: Point3D, camera: MapCameraTransform): WorldPoint {
   const p = worldToViewport(point, camera);
   return {x:p.x,y:p.y-(camera.flat?0:point.z*(Number.isFinite(camera.zoom)&&camera.zoom>0?camera.zoom:1))};
 }
 /** Inverse camera basis for Pixi vertices inside the already projected world root. */
-export function spatialPointOnCameraPlane(point: Point3D, mode: ProjectionMode): WorldPoint {
+export function spatialPointOnCameraPlane(point: Point3D, mode: ProjectionMode,quarter=0): WorldPoint {
   if(mode==="top-down")return {x:point.x,y:point.y};
   const displacement=point.z/(2*ISO_PROJECTION.yAxis);
-  return {x:point.x-displacement,y:point.y-displacement};
+  const lift=rotateMapVector(displacement,displacement,-quarter);
+  return {x:point.x-lift.x,y:point.y-lift.y};
 }
 
 export const KEEP_FOOTPRINT = Object.freeze({width:8,height:8});

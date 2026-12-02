@@ -100,7 +100,8 @@ test("zoom changes only world geometry; glyph identity and local dimensions are 
 test("edge-pan only follows a pointer inside the map and clears it on leave", async () => {
   const main = await readSource("../src/main.ts");
   assert.match(main, /canvas\.addEventListener\("pointerleave", \(\) => \{\s*edgePointer = null;/);
-  assert.match(main, /const insideMap = viewport\.contains\(event\.target as Node\)/);
+  assert.match(main, /const insideMap = event\.pointerType!=="touch"&&event\.target===canvas/);
+  assert.match(main, /!dialogOverlay\.hidden\) \{\s*edgePointer = null/);
   assert.match(main, /edgePointer = insideMap && event\.button === 0/);
 });
 

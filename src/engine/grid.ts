@@ -65,6 +65,7 @@ export interface MapCameraTransform {
   pivot: WorldPoint;
   zoom: number;
   flat?: boolean;
+  quarter?:number;
 }
 
 export const DEFAULT_MAP_SIDE = 200;
@@ -450,11 +451,20 @@ export const ISO_PROJECTION = Object.freeze({
   yAxis: Math.SQRT1_2 / 2
 });
 
+/** Rotate a displacement in map space before applying the fixed camera projection. */
+export function rotateMapVector(x:number,y:number,quarter=0):WorldPoint{
+  switch((quarter%4+4)%4){
+    case 1:return {x:-y,y:x};
+    case 2:return {x:-x,y:-y};
+    case 3:return {x:y,y:-x};
+    default:return {x,y};
+  }
+}
+
 /** Convert world coordinates to canvas-local screen coordinates for the 2.5D camera. */
 export function worldToViewport(point: WorldPoint, camera: MapCameraTransform): WorldPoint {
   const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
-  const dx = point.x - camera.pivot.x;
-  const dy = point.y - camera.pivot.y;
+  const {x:dx,y:dy}=rotateMapVector(point.x-camera.pivot.x,point.y-camera.pivot.y,camera.quarter);
   if(camera.flat) return {x:camera.position.x+dx*zoom,y:camera.position.y+dy*zoom};
   return {
     x: camera.position.x + (dx - dy) * ISO_PROJECTION.xAxis * zoom,
@@ -467,9 +477,9 @@ export function viewportToWorld(point: WorldPoint, camera: MapCameraTransform): 
   const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
   const screenX = (point.x - camera.position.x) / zoom;
   const screenY = (point.y - camera.position.y) / zoom;
-  if(camera.flat)return {x:camera.pivot.x+screenX,y:camera.pivot.y+screenY};
-  const dx = (screenX + 2 * screenY) * Math.SQRT1_2;
-  const dy = (-screenX + 2 * screenY) * Math.SQRT1_2;
+  const x = camera.flat ? screenX : (screenX + 2 * screenY) * Math.SQRT1_2;
+  const y = camera.flat ? screenY : (-screenX + 2 * screenY) * Math.SQRT1_2;
+  const {x:dx,y:dy}=rotateMapVector(x,y,-(camera.quarter??0));
   return {
     x: camera.pivot.x + dx,
     y: camera.pivot.y + dy
@@ -499,7 +509,8 @@ export function viewportToWorldOnTerrain(
     const tile = tileAt(grid, col + dx, row + dy);
     if (!tile) continue;
     const correction = Math.SQRT2 * Math.max(0, tile.elevation) * grid.heightStep;
-    const candidate = { x: projected.x + correction, y: projected.y + correction };
+    const offset=rotateMapVector(correction,correction,-(camera.quarter??0));
+    const candidate = { x: projected.x + offset.x, y: projected.y + offset.y };
     if (worldToCell(grid, candidate) !== tile) continue;
     const center = worldPositionForCell(grid, tile.col, tile.row)!;
     const score = (candidate.x-center.x)**2 + (candidate.y-center.y)**2;

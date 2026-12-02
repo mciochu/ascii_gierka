@@ -13,7 +13,7 @@ export const sessionBuildingId=canonicalBuildingId;
 export function supportedBuild(id:string):boolean{return id==="crenellations"||(sessionBuildingId(id)!=="keep"&&sessionBuildingId(id)!=="moat"&&Object.hasOwn(MATCH_BUILDINGS,sessionBuildingId(id)));}
 
 /** One command inspector for local and remote GameSession runtimes. */
-export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],snapshot:MatchSnapshot,send:(c:MatchCommand)=>void,attackMove:()=>void):void{
+export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],snapshot:MatchSnapshot,send:(c:MatchCommand)=>void,attackMove:()=>void,patrol:()=>void):void{
  const selectionKey=selection.map(e=>e.id).join(",");
  const prior=pages.get(panel);const ui=prior?.selection===selectionKey?prior:{selection:selectionKey,page:0,resource:"wood",tab:"actions" as const,detailPage:0,quantity:1 as const};pages.set(panel,ui);
  panel.replaceChildren();
@@ -44,14 +44,14 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
   const glyph=document.createElement("span"),text=document.createElement("small");glyph.append(createActionIcon(tag?"unit:"+tag:icon));text.textContent=name;b.append(glyph,text);if(price){const cost=document.createElement("div");renderCost(cost,price,own.stock);b.append(cost);b.title+=" · "+costText(price);b.setAttribute("aria-label",b.title);}if(disabled||off){const hint=document.createElement("small");hint.className="session-action-reason";hint.textContent=disabled?"Wstrzymano":price&&reason.includes("Brakuje:")?(reason.includes("Brak chłopów")?"Brak chłopów i zasobów":"Brak zasobów"):reason==="Brak wymaganych zasobów lub pracowników."?"Brak zasobów":reason;b.append(hint);}b.addEventListener("click",()=>{b.blur();fn();});
   if(tag)b.dataset.netRecruit=tag;buttons.push(b);paginate();return b;
  }
- const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs").slice(0,64);
+ const units=selection.filter(e=>e.team==="player"&&e.kind==="unit"&&e.unitClass!=="dogs");
  const single=units.length===1&&selection.length===1?units[0]:undefined;
  const unitRecord=single&&snapshot.entities.find(e=>e.id===single.id);if(unitRecord)label.prepend(createActionIcon("unit:"+unitRecord.type));
  if(unitRecord?.miningTargetId){label.textContent="Podkop · "+Math.floor((unitRecord.miningProgress??0)/12*100)+"%";}
  if(unitRecord?.crownRemaining){label.textContent="Przejście po murze · "+unitRecord.crownRemaining+" pól";}
  if(unitRecord?.siegeBuildRemaining||unitRecord?.siegeJobId){label.textContent="Budowa machiny · "+(unitRecord.siegeBuildRemaining?Math.ceil(unitRecord.siegeBuildRemaining)+" s":"inżynier zajęty");return;}
  if(single?.unitClass==="engineers"){for(const [id,spec] of Object.entries(SIEGE_MACHINES))button("unit:"+id,spec.label,()=>send({type:"construct-siege",engineer:single.id,machine:id as SiegeMachine}),!!shortageMessage(siegeCost(id as SiegeMachine),own.stock),undefined,shortageMessage(siegeCost(id as SiegeMachine),own.stock),siegeCost(id as SiegeMachine));}
- if(units.length){button("cmd:stop","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("ui:attack-move","Atak w ruchu",attackMove);for(const [icon,label,stance] of [["ui:stand-ground","Utrzymaj pozycję","stand-ground"],["ui:stance-defensive","Obronna","defensive"],["ui:stance-aggressive","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
+ if(units.length){button("cmd:stop","Stop",()=>send({type:"stop",ids:units.map(u=>u.id)}));button("ui:attack-move","Atak w ruchu",attackMove);button("ui:pan","Patrol",patrol);for(const [icon,label,stance] of [["ui:stand-ground","Utrzymaj pozycję","stand-ground"],["ui:stance-defensive","Obronna","defensive"],["ui:stance-aggressive","Agresywna","aggressive"]] as const)button(icon,label,()=>send({type:"stance",ids:units.map(u=>u.id),stance}));return;}
  const e=selection[0];if(selection.length!==1||!e||e.team!=="player")return;
  const record=snapshot.entities.find(r=>r.id===e.id);if(!record||record.kind!=="building")return;
  const rule=MATCH_BUILDINGS[record.type];if(!rule)return;
@@ -73,7 +73,7 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
 
  }
  if(rule.source){
-  const quantity=document.createElement("button");quantity.type="button";quantity.className="recruit-quantity";quantity.textContent="×"+ui.quantity;quantity.title="Zmień liczbę rekrutowanych jednostek (1/5)";quantity.setAttribute("aria-label",quantity.title);quantity.onclick=()=>{ui.quantity=ui.quantity===1?5:1;renderSessionInspector(panel,selection,snapshot,send,attackMove);};info.insertBefore(quantity,tabs);controls.push(quantity);
+  const quantity=document.createElement("button");quantity.type="button";quantity.className="recruit-quantity";quantity.textContent="×"+ui.quantity;quantity.title="Zmień liczbę rekrutowanych jednostek (1/5)";quantity.setAttribute("aria-label",quantity.title);quantity.onclick=()=>{ui.quantity=ui.quantity===1?5:1;renderSessionInspector(panel,selection,snapshot,send,attackMove,patrol);};info.insertBefore(quantity,tabs);controls.push(quantity);
   const remaining=Math.max(0,UNIT_LIMIT-snapshot.entities.filter(r=>r.side===snapshot.self&&r.kind==="unit").length);
   for(const [id,r] of Object.entries(MATCH_UNITS).filter(([,r])=>r.source===rule.source)){
    const unitPrice=recruitCost(id)!,max=affordableCount(unitPrice,own.stock,Math.min(remaining,Math.max(0,own.population-own.employed))),count=Math.max(1,Math.min(ui.quantity,max)),price=multiplyCost(unitPrice,count),lack=shortageMessage(price,own.stock),reason=[remaining<1?"Limit jednostek":"",own.population-own.employed<1?"Brak chłopów":"",lack].filter(Boolean).join(" · ");

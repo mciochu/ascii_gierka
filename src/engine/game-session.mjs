@@ -407,12 +407,12 @@ export function createGameSession(players,now=0,options={}){
   const s=Number.isInteger(side)?sides[side]:undefined;if(!s||s.eliminated)fail("Brak aktywnego gracza.",403);
   if(c.type==="surrender"){surrender(side);return;}
   if(paused)fail("Oczekiwanie na połączenie przeciwnika.",409);
-  if(["move","attack","stop","attack-move","stance","garrison","moat"].includes(c.type)){
-   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxOrders||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
+  if(["move","attack","stop","attack-move","patrol","stance","garrison","moat"].includes(c.type)){
+   if(!Array.isArray(c.ids)||!c.ids.length||c.ids.length>rules.maxUnits||c.ids.some(id=>typeof id!=="string"))fail("Nieprawidłowe jednostki.");
    const units=[...new Set(c.ids)].map(find);
    if(units.some(u=>!u||u.side!==side||u.kind!=="unit"||u.hp<=0))fail("Możesz sterować tylko własnym wojskiem.",403);
    if(c.type!=="stop"&&units.some(u=>u.siegeBuildRemaining>0||u.siegeJobId))fail("Jednostka zajęta budową machiny.");
-   if((c.type==="move"||c.type==="attack-move")&&!point(c.x,c.y))fail("Cel poza mapą.");
+   if((c.type==="move"||c.type==="attack-move"||c.type==="patrol")&&!point(c.x,c.y))fail("Cel poza mapą.");
    const target=c.type==="attack"?find(c.target):null;
    if(c.type==="attack"&&(!target||target.side===side||target.hp<=0||!new CombatSpatialIndex([...entities.values()]).visibleTo(grid,target,units[0].team)))fail("Nieprawidłowy cel ataku.");
    const live=[...entities.values()],stayOnGround=()=>{};
@@ -438,11 +438,15 @@ export function createGameSession(players,now=0,options={}){
     if(!u.garrisonExit)cancelCrownTravel(live,u);
     if(c.type==="stop")orderStop(u);else orderStance(u,c.stance);
    }
-   if(c.type==="move"||c.type==="attack-move"){
+   if(c.type==="move"||c.type==="attack-move"||c.type==="patrol"){
     let accepted=0;
     for(const {unit,point} of formationDestinations(grid,units,c)){
      if(!requestGarrisonExit(grid,live,unit))continue;
-     if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,stayOnGround);else orderAttackMove(unit,point,stayOnGround);
+     if(c.type==="patrol"){
+      const start={x:unit.x,y:unit.y};
+      orderMove(unit,point.x,point.y,false,stayOnGround);
+      orderMove(unit,start.x,start.y,true,stayOnGround);unit.patrol=true;
+     }else if(c.type==="move")orderMove(unit,point.x,point.y,!!c.queued,stayOnGround);else orderAttackMove(unit,point,stayOnGround);
      accepted++;
     }
     if(!accepted)fail("Brak dostępnej drogi lub zejścia z fortyfikacji.");
@@ -494,6 +498,17 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="build-line"){
    if(!["wall-high","wall-low","moat-plan"].includes(c.building))fail("Niedozwolony typ ciągu budowli.");
    const points=wallLine(grid,c.start,c.end,rules.maxOrders);if(!points.length)fail("Nieprawidłowy ciąg budowli.");
+   if(c.atomic===true){
+    const end=worldToCell(grid,c.end),last=worldToCell(grid,points.at(-1));
+    if(end!==last)fail("Linia przekracza limit pól.");
+    const stock=availableStock(s),cost=buildingCost(c.building);
+    const shortage=shortageMessage(cost,stock,points.length);if(shortage)fail(shortage);
+    const live=[...entities.values()];
+    if(live.filter(e=>e.kind==="building"&&e.side===side&&e.health>0).length+points.length>rules.maxBuildings)fail("Limit budynków.");
+    const civilians=sides.flatMap(p=>p.eliminated?[]:p.economy.villagers);
+    const own={team:teamOf(side),stock,worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory,civilians};
+    for(const p of points){const v=validateBuild(grid,live,own,hunting,c.building,p.x,p.y);if(!v.ok)fail(v.reason);}
+   }
    let placed=0,firstError;for(const p of points){try{command(side,{type:"build",building:c.building,...p});placed++;}catch(e){if(!(e instanceof MatchError))throw e;firstError=e;break;}}
    if(!placed)throw firstError;return;
   }
@@ -569,7 +584,7 @@ export function createGameSession(players,now=0,options={}){
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
  }
  function checkpoint(){
   const base=baseGridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId","structureHeight","campfireOwner","keepEntranceId"];
@@ -667,6 +682,7 @@ function validateCheckpoint(raw,scenario){
   if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();ids.add(e.id);entityById.set(e.id,e);
  }
  for(const e of cp.entities){
+  if(e.patrol!==undefined&&(e.patrol!==true||e.kind!=="unit"||!Array.isArray(e.movementOrders)||e.movementOrders.length!==2||!e.movementOrders.every(validPoint)))invalid();
   if(e.heightZ!==undefined&&(!nonnegative(e.heightZ)||e.heightZ>KEEP_HEIGHT))invalid();
   if(e.platformId!==undefined){const b=entityById.get(e.garrisonId);if(!b||b.type!=="keep"||b.side!==e.side||e.platformId!==b.id+":roof"||e.heightZ===undefined)invalid();}
   if(e.platformTravel!==undefined){

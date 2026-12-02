@@ -1,9 +1,11 @@
 import type {MatchSnapshot, MatchCommand} from "../engine/game-definitions.ts";
+export type ChatMessage={author:string;text:string};
 
 /** The browser UI consumes a session through the same contract in both modes. */
 export interface GameRuntime {
  mode:"local"|"remote";
  subscribe?(listener:(snapshot:MatchSnapshot)=>void,status?:(message:string)=>void):()=>void;
+ chat?:{send(text:string):boolean;subscribe(listener:(message:ChatMessage)=>void):()=>void};
  initial:MatchSnapshot;
  pause?(paused:boolean):MatchSnapshot;
  speed?(rate:number):number;

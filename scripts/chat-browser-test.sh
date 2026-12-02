@@ -20,11 +20,16 @@ if [[ -z "${DOMINIUM_URL:-}" ]]; then
   PORT="$port" HOST=127.0.0.1 node "$root/bin/serve.mjs" >"$DOMINIUM_TEST_OUTPUT/server.log" 2>&1 &
   pid=$!
   trap 'kill "$pid" 2>/dev/null || true' EXIT
+  ready=0
   for i in {1..30}; do
     kill -0 "$pid" 2>/dev/null || { cat "$DOMINIUM_TEST_OUTPUT/server.log"; exit 1; }
-    curl -fsS "$DOMINIUM_URL" >/dev/null && break
+    if [[ -f "$DOMINIUM_TEST_OUTPUT/server.log" ]] && grep -q '^DOMINIUM static server on ' "$DOMINIUM_TEST_OUTPUT/server.log" && curl -fsS "$DOMINIUM_URL" >/dev/null; then
+      ready=1
+      break
+    fi
     sleep 0.2
   done
+  if (( ! ready )); then cat "$DOMINIUM_TEST_OUTPUT/server.log"; exit 1; fi
   node "$runner" "$@"
 else
   exec node "$runner" "$@"

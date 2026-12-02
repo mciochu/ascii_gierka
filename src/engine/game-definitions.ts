@@ -57,6 +57,7 @@ export function createMatchStock():Stock{
  return Object.assign(stock,{gold:600,wood:340,stone:210,apples:200,bow:8,crossbow:4,spear:8,pike:4,mace:4,sword:4,leatherArmor:6,plateArmor:6,horse:2});
 }
 export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;campfire?:{x:number;y:number};output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;platformId?:string;heightZ?:number;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string;siegeBuildRemaining?:number;siegeJobId?:string;miningTargetId?:string;miningProgress?:number;crownRemaining?:number}
+export interface MatchEntity {waypoints?:{x:number;y:number}[]}
 export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;report?:{modifiers:import("./simulation.ts").PopularityModifiers;monthlyHistory:import("./simulation.ts").MonthlyReport[];fear:number;blessedShare:number;foodTypes:number;unemployed:number;spawnProgress:number;campfire:{x:number;y:number}};worksites:{id:string;enabled:boolean;productionType?:ProductionType;x:number;y:number;workers:number;requiredWorkers:number;progress:number;waiting:string;inputBuffer?:Partial<Record<ResourceId,number>>;pendingOutputs?:{resource:ResourceId;amount:number}[];activeOutputVariant?:ResourceId;oxTetherFor?:string|null}[];storages:{id:string;capacitySlots:number;usedSlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
 /** Opponent views carry zero placeholders for private economy totals and omit economy details. */
 export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
@@ -67,10 +68,10 @@ export type MatchCommand =
  | {type:"move";ids:string[];x:number;y:number;queued?:boolean}
  | {type:"attack";ids:string[];target:string}
  | {type:"stop";ids:string[]}
- | {type:"attack-move";ids:string[];x:number;y:number}
+ | {type:"attack-move"|"patrol";ids:string[];x:number;y:number}
  | {type:"stance";ids:string[];stance:"stand-ground"|"defensive"|"aggressive"}
  | {type:"build";building:string;x:number;y:number}
- | {type:"build-line";building:"wall-high"|"wall-low"|"moat-plan";start:{x:number;y:number};end:{x:number;y:number}}
+ | {type:"build-line";building:"wall-high"|"wall-low"|"moat-plan";start:{x:number;y:number};end:{x:number;y:number};atomic?:boolean}
  | {type:"recruit";unit:string;building:string;quantity?:number}
  | {type:"output";building:string;resource:Resource}
  | {type:"demolish";building:string}

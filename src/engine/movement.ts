@@ -129,14 +129,16 @@ export function installRoute(unit:MovingUnit,route:readonly WorldPoint[]):void {
 export interface OrderedUnit extends MovingUnit {
   movementOrders?:WorldPoint[];
   movementRetry?:number;
+  patrol?:boolean;
   movementFailures?:number;
 }
 export function clearMovementOrder(unit:OrderedUnit):void {
+  unit.patrol=undefined;
   unit.movementOrders=undefined;unit.movementRetry=0;unit.movementFailures=0;
   installRoute(unit,[]);
 }
 export function enqueueMovementOrder(unit:OrderedUnit,point:WorldPoint,queued:boolean):void {
-  if(!queued)clearMovementOrder(unit);
+  if(!queued||unit.patrol)clearMovementOrder(unit);
   const orders=(unit.movementOrders??=[]);
   if(orders.length<200)orders.push({x:point.x,y:point.y});
 }
@@ -158,7 +160,9 @@ export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,
     installRoute(unit,[]);unit.movementRetry=0.15;return status;
   }
   if(status==="arrived"){
-    unit.movementOrders.shift();unit.movementRetry=0;
+    const reached=unit.movementOrders.shift();
+    if(unit.patrol&&reached)unit.movementOrders.push(reached);
+    unit.movementRetry=0;
   }
   return status;
 }

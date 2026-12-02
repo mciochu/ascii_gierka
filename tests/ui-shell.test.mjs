@@ -42,9 +42,10 @@ test("Opcje Effulgence sterują gęstością, bloomem, jasnością i migotaniem"
   assert.doesNotMatch(main, /effulgence\.update\([^)]*,\s*zoom\)/);
 });
 
-test("HUD działa bez starych referencji do bocznego inspektora i prawego przycisku rozkazów", () => {
+test("HUD i oba profile używają mapy, minimapy i wspólnej obsługi wskaźnika", () => {
   assert.doesNotMatch(main, /selection-content|\.inspector|handleContextCommand/);
-  assert.match(main, /event\.button === 2[\s\S]{0,180}kind: "context"/);
+  assert.match(main, /event\.button === 2 \? "context"/);
+  assert.match(main, /inputSettings\.profile==="modern"[\s\S]{0,150}handleLeftClick\(point\.x,point\.y,event\.shiftKey,false,"order"\)/);
   assert.match(main, /function handleLeftClick/);
   assert.match(main, /function renderMinimap/);
   assert.match(main, /minimap\.addEventListener\("pointerdown", \(event\) => \{\n  if \(event\.button !== 0\) return;/);
@@ -67,7 +68,7 @@ test("Opcje udostępniają lokalny zapis i wczytanie walidowanego stanu", () => 
 test("skróty klasycznego sterowania i kamery są podłączone do zdarzeń", () => {
   for (const expression of [
     /event\.shiftKey/, /event\.ctrlKey/, /event\.metaKey/,
-    /key === " "/, /key === "v"/, /key === "tab"/,
+    /key === " "/, /key === "v"/, /key==="z"&&event.altKey/,
     /key === "z"/, /key === "p"/, /saveCameraBookmark\(/, /jumpCameraBookmark\(/,
     /keysDown\.has\("arrowleft"\)/, /edgePointer/
   ]) {
@@ -77,13 +78,14 @@ test("skróty klasycznego sterowania i kamery są podłączone do zdarzeń", () 
 
 
 test("anulowanie Pointer nie może wykonywać kliknięcia ani rozkazu", () => {
-  assert.match(main, /function cancelPointer\(event: PointerEvent\): void[\s\S]*?hideSelectionRectangle\(\);[\s\S]*?gestureMenu\.hidden = true;/);
+  assert.match(main, /function cancelInput\(\): void[\s\S]*?hideSelectionRectangle\(\);[\s\S]*?gestureMenu\.hidden = true;/);
+  assert.match(main, /function cancelPointer\(event: PointerEvent\): void[\s\S]*?cancelInput\(\)/);
   assert.match(main, /canvas\.addEventListener\("pointercancel", cancelPointer\)/);
   assert.doesNotMatch(main, /canvas\.addEventListener\("pointercancel", finishPointer\)/);
 });
 
 test("otwarty dialog odcina skróty mapy, ale Escape zamyka okno", () => {
-  assert.match(main, /if \(key === "escape" && !dialogOverlay\.hidden\)[\s\S]*?closeDialog\(\);[\s\S]*?return;[\s\S]*?if \(!dialogOverlay\.hidden\) return;/);
+  assert.match(main, /if \(physical === "escape" && !dialogOverlay\.hidden\)[\s\S]*?closeDialog\(\);[\s\S]*?return;[\s\S]*?if \(!dialogOverlay\.hidden\) return;/);
 });
 
 test("kamera pomniejsza świat proporcjonalnie bez przełączania na widok strategiczny", () => {
@@ -175,7 +177,7 @@ test("budynki mają delikatny obrys footprintu, a podgląd budowy nie wypełnia 
  });
 
 
-test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy", () => {
+test("mobilny interfejs udostępnia panele, ruch mapy i jawne zaznaczanie obszaru", () => {
   assert.match(html, /viewport-fit=cover/);
   assert.match(html, /id="mobile-dock"/);
   for (const panel of ["build", "selected", "manage", "map"]) {
@@ -189,8 +191,8 @@ test("mobilny interfejs ma osobne panele sterowania i przycisk przesuwania mapy"
   assert.match(main, /if \(panel === "selected"\)\{[^}]*renderSelectionPanel\(\)/);
   assert.match(main, /BRAK ZAZNACZENIA/);
   assert.match(main, /Nic nie zaznaczono/);
-  assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed", String\(mobilePanMode\)\)/);
-  assert.match(main, /event\.pointerType === "touch" && mobilePanMode/);
+  assert.match(main, /mobilePanToggle\.setAttribute\("aria-pressed",String\(mobileBoxMode\)\)/);
+  assert.match(main, /mode === "select" && mobileBoxMode \? "box" : "map"/);
   assert.match(css, /@media \(max-width: 760px\)/);
   assert.match(css, /--mobile-dock-height: 64px/);
   assert.match(css, /min-height: 48px/);
@@ -202,15 +204,16 @@ test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzanie
     assert.match(css, new RegExp('data-mobile-panel="' + panel + '"'));
   }
   assert.match(css, /mobile-sheet-closed/);
-  assert.match(css, /grid-template-columns: repeat\(5,minmax\(0,1fr\)\)/);
+  assert.match(css, /grid-template-columns: repeat\(7,minmax\(0,1fr\)\)/);
   assert.match(css, /@media \(max-height: 500px\) and \(max-width: 760px\)/);
 });
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
   assert.match(main,/const validation=previewValidation\(selectedBuildItemId,point\),valid=validation.ok/);assert.match(main,/function updateBuildPreview\(/);
   assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
-  assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
-  assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);
+  assert.match(main,/canvas\.addEventListener\("pointermove",[\s\S]*?queueBuildPreview\(point\)/);
+  assert.match(main,/app\.ticker\.add[\s\S]*?updateBuildPreview\(point\.x,point\.y\)/);
+  assert.match(main,/buildPreviewLayer\.visible = mode === "build" && \(!lastTouchInput \|\| !!touchBuild\)/);
   assert.match(main,/validateBuild\(world.grid,entities/);
   assert.match(engine,/validateBuild\(grid,/);
   assert.match(read("src/engine/construction.ts"),/resolveProductionPlacement\(grid,live,own,hunting/);

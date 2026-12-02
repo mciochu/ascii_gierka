@@ -32,14 +32,26 @@ export function attachGameSocket(server,store){
      if(m.kind!=="auth"||typeof m.code!=="string"||typeof m.token!=="string"){ws.close(1008,"Authentication required");return;}
      const result=store.handle("socket-auth",{code:m.code,token:m.token});
      const old=sessions.get(m.token);if(old&&old!==ws)old.terminate();
-     ws.session={code:m.code,token:m.token,revision:1,previous:result.match};sessions.set(m.token,ws);clearTimeout(authTimer);
-     send(ws,{kind:"welcome",revision:1,match:result.match,lastSequence:result.lastSequence});return;
+     ws.session={code:m.code.trim().toUpperCase(),token:m.token,revision:1,previous:result.match,lastChat:0};sessions.set(m.token,ws);clearTimeout(authTimer);
+     send(ws,{kind:"welcome",revision:1,match:result.match,lastSequence:result.lastSequence,chat:true});return;
     }
     const {code,token}=ws.session;
     if(m.kind==="command"){
      const {ack,match}=store.handle("socket-command",{code,token,sequence:m.sequence,command:m.command});
      publish(ws,match);send(ws,{kind:"ack",...ack});
     }else if(m.kind==="resync"){publish(ws,store.handle("socket-auth",{code,token}).match,true);}
+    else if(m.kind==="chat"){
+     const message=typeof m.text==="string"?m.text.trim():"",now=Date.now();
+     if(!message||message.length>240||/[\u0000-\u001f\u007f]/.test(message)){
+      send(ws,{kind:"error",status:400,message:"Wpisz wiadomość do 240 znaków."});return;
+     }
+     if(now-ws.session.lastChat<750){send(ws,{kind:"error",status:429,message:"Zaczekaj chwilę przed kolejną wiadomością."});return;}
+     const {match}=store.handle("socket-auth",{code,token});
+     const author=match.players[match.self]?.nick;
+     if(!author)return;
+     ws.session.lastChat=now;
+     for(const peer of sessions.values())if(peer.session.code===code)send(peer,{kind:"chat",author,text:message});
+    }
     else if(m.kind==="ping"){send(ws,{kind:"pong",timestamp:m.timestamp});}
     else ws.close(1008,"Unknown message");
    }catch(error){send(ws,{kind:"error",status:error.status??500,message:error.status?error.message:"Błąd serwera gry."});if(!ws.session||error.status===401||error.status===404||error.status===409)ws.close(1008,"Session error");}

@@ -4,7 +4,7 @@ import {calculateRepairCost} from "./town-rules.ts";
 import {SIEGE_MACHINES,type SiegeMachine} from "./siege.ts";
 export type ActionCost=Partial<Record<Resource,number>>;
 export function buildingCost(id:string):ActionCost|null{
- const type=canonicalBuildingId(id);if(type==="crenellations")return {stone:5};
+ const type=canonicalBuildingId(id);
  if(!Object.hasOwn(MATCH_BUILDINGS,type)||type==="keep"||type==="moat"||type.endsWith("-module"))return null;
  const r=MATCH_BUILDINGS[type]!;return {wood:r.wood,stone:r.stone,gold:r.gold,...(type==="tar-pit"?{pitch:1}:{})};
 }

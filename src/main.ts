@@ -77,6 +77,8 @@ const cursorPaths={
   attack:'M4 20 18 6m-2-2 4 4 2-6zM3 16l5 5',
   special:'M12 2v20M3 8l9 8 9-8',
   enter:'M4 21V4h12v17M9 10l5 4-5 4',
+  build:'M3 21V8l9-5 9 5v13zM10 21v-6h4v6',
+  demolish:'M4 20 17 7m-6-3 3-3 8 8-3 3z',
   select:'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5',
   move:'M12 2v20M2 12h20M8 6l4-4 4 4m-8 12 4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4',
   blocked:'M5 5l14 14m0-14L5 19'
@@ -336,11 +338,13 @@ function updateBuildPreview(clientX: number, clientY: number): void {
   const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
   if (!point) {
     buildPreviewLayer.visible = false;
+    if(!lastTouchInput)canvas.style.cursor=contextCursors.blocked;
     return;
   }
 
   placementCount=1;
   const validation=previewValidation(selectedBuildItemId,point),valid=validation.ok;
+  if(!lastTouchInput)canvas.style.cursor=valid?contextCursors.build:contextCursors.blocked;
   placementReason=validation.ok?"Można budować.":validation.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();
   const item = findBuildItem(selectedBuildItemId);
   const glyph = item?.glyph ?? "◇";
@@ -389,8 +393,8 @@ function setMode(next: ToolMode): void {
   const wasBuilding=mode==="build";mode = next;
   if(next!=="build")clearTouchBuild();
   if(wasBuilding&&next!=="build"){selectedBuildItemId=null;placementReason="";placementCount=1;renderBuildCategory();}
-  buildPreviewLayer.visible = mode === "build";
-  if (mode === "build" && lastBuildPreviewClient) {
+  buildPreviewLayer.visible = mode === "build" && (!lastTouchInput || !!touchBuild);
+  if (buildPreviewLayer.visible && lastBuildPreviewClient) {
     updateBuildPreview(lastBuildPreviewClient.x, lastBuildPreviewClient.y);
   }
   demolishButton.classList.toggle("active", mode === "demolish");
@@ -406,7 +410,8 @@ function setMode(next: ToolMode): void {
   };
   modeLabel.textContent = labels[mode] ?? labels.select;
   mapHint.textContent = lastTouchInput&&mode==="select"?"DOTKNIJ: WYBIERZ / ROZKAŻ · PRZESUŃ: KAMERA · PRZYTRZYMAJ: ZAZNACZ OBSZAR":hints[mode];
-  canvas.style.cursor = mode === "select" ? "default" : mode === "attack-move" ? "crosshair" : mode === "build" ? "copy" : "not-allowed";
+  canvas.style.cursor=mode==="build"?contextCursors.build:mode==="demolish"?contextCursors.demolish:
+    mode==="attack-move"||mode==="patrol"?contextCursors.attack:"default";
 }
 
 function renderBuildCategory(): void {
@@ -1123,6 +1128,7 @@ canvas.addEventListener("pointercancel", cancelPointer);
 canvas.addEventListener("lostpointercapture", cancelPointer);
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 document.addEventListener("pointerdown",event=>{
+  if(event.target!==canvas&&event.pointerType==="touch")lastTouchInput=true;
   if(event.pointerType==="touch"&&event.target!==canvas&&touchGesture.size){
     cancelInput();clearTouchBuild();buildPreviewLayer.visible=false;
   }

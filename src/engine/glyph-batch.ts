@@ -444,7 +444,7 @@ function instanceValues(
   // map positions gain depth while letters stay upright and crisp on screen.
   const glyphScaleX = transform.scaleX;
   const glyphScaleY = transform.scaleY * (atlas.view.flat?1:2);
-  const rotation = transform.rotation - (atlas.view.flat?0:Math.PI / 4);
+  const rotation = transform.rotation - (atlas.view.flat?0:Math.PI / 4) - atlas.view.quarter*Math.PI/2;
   const cosine = Math.cos(rotation);
   const sine = Math.sin(rotation);
   const localCenterX = (clipped.left + clipped.right) * 0.5;
@@ -460,11 +460,11 @@ function instanceValues(
   const baseX = transform.x +
     (record.offsetX * glyphScaleX + centerX) * cosine -
     (record.offsetY * glyphScaleY + centerY) * sine +
-    liftX * Math.cos(transform.rotation) - liftY * Math.sin(transform.rotation);
+    liftX;
   const baseY = transform.y +
     (record.offsetX * glyphScaleX + centerX) * sine +
     (record.offsetY * glyphScaleY + centerY) * cosine +
-    liftX * Math.sin(transform.rotation) + liftY * Math.cos(transform.rotation);
+    liftY;
   const width = (clipped.right - clipped.left) * Math.abs(glyphScaleX);
   const height = (clipped.bottom - clipped.top) * Math.abs(glyphScaleY);
 
@@ -479,6 +479,7 @@ function instanceValues(
   const alpha = Math.max(0, Math.min(1, transform.alpha));
   const materialLayerByte = materialId | (record.animated ? 128 : 0);
   const normal = record.normal;
+  const lightNormal=rotateMapVector(normal[0],normal[1],atlas.view.quarter);
   const heightValue = record.height >= 0 ? record.height : materialDefaultHeight(material);
 
   data[offset] = baseX;
@@ -501,8 +502,8 @@ function instanceValues(
   data[offset + 17] = (entityId >> 8) & 255;
   data[offset + 18] = (entityId >> 16) & 255;
   data[offset + 19] = materialLayerByte;
-  data[offset + 20] = normal[0];
-  data[offset + 21] = normal[1];
+  data[offset + 20] = lightNormal.x;
+  data[offset + 21] = lightNormal.y;
   data[offset + 22] = normal[2];
   data[offset + 23] = record.animated ? 1 : 0;
   const [emissionRed, emissionGreen, emissionBlue] = colorChannels(record.emissiveColor);

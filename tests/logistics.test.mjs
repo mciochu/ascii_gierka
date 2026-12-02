@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   createInitialLogistics, storageUsedSlots, storageFreeSlots, canStoreResource,
   depositResource, withdrawResource, consumeFood, getFoodTotal, getFoodTypes,
-  expandStorage, normalizeLogistics, tradeAtMarket, PRODUCTION_RECIPES, HUNTING_NODES
+  expandStorage, normalizeLogistics, releaseStorageReservation, tradeAtMarket, PRODUCTION_RECIPES, HUNTING_NODES
 } from "../src/engine/logistics.ts";
 import { createWorldGrid, worldPositionForCell, worldToCell } from "../src/engine/grid.ts";
 import {
@@ -228,7 +228,8 @@ test("częściowy odbiór wejścia zwraca pozostałość na półkę i nie zosta
   advanceProduction(state, 1);
   const carrier = state.villagers.find((villager) => villager.id === mill.workerIds[0]);
   assert.equal(carrier.status, "fetching-input");
-  // Another task removes half the stack before the courier arrives.
+  // An old checkpoint can have a courier already in flight and no reservation.
+  assert.ok(releaseStorageReservation(storage(state.logistics, "stockpile"), carrier.id));
   withdrawResource(storage(state.logistics, "stockpile"), "wheat", 0.5);
   assert.equal(pickupProductionInput(state, carrier.id), false);
   assert.equal(totalResource(state, "wheat"), 0.5);

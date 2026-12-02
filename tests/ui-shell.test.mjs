@@ -227,7 +227,7 @@ test("etap 4 pokazuje fizyczne magazyny, pojemność i moduły obok magazynu", (
 test("etap 4 ma transport wejść i wyjść przez fizyczny magazyn, bez teleportowania surowców", () => {
   assert.match(civilian,/pickupProductionInput\(simulation, villager\.id\)/);assert.match(civilian,/completeProductionInputDelivery\(simulation, villager\.id\)/);
   assert.match(civilian,/status === "fetching-input/);assert.match(civilian,/status === "hauling-output/);
-  assert.match(civilian,/storeResource\(simulation, storage\.id/);assert.match(civilian,/advanceProduction\(simulation, gameDelta\)/);
+  assert.match(civilian,/storeResource\(simulation, storage\.id/);assert.match(civilian,/advanceProduction\(simulation, gameDelta, services\?\.gathering\)/);
   assert.match(engine,/advanceCivilianWorld\(s.economy,grid/);assert.doesNotMatch(main,/advanceCivilianWorld\(/);
  });
 

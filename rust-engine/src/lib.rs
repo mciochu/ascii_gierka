@@ -87,33 +87,46 @@ fn stack_size(resource: &str) -> f64 {
         _ => 10.0,
     }
 }
-fn used_slots(storage: &Value) -> f64 {
-    storage
-        .get("inventory")
-        .and_then(Value::as_object)
-        .map(|inventory| {
-            inventory.iter().fold(0.0, |sum, (resource, amount)| {
-                let amount = number(amount, 0.0);
-                if amount <= 0.0 {
-                    sum
-                } else {
-                    sum + (amount / stack_size(resource)).ceil()
-                }
-            })
-        })
-        .unwrap_or(0.0)
+fn inventory_amount(storage: &Value, resource: &str) -> f64 {
+    n(&storage["inventory"], resource, 0.0)
+}
+fn reservations<'a>(storage: &'a Value, direction: &'static str) -> impl Iterator<Item = &'a Value> {
+    storage["reservations"].as_object().into_iter()
+        .flat_map(|entries| entries.values())
+        .filter(move |entry| s(entry, "direction", "") == direction)
+        .flat_map(|entry| entry["items"].as_array().into_iter().flatten())
+}
+fn available_resource(storage: &Value, resource: &str) -> f64 {
+    let reserved: f64 = reservations(storage, "input")
+        .filter(|item| s(item, "resource", "") == resource)
+        .map(|item| n(item, "amount", 0.0))
+        .sum();
+    (inventory_amount(storage, resource) - reserved).max(0.0)
+}
+fn committed_slots(storage: &Value) -> f64 {
+    let mut amounts = std::collections::BTreeMap::new();
+    for (resource, amount) in storage["inventory"].as_object().into_iter().flatten() {
+        amounts.insert(resource.as_str(), number(amount, 0.0));
+    }
+    for item in reservations(storage, "output") {
+        *amounts.entry(s(item, "resource", "")).or_default() += n(item, "amount", 0.0);
+    }
+    amounts.into_iter().map(|(resource, amount)| (amount / stack_size(resource)).ceil()).sum()
+}
+fn committed_amount(storage: &Value, resource: &str) -> f64 {
+    let reserved: f64 = reservations(storage, "output")
+        .filter(|item| s(item, "resource", "") == resource)
+        .map(|item| n(item, "amount", 0.0))
+        .sum();
+    inventory_amount(storage, resource) + reserved
 }
 fn can_store(storage: &Value, resource: &str, amount: f64) -> bool {
     if s(storage, "type", "") != resource_storage(resource) || !amount.is_finite() || amount < 0.0 {
         return false;
     }
-    let current = storage
-        .get("inventory")
-        .and_then(|v| v.get(resource))
-        .map(|v| number(v, 0.0))
-        .unwrap_or(0.0);
+    let current = committed_amount(storage, resource);
     let stack = stack_size(resource);
-    let before = used_slots(storage);
+    let before = committed_slots(storage);
     let after = before
         - (if current > 0.0 {
             (current / stack).ceil()
@@ -128,22 +141,14 @@ fn deposit(storage: &mut Value, resource: &str, amount: f64) -> f64 {
     {
         return 0.0;
     }
-    let current = storage
-        .get("inventory")
-        .and_then(|v| v.get(resource))
-        .map(|v| number(v, 0.0))
-        .unwrap_or(0.0);
+    let current = inventory_amount(storage, resource);
     let stack = stack_size(resource);
     let mut accepted = amount;
     if !can_store(storage, resource, amount) {
-        let current_slots = if current > 0.0 {
-            (current / stack).ceil()
-        } else {
-            0.0
-        };
-        let free =
-            (n(storage, "capacitySlots", 0.0) - (used_slots(storage) - current_slots)).max(0.0);
-        accepted = amount.min((free * stack - current).max(0.0));
+        let committed = committed_amount(storage, resource);
+        let current_slots = (committed / stack).ceil();
+        let free = (n(storage, "capacitySlots", 0.0) - (committed_slots(storage) - current_slots)).max(0.0);
+        accepted = amount.min((free * stack - committed).max(0.0));
     }
     if accepted > 0.0 {
         if storage
@@ -162,12 +167,11 @@ fn withdraw(storage: &mut Value, resource: &str, amount: f64) -> f64 {
     {
         return 0.0;
     }
-    let current = storage
-        .get("inventory")
-        .and_then(|v| v.get(resource))
-        .map(|v| number(v, 0.0))
-        .unwrap_or(0.0);
-    let taken = current.min(amount);
+    let current = inventory_amount(storage, resource);
+    let taken = available_resource(storage, resource).min(amount);
+    if taken <= 0.0 {
+        return 0.0;
+    }
     let remaining = current - taken;
     if remaining <= EPSILON {
         if let Some(inv) = storage.get_mut("inventory").and_then(Value::as_object_mut) {
@@ -226,7 +230,11 @@ fn sync_resources(state: &mut Value) {
     set_n(state, "beerBarrels", beer);
 }
 fn spend_resource(state: &mut Value, resource: &str, amount: f64) -> bool {
-    if !amount.is_finite() || amount < 0.0 || total_resource(state, resource) + EPSILON < amount {
+    let available: f64 = state["logistics"]["storages"].as_array().into_iter().flatten()
+        .filter(|store| s(store, "type", "") == resource_storage(resource))
+        .map(|store| available_resource(store, resource))
+        .sum();
+    if !amount.is_finite() || amount < 0.0 || available + EPSILON < amount {
         return false;
     }
     let mut remaining = amount;
@@ -572,8 +580,9 @@ fn advance_population(state: &mut Value, delta: f64) -> usize {
     let population = n(state, "population", 0.0) as usize;
     let housing = n(state, "housing", 0.0) as usize;
     let unemployed = n(state, "unemployed", 0.0) as usize;
-    if popularity < 50.0 || population >= housing || unemployed >= IDLE_LIMIT {
-        if popularity < 50.0 {
+    let keep_lost = b(state, "keepLost", false);
+    if keep_lost || popularity < 50.0 || population >= housing || unemployed >= IDLE_LIMIT {
+        if keep_lost || popularity < 50.0 {
             set_n(state, "spawnProgress", 0.0);
         }
         sync_population(state);
@@ -660,6 +669,54 @@ fn tax_values(tax: &str) -> (f64, f64) {
         _ => (1.0, 0.0),
     }
 }
+fn passive_religion(state: &Value) -> f64 {
+    let working: std::collections::BTreeSet<_> = state["villagers"].as_array().into_iter().flatten()
+        .filter(|villager| s(villager, "status", "") == "working")
+        .map(|villager| s(villager, "id", ""))
+        .collect();
+    let active = |kind| state["worksites"].as_array().into_iter().flatten().any(|site| {
+        s(site, "kind", "") == "religion" && s(site, "buildingType", "") == kind &&
+            b(site, "enabled", true) && site["workerIds"].as_array().into_iter().flatten()
+                .any(|id| id.as_str().is_some_and(|id| working.contains(id)))
+    });
+    (if active("church") { 1.0 } else { 0.0 }) +
+        (if active("cathedral") { 2.0 } else { 0.0 })
+}
+const BEER_PER_RESIDENT: f64 = 0.144 / 30.0;
+fn beer_service(state: &Value) -> (f64, Vec<(usize, f64)>) {
+    let residents: Vec<_> = state["villagers"].as_array().into_iter().flatten()
+        .filter(|v| s(v, "status", "") != "leaving").collect();
+    let working: std::collections::BTreeSet<_> = residents.iter()
+        .filter(|v| s(v, "status", "") == "working").map(|v| s(v, "id", "")).collect();
+    let mut served = std::collections::BTreeSet::new();
+    let mut service = Vec::new();
+    for (index, site) in state["worksites"].as_array().into_iter().flatten().enumerate() {
+        if s(site, "kind", "") != "inn" || !b(site, "enabled", true) ||
+            !site["workerIds"].as_array().into_iter().flatten().any(|id| id.as_str().is_some_and(|id| working.contains(id))) {
+            continue;
+        }
+        let stock = n(&site["inputBuffer"], "beer", 0.0);
+        let capacity = ((stock + 1e-8) / BEER_PER_RESIDENT).floor().clamp(0.0, 30.0) as usize;
+        if capacity == 0 { continue; }
+        let x = n(site, "x", 0.0);
+        let y = n(site, "y", 0.0);
+        let mut customers: Vec<_> = residents.iter()
+            .filter_map(|v| {
+                let id = s(v, "id", "");
+                let dx=n(v,"x",0.0)-x;
+                let dy=n(v,"y",0.0)-y;
+                let distance=dx*dx+dy*dy;
+                (!served.contains(id) && distance<=450.0*450.0).then_some((id,distance))
+            }).collect();
+        customers.sort_by(|a,b| a.1.total_cmp(&b.1));
+        customers.truncate(capacity);
+        if customers.is_empty() { continue; }
+        service.push((index,customers.len() as f64 * BEER_PER_RESIDENT));
+        served.extend(customers.into_iter().map(|(id,_)| id));
+    }
+    let coverage = served.len() as f64 / residents.len().max(1) as f64;
+    ((coverage*4.0).floor()*2.0, service)
+}
 fn popularity_modifiers(state: &mut Value) -> Value {
     sync_population(state);
     sync_resources(state);
@@ -689,7 +746,8 @@ fn popularity_modifiers(state: &mut Value) -> Value {
     };
     let tax = s(state, "tax", "none");
     let (tax_pop, _) = tax_values(tax);
-    let bribe = tax.starts_with("bribe-");
+    let keep_lost = b(state, "keepLost", false);
+    let bribe = !keep_lost && tax.starts_with("bribe-");
     let bribe_cost = if bribe && !state["bribeCostPerVillager"].is_null() {
         pop as f64 * n(state, "bribeCostPerVillager", 0.0).max(0.0)
     } else {
@@ -697,7 +755,9 @@ fn popularity_modifiers(state: &mut Value) -> Value {
     };
     let bribe_paid =
         bribe && !state["bribeCostPerVillager"].is_null() && n(state, "gold", 0.0) >= bribe_cost;
-    let tax_mod = if bribe {
+    let tax_mod = if keep_lost {
+        0.0
+    } else if bribe {
         if bribe_paid {
             tax_pop
         } else {
@@ -706,44 +766,8 @@ fn popularity_modifiers(state: &mut Value) -> Value {
     } else {
         tax_pop
     };
-    let inns = active_inns(state);
-    let beer_available = inns > 0;
-    let coverage = ((inns as f64 * 30.0) / pop.max(1) as f64).min(1.0);
-    let beer = if beer_available {
-        if coverage >= 1.0 {
-            8.0
-        } else if coverage >= 0.75 {
-            6.0
-        } else if coverage >= 0.5 {
-            4.0
-        } else if coverage >= 0.25 {
-            2.0
-        } else {
-            0.0
-        }
-    } else {
-        0.0
-    };
-    let sites = state
-        .get("worksites")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let religion = (if sites
-        .iter()
-        .any(|v| s(v, "kind", "") == "religion" && s(v, "buildingType", "") == "church")
-    {
-        1.0
-    } else {
-        0.0
-    }) + (if sites
-        .iter()
-        .any(|v| s(v, "kind", "") == "religion" && s(v, "buildingType", "") == "cathedral")
-    {
-        2.0
-    } else {
-        0.0
-    });
+    let (beer, _) = beer_service(state);
+    let religion = passive_religion(state);
     let blessings = (n(state, "blessedShare", 0.0).clamp(0.0, 1.0) * 8.0).round();
     let fear_mod = fear.clamp(-5, 5) as f64;
     json!({"ration":ration_mod,"variety":variety,"tax":tax_mod,"beer":beer,"religionPassive":religion,
@@ -763,6 +787,16 @@ fn settle_month(state: &mut Value) -> Value {
     let requested = population as f64 * ration_use(ration);
     let consumed = consume_food(state, requested);
     let shortage = requested > 0.0 && consumed + FOOD_EPSILON < requested;
+    let mut messages: Vec<String> = Vec::new();
+    if shortage || (ration == 0.0 && n(state, "ration", 1.0) > 0.0) {
+        let elapsed = n(state, "elapsedSeconds", 0.0);
+        if let Some(patient) = state["villagers"].as_array_mut().into_iter().flatten()
+            .find(|v| s(v, "status", "") != "leaving" && n(v, "illUntil", 0.0) <= elapsed)
+        {
+            set_n(patient, "illUntil", elapsed + 45.0);
+            messages.push("Niedożywiony mieszkaniec zachorował i pracuje wolniej.".into());
+        }
+    }
     let ration_mod = if shortage { -8.0 } else { ration_bonus(ration) };
     let variety = if ration > 0.0 {
         (n(state, "foodTypes", 0.0).trunc() - 1.0).clamp(0.0, 3.0)
@@ -776,58 +810,19 @@ fn settle_month(state: &mut Value) -> Value {
         .unwrap_or_default();
     let fear = fear_factor(&objects, population);
     set_n(state, "fear", fear as f64);
-    let inns = active_inns(state);
-    let beer_available = inns > 0;
-    let coverage = ((inns as f64 * 30.0) / population.max(1) as f64).min(1.0);
-    let beer = if beer_available {
-        if coverage >= 1.0 {
-            8.0
-        } else if coverage >= 0.75 {
-            6.0
-        } else if coverage >= 0.5 {
-            4.0
-        } else if coverage >= 0.25 {
-            2.0
-        } else {
-            0.0
-        }
-    } else {
-        0.0
-    };
-    if beer_available {
-        let working: Vec<String> = state["villagers"].as_array().into_iter().flatten().filter(|v| s(v,"status","")=="working").map(|v| s(v,"id","").to_owned()).collect();
-        if let Some(sites)=state["worksites"].as_array_mut(){
-            for site in sites {
-                let beer=n(&site["inputBuffer"],"beer",0.0);
-                if s(site,"kind","")=="inn" && b(site,"enabled",true) && beer+EPSILON>=0.144 && ids(&site["workerIds"]).iter().any(|id|working.contains(id)){
-                    site["inputBuffer"]["beer"]=json!((beer-0.144).max(0.0));
-                }
-            }
-        }
+    let (beer, service) = beer_service(state);
+    let mut beer_consumed=0.0;
+    for (index, amount) in service {
+        let site=&mut state["worksites"][index];
+        let stock=n(&site["inputBuffer"],"beer",0.0);
+        site["inputBuffer"]["beer"]=json!((stock-amount).max(0.0));
+        beer_consumed+=amount;
     }
-    let sites = state
-        .get("worksites")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let religion = (if sites
-        .iter()
-        .any(|v| s(v, "kind", "") == "religion" && s(v, "buildingType", "") == "church")
-    {
-        1.0
-    } else {
-        0.0
-    }) + (if sites
-        .iter()
-        .any(|v| s(v, "kind", "") == "religion" && s(v, "buildingType", "") == "cathedral")
-    {
-        2.0
-    } else {
-        0.0
-    });
+    let religion = passive_religion(state);
     let blessings = (n(state, "blessedShare", 0.0).clamp(0.0, 1.0) * 8.0).round();
     let fear_mod = fear.clamp(-5, 5) as f64;
-    let is_bribe = tax_name.starts_with("bribe-");
+    let keep_lost = b(state, "keepLost", false);
+    let is_bribe = !keep_lost && tax_name.starts_with("bribe-");
     let bribe_cost = if is_bribe && !state["bribeCostPerVillager"].is_null() {
         population as f64 * n(state, "bribeCostPerVillager", 0.0).max(0.0)
     } else {
@@ -835,7 +830,9 @@ fn settle_month(state: &mut Value) -> Value {
     };
     let bribe_paid =
         is_bribe && !state["bribeCostPerVillager"].is_null() && n(state, "gold", 0.0) >= bribe_cost;
-    let tax_mod = if is_bribe {
+    let tax_mod = if keep_lost {
+        0.0
+    } else if is_bribe {
         if bribe_paid {
             tax_pop
         } else {
@@ -844,7 +841,7 @@ fn settle_month(state: &mut Value) -> Value {
     } else {
         tax_pop
     };
-    let taxes = if is_bribe {
+    let taxes = if keep_lost || is_bribe {
         0.0
     } else {
         population as f64 * gold_per
@@ -860,16 +857,22 @@ fn settle_month(state: &mut Value) -> Value {
         "gold",
         (n(state, "gold", 0.0) + taxes - if bribe_paid { bribe_cost } else { 0.0 }).max(0.0),
     );
-    let mut messages: Vec<String> = Vec::new();
     let mut left = 0;
-    if after < 50.0 && population > 0 && start_departure(state) {
+    let overcrowded = state["villagers"].as_array().into_iter().flatten()
+        .filter(|villager| s(villager, "status", "") != "leaving")
+        .count() as f64 > n(state, "housing", 0.0);
+    if (overcrowded || after < 50.0) && population > 0 && start_departure(state) {
         left = 1;
-        messages.push("Popularność spadła poniżej 50 — mieszkaniec opuszcza zamek, a jego miejsce pracy zostaje zwolnione.".into());
+        messages.push(if overcrowded { "Brak wolnych mieszkań. Jeden mieszkaniec opuszcza zamek.".into() }
+            else { "Popularność spadła poniżej 50 — mieszkaniec opuszcza zamek, a jego miejsce pracy zostaje zwolnione.".into() });
     }
     sync_population(state);
     let unemployed = n(state, "unemployed", 0.0) as usize;
     let post_pop = n(state, "population", 0.0) as usize;
-    if after >= 50.0 && post_pop < n(state, "housing", 0.0) as usize && unemployed < IDLE_LIMIT {
+    if keep_lost {
+        messages.push("Bez donżonu nie pobierasz podatków ani nie przyjmujesz nowych mieszkańców.".into());
+    }
+    if !keep_lost && after >= 50.0 && post_pop < n(state, "housing", 0.0) as usize && unemployed < IDLE_LIMIT {
         messages.push(
             "Ognisko przyciąga nowych mieszkańców. Tempo przyrostu zależy od popularności.".into(),
         );
@@ -892,7 +895,7 @@ fn settle_month(state: &mut Value) -> Value {
     }
     let month = n(state, "month", 1.0) as usize + 1;
     set_u(state, "month", month);
-    json!({"month":month,"foodConsumed":consumed,"taxes":taxes,"bribeCost":if bribe_paid{bribe_cost}else{0.0},
+    json!({"month":month,"foodConsumed":consumed,"beerConsumed":beer_consumed,"taxes":taxes,"bribeCost":if bribe_paid{bribe_cost}else{0.0},
         "popularityChange":n(&modifiers,"total",0.0),"spawnedVillagers":0,"leftVillagers":left,
         "messages":messages,"modifiers":modifiers,"unemployed":n(state,"unemployed",0.0),"population":n(state,"population",0.0)})
 }

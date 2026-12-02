@@ -1,7 +1,7 @@
 import type {GameEntity} from "./world.ts";
 import {worldToCell,type WorldGrid} from "./grid.ts";
 import {garrisonCapacity,structureType} from "./battle.ts";
-import {releaseGarrisonCore} from "./fortress-work.ts";
+import {requestGarrisonExit} from "./fortress-work.ts";
 import {specialBuildingType,specialSpec,withinRadius} from "./special-buildings.ts";
 import {canStrike} from "./unit-ai.ts";
 import {unitAttackInterval} from "./warfare.ts";
@@ -17,7 +17,11 @@ export function activateSpecial(grid:WorldGrid,entities:GameEntity[],fireSystem:
  const ok=(message:string)=>({ok:true,message}),no=(message:string)=>({ok:false,message});
  if(entity.kind!=="building"||entity.health<=0)return no("Budowla jest zniszczona.");
  const type=specialBuildingType(structureType(entity));
- if(garrisonCapacity(entity)>0){releaseGarrisonCore(grid,entities,entity,actions.moved);return ok("Załoga opuściła fortyfikację.");}
+ if(garrisonCapacity(entity)>0){
+  const crew=entities.filter(u=>u.garrisonId===entity.id&&u.team===entity.team&&u.health>0);
+  if(crew.map(u=>requestGarrisonExit(grid,entities,u)).some(Boolean))return ok("Załoga opuszcza fortyfikację.");
+  return no("Brak załogi lub dostępnego zejścia.");
+ }
  if(type==="tar-pit"){
   const archer=entities.find(e=>e.kind==="unit"&&e.team===entity.team&&e.health>0&&!e.garrisonTargetId&&!e.crownRoute?.length&&!e.miningTargetId&&["archers","arab-archers","horse-archers"].includes(e.unitClass??"")&&canStrike(grid,e,entity)&&entities.some(b=>specialBuildingType(structureType(b))==="braizer"&&b.team===e.team&&b.health>0&&withinRadius(b,e,75))&&(e.attackCooldown??0)<=0);
   if(!archer)return no("Wymagany gotowy łucznik przy koksowniku w zasięgu dołu.");

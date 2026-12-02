@@ -112,7 +112,10 @@ export function planMovementRoute(grid:WorldGrid,start:WorldPoint,desired:WorldP
 }
 
 export function installRoute(unit:MovingUnit,route:readonly WorldPoint[]):void {
-  unit.moveTarget=route[0];unit.movementQueue=route.slice(1);
+  // Some goals are mutable buildings. Store coordinates only so a route
+  // cannot alias a warehouse inventory or carry it across the WASM boundary.
+  const [first,...remaining]=route.map(({x,y})=>({x,y}));
+  unit.moveTarget=first;unit.movementQueue=remaining;
 }
 
 export interface OrderedUnit extends MovingUnit {
@@ -127,7 +130,7 @@ export function clearMovementOrder(unit:OrderedUnit):void {
 export function enqueueMovementOrder(unit:OrderedUnit,point:WorldPoint,queued:boolean):void {
   if(!queued)clearMovementOrder(unit);
   const orders=(unit.movementOrders??=[]);
-  if(orders.length<200)orders.push({...point});
+  if(orders.length<200)orders.push({x:point.x,y:point.y});
 }
 export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,delta:number,allowPlan:()=>boolean):MovementResult{
   if(!unit.movementOrders?.length)return "arrived";

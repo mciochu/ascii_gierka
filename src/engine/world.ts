@@ -5,7 +5,7 @@ import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, Glyph
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { type ProductionType, type StorageType } from "./logistics";
 import { applyFortificationToTile, canPlaceFortification, completeMoatState, FORTIFICATION_HEALTH, type FortificationKind } from "./fortifications";
-import { DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type TerrainKind } from "./grid";
+import { DEFAULT_MAP_SIDE, TILE_WIDTH, TILE_HEIGHT, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint, type TerrainKind } from "./grid";
 import { type FootprintPlacement } from "./placement";
 import { unitSpawnPosition } from "./unit-spawn.ts";
 import { unitCombatState } from "./warfare.ts";
@@ -33,6 +33,7 @@ export interface GameEntity {
   unitClass?: string;
   siegeBuildRemaining?:number;
   siegeEngineerId?:string;
+  siegeEngineerIds?:string[];
   siegeJobId?:string;
   moveSpeed?: number;
   attackDamage?: number;
@@ -76,14 +77,21 @@ export interface GameEntity {
   passable?: boolean;
   crenellated?: boolean;
   specialStock?: number;
+  productionPaused?: boolean;
   specialProgress?: number;
   garrisonId?: string;
+  garrisonType?: string;
   garrisonTargetId?: string;
+  garrisonEntryPoint?: WorldPoint;
+  garrisonExit?: {fromId:string;point:WorldPoint;stairsId?:string};
   crownRoute?: string[];
   crownCrossing?: boolean;
   crownDestination?: {x:number;y:number};
   miningTargetId?: string;
   miningProgress?: number;
+  miningTunnel?: {cells:WorldPoint[];seconds:number;damage:number};
+  moatWorkPoint?: WorldPoint;
+  moatRouteRetry?: number;
   group: Container;
 }
 

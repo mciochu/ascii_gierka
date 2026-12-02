@@ -2,6 +2,11 @@ import { activeMap } from "../maps/active-map.ts";
 /** Physical storage, resource accounting, recipes and market for DOMINIUM. */
 import { marketQuote, RESOURCE_DEFINITIONS, type ResourceId, type StorageType } from "./economy-rules.ts";
 export * from "./economy-rules.ts";
+export type CargoBatch = readonly { resource: ResourceId; amount: number }[];
+export interface StorageReservation {
+  direction: "input" | "output";
+  items: CargoBatch;
+}
 export interface StorageBuilding {
   id: string;
   type: StorageType;
@@ -10,6 +15,7 @@ export interface StorageBuilding {
   capacitySlots: number;
   moduleCount: number;
   inventory: Partial<Record<ResourceId, number>>;
+  reservations?: Record<string, StorageReservation>;
 }
 
 export interface LogisticsState {
@@ -43,8 +49,8 @@ export function createInitialLogistics(): LogisticsState {
   };
 }
 
-export function storageUsedSlots(storage: StorageBuilding): number {
-  return (Object.entries(storage.inventory) as [ResourceId, number][])
+function inventorySlots(inventory: StorageBuilding["inventory"]): number {
+  return (Object.entries(inventory) as [ResourceId, number][])
     .reduce((sum, [resource, amount]) => {
       if (!(amount > 0)) return sum;
       const stackSize = RESOURCE_DEFINITIONS[resource].stackSize;
@@ -52,15 +58,33 @@ export function storageUsedSlots(storage: StorageBuilding): number {
     }, 0);
 }
 
+export function storageUsedSlots(storage: StorageBuilding): number {
+  return inventorySlots(storage.inventory);
+}
+
+function inventoryWithDeliveries(storage: StorageBuilding): StorageBuilding["inventory"] {
+  const inventory = { ...storage.inventory };
+  for (const reservation of Object.values(storage.reservations ?? {})) {
+    if (reservation.direction !== "output") continue;
+    for (const { resource, amount } of reservation.items) inventory[resource] = (inventory[resource] ?? 0) + amount;
+  }
+  return inventory;
+}
+
+export function storageCommittedSlots(storage: StorageBuilding): number {
+  return storage.reservations ? inventorySlots(inventoryWithDeliveries(storage)) : storageUsedSlots(storage);
+}
+
 export function storageFreeSlots(storage: StorageBuilding): number {
-  return Math.max(0, storage.capacitySlots - storageUsedSlots(storage));
+  return Math.max(0, storage.capacitySlots - storageCommittedSlots(storage));
 }
 
 export function canStoreResource(storage: StorageBuilding, resource: ResourceId, amount: number): boolean {
   if (RESOURCE_DEFINITIONS[resource].storage !== storage.type || !Number.isFinite(amount) || amount < 0) return false;
-  const current = storage.inventory[resource] ?? 0;
+  const inventory = storage.reservations ? inventoryWithDeliveries(storage) : storage.inventory;
+  const current = inventory[resource] ?? 0;
   const stackSize = RESOURCE_DEFINITIONS[resource].stackSize;
-  const usedBefore = storageUsedSlots(storage);
+  const usedBefore = inventorySlots(inventory);
   const usedAfter = usedBefore - (current > 0 ? Math.ceil(current / stackSize) : 0) +
     Math.ceil((current + amount) / stackSize);
   return usedAfter <= storage.capacitySlots;
@@ -73,19 +97,30 @@ export function depositResource(storage: StorageBuilding, resource: ResourceId, 
   const stackSize = RESOURCE_DEFINITIONS[resource].stackSize;
   let accepted = amount;
   if (!canStoreResource(storage, resource, amount)) {
-    const currentSlots = current > 0 ? Math.ceil(current / stackSize) : 0;
-    const freeSlots = Math.max(0, storage.capacitySlots - (storageUsedSlots(storage) - currentSlots));
-    const maxAmount = Math.max(0, freeSlots * stackSize - current);
+    const committed = storage.reservations ? inventoryWithDeliveries(storage)[resource] ?? 0 : current;
+    const currentSlots = Math.ceil(committed / stackSize);
+    const freeSlots = Math.max(0, storage.capacitySlots - (storageCommittedSlots(storage) - currentSlots));
+    const maxAmount = Math.max(0, freeSlots * stackSize - committed);
     accepted = Math.min(amount, maxAmount);
   }
   if (accepted > 0) storage.inventory[resource] = current + accepted;
   return accepted;
 }
 
+export function availableResource(storage: StorageBuilding, resource: ResourceId): number {
+  let amount = storage.inventory[resource] ?? 0;
+  for (const reservation of Object.values(storage.reservations ?? {})) {
+    if (reservation.direction !== "input") continue;
+    for (const item of reservation.items) if (item.resource === resource) amount -= item.amount;
+  }
+  return Math.max(0, amount);
+}
+
 export function withdrawResource(storage: StorageBuilding, resource: ResourceId, amount: number): number {
   if (RESOURCE_DEFINITIONS[resource].storage !== storage.type || !Number.isFinite(amount) || amount <= 0) return 0;
   const current = storage.inventory[resource] ?? 0;
-  const taken = Math.min(current, amount);
+  const taken = Math.min(availableResource(storage, resource), amount);
+  if (taken <= 0) return 0;
   const remaining = current - taken;
   if (remaining <= 0.000001) delete storage.inventory[resource];
   else storage.inventory[resource] = remaining;
@@ -109,11 +144,17 @@ export function findStorageWithResource(
   amount: number,
   origin?: { x: number; y: number }
 ): StorageBuilding | undefined {
+  return storagesWithResource(logistics,resource,amount,origin)[0];
+}
+
+export function storagesWithResource(
+  logistics:LogisticsState,resource:ResourceId,amount:number,origin?:{x:number;y:number}
+): StorageBuilding[] {
   return logistics.storages
-    .filter((storage) => storage.type === RESOURCE_DEFINITIONS[resource].storage && (storage.inventory[resource] ?? 0) >= amount)
+    .filter((storage) => storage.type === RESOURCE_DEFINITIONS[resource].storage && availableResource(storage, resource) >= amount)
     .sort((a, b) => origin
-      ? Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y)
-      : a.id.localeCompare(b.id))[0];
+      ? Math.hypot(a.x - origin.x, a.y - origin.y) - Math.hypot(b.x - origin.x, b.y - origin.y) || a.id.localeCompare(b.id)
+      : a.id.localeCompare(b.id));
 }
 
 export function findStorageWithRoom(
@@ -132,6 +173,10 @@ export function findStorageWithRoom(
 
 export function getResourceTotal(logistics: LogisticsState, resource: ResourceId): number {
   return logistics.storages.reduce((sum, storage) => sum + (storage.inventory[resource] ?? 0), 0);
+}
+
+export function getAvailableResourceTotal(logistics: LogisticsState, resource: ResourceId): number {
+  return logistics.storages.reduce((sum, storage) => sum + availableResource(storage, resource), 0);
 }
 
 export function getFoodTotal(logistics: LogisticsState): number {
@@ -236,7 +281,7 @@ export function tradeAtMarket(
     if (stored !== safeQuantity) return { ok: false, gold, quantity: 0, message: "Brak wolnych pól we właściwym magazynie." };
     return { ok: true, gold: gold - totalPrice, quantity: safeQuantity, message: "Kupiono " + safeQuantity + " · " + definition.name + "." };
   }
-  const owned = logistics.storages.reduce((sum, storage) => sum + (storage.type === definition.storage ? (storage.inventory[resource] ?? 0) : 0), 0);
+  const owned = getAvailableResourceTotal(logistics, resource);
   if (owned < safeQuantity) return { ok: false, gold, quantity: 0, message: "Brak wystarczającej ilości towaru w magazynie." };
   let remaining = safeQuantity;
   for (const storage of logistics.storages.filter((candidate) => candidate.type === definition.storage)) {
@@ -285,10 +330,29 @@ export function runMarketOrders(logistics: LogisticsState, gold: number, thresho
 }
 
 /** A mixed batch must fit in aggregate, not just each item in isolation. */
-export function canStoreBatch(storage:StorageBuilding,batch:readonly {resource:ResourceId;amount:number}[]):boolean{
- const probe={...storage,inventory:{...storage.inventory}};
+export function canStoreBatch(storage:StorageBuilding,batch:CargoBatch):boolean{
+ const probe={...storage,inventory:inventoryWithDeliveries(storage),reservations:undefined};
  return batch.every(item=>depositResource(probe,item.resource,item.amount)+1e-8>=item.amount);
 }
-export function findStorageForBatch(logistics:LogisticsState,batch:readonly {resource:ResourceId;amount:number}[],origin:{x:number;y:number}):StorageBuilding|undefined{
- return logistics.storages.filter(s=>canStoreBatch(s,batch)).sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y)||a.id.localeCompare(b.id))[0];
+export function storagesForBatch(logistics:LogisticsState,batch:CargoBatch,origin:{x:number;y:number}):StorageBuilding[]{
+ return logistics.storages.filter(s=>canStoreBatch(s,batch)).sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y)||a.id.localeCompare(b.id));
+}
+
+export function reserveStorage(storage:StorageBuilding,workerId:string,direction:StorageReservation["direction"],items:CargoBatch):boolean {
+ if(storage.reservations?.[workerId] || !items.length) return false;
+ if(direction==="input"){
+   const totals: StorageBuilding["inventory"] = {};
+   for(const {resource,amount} of items) totals[resource]=(totals[resource]??0)+amount;
+   if(Object.entries(totals).some(([resource,amount])=>availableResource(storage,resource as ResourceId)<amount)) return false;
+ }else if(!canStoreBatch(storage,items)) return false;
+ (storage.reservations??={})[workerId]={direction,items:items.map(item=>({...item}))};
+ return true;
+}
+
+export function releaseStorageReservation(storage:StorageBuilding,workerId:string):StorageReservation|undefined {
+ const reservation=storage.reservations?.[workerId];
+ if(!reservation) return;
+ delete storage.reservations![workerId];
+ if(!Object.keys(storage.reservations!).length) delete storage.reservations;
+ return reservation;
 }

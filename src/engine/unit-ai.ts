@@ -2,11 +2,12 @@ import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPo
 import type { GameEntity } from "./world.ts";
 import {isSiegeMachine} from "./siege.ts";
 import { routeToExact } from "./movement.ts";
+import {crownProfile} from "./special-buildings.ts";
 export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers","catapult","trebuchet"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "siegeBuildRemaining">;
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "garrisonType" | "siegeBuildRemaining">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
@@ -23,10 +24,13 @@ export function nearestAttackPoint(grid: WorldGrid, unit: WorldPoint, target: Co
 }
 
 export function attackRange(grid: WorldGrid, unit: CombatUnit, target: CombatUnit): number {
-  const base=(unit.attackRange??52)+(unit.garrisonId&&isRangedUnit(unit)?grid.tileWidth*4:0);
+  const base=(unit.attackRange??52)+(unit.garrisonId&&isRangedUnit(unit)?grid.tileWidth*crownProfile(unit.garrisonType).rangeCells:0);
   if (!isRangedUnit(unit)) return base;
   const a=worldToCell(grid,unit), b=worldToCell(grid,target);
   return base+Math.max(0,(a?.elevation??0)-(b?.elevation??0))*grid.tileWidth*2;
+}
+export function combatElevation(grid:WorldGrid,entity:CombatUnit):number{
+ return (worldToCell(grid,entity)?.elevation??0)+(entity.garrisonId?crownProfile(entity.garrisonType).height:0);
 }
 
 export function attackDistance(grid: WorldGrid, unit: CombatUnit, target: CombatUnit): number {
@@ -59,7 +63,7 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
 /** Melee awareness is local even in aggressive stance. Ranged units use actual
  * shot range, never an unlimited search or automatic pursuit. */
 export function acquisitionRadius(grid: WorldGrid, unit: CombatUnit): number {
-  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*(unit.garrisonId?12:8);
+  if (isRangedUnit(unit)) return (unit.attackRange??52)+grid.tileWidth*(unit.garrisonId?crownProfile(unit.garrisonType).visionCells:8);
   if (unit.holdPosition || unit.stance==="stand-ground") return unit.attackRange??52;
   return Math.max(unit.attackRange??52,grid.tileWidth*(unit.stance==="aggressive"?8:6));
 }

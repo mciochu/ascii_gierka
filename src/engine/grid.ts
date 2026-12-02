@@ -323,7 +323,20 @@ function beginPathSearch(grid:WorldGrid,total:number):PathScratch{
  return s;
 }
 /** A* route on the shared Stronghold grid. Buildings, walls, water and cliffs are hard blockers. */
+let pathSearchCount: number | undefined;
+
+/** Counts A* invocations when a performance fixture opts in. */
+export function measurePathSearches(): () => number {
+  pathSearchCount = 0;
+  return () => {
+    const count = pathSearchCount ?? 0;
+    pathSearchCount = undefined;
+    return count;
+  };
+}
+
 export function findGridPath(grid: WorldGrid, start: WorldPoint, destination: WorldPoint, maxVisited = Infinity, alternatives?: readonly WorldPoint[]): WorldPoint[] | null {
+  if (pathSearchCount !== undefined) pathSearchCount++;
   const startTile = worldToCell(grid, start);
   const targetTile = worldToCell(grid, destination);
   if (!startTile || !targetTile) return null;

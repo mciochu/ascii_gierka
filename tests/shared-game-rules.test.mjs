@@ -25,13 +25,15 @@ test("network economy really completes batches, accounts for workers, pays recru
  function build(type){for(let dy=-500;dy<=500;dy+=50)for(let dx=-500;dx<=500;dx+=50){try{m.command(0,{type:"build",building:type,x:keep.x+dx,y:keep.y+dy});return m.snapshot(0).entities.filter(e=>e.side===0&&e.type===type).at(-1);}catch{}}throw Error("Cannot place "+type);}
  const bowyer=build("bowyer");m.command(0,{type:"output",building:bowyer.id,resource:"crossbow"});
  const before=m.snapshot(0);advance(1,1200);
- const after=m.snapshot(1);
+ const after=m.snapshot(0),opponent=m.snapshot(1);
  assert.ok(after.players[0].stock.crossbow>before.players[0].stock.crossbow,"physical deliveries completed");
  assert.ok(after.players[0].employed>=3);assert.equal(after.entities.find(e=>e.id===bowyer.id).workers,1);
+ assert.equal(opponent.entities.find(e=>e.id===bowyer.id).workers,undefined);
  const gate=build("gate-small");m.command(0,{type:"gate",building:gate.id});assert.equal(m.snapshot(1).entities.find(e=>e.id===gate.id).gateOpen,true);
  assert.throws(()=>m.command(1,{type:"gate",building:gate.id}),{status:403});
  const market=build("market"),gold=m.snapshot(0).players[0].stock.gold;
  const wood=m.snapshot(0).players[0].stock.wood;m.command(0,{type:"trade",building:market.id,resource:"wood",quantity:5,direction:"buy"});
- assert.equal(m.snapshot(1).players[0].stock.gold,gold-marketQuote("wood",5,"buy"));assert.equal(m.snapshot(1).players[0].stock.wood,wood+5);
+ assert.equal(m.snapshot(0).players[0].stock.gold,gold-marketQuote("wood",5,"buy"));assert.equal(m.snapshot(0).players[0].stock.wood,wood+5);
+ assert.equal(m.snapshot(1).players[0].stock.gold,0);assert.equal(m.snapshot(1).players[0].stock.wood,0);
  assert.throws(()=>m.command(1,{type:"trade",building:market.id,resource:"wood",quantity:5,direction:"buy"}));
 });

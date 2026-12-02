@@ -47,7 +47,9 @@ test("inn requires a physical delivery and consumes buffered beer, not warehouse
  runUntil(()=>state.villagers.some(v=>v.status==="returning-to-work"&&v.cargo?.some(c=>c.resource==="beer")));
  assert.equal(getPopularityModifiers(state).beer,0);assert.equal(totalResource(state,"beer"),1);
  runUntil(()=>getPopularityModifiers(state).beer>0);
- const report=settleMonth(state);assert.equal(report.modifiers.beer,8);assert.equal(totalResource(state,"beer"),1);assert.ok(Math.abs(state.worksites[0].inputBuffer.beer-.856)<1e-8);
+ const report=settleMonth(state);assert.equal(report.modifiers.beer,8);assert.equal(totalResource(state,"beer"),1);
+ assert.ok(Math.abs(report.beerConsumed-state.population*.144/30)<1e-8);
+ assert.ok(Math.abs(state.worksites[0].inputBuffer.beer-(1-report.beerConsumed))<1e-8);
 });
 test("water carrier must travel to a fire and return; a paused well has no magical effect",()=>{
  const {state,p,grid,runUntil,tick}=setup(),fireSystem=createFireSystemState(),target=p(46,27),tile=worldToCell(grid,target);

@@ -19,11 +19,11 @@ test("balanced scenario has equal resource cells for both sides on 200, 400 and 
 });
 test("AI acts through ordinary recruitment and construction commands with real economy",()=>{
  const players=[{id:"a",nick:"A"},{id:"b",nick:"Bot",controller:"ai"}];
- const session=createGameSession(players,0);const initial=session.snapshot(1);
+ const session=createGameSession(players,0);const initial=session.snapshot(1),humanBefore=session.snapshot(0);
  for(let i=1;i<=60;i++)session.advance(i*100,["a"]);
  const next=session.snapshot(1);
  assert.equal(next.paused,false);
  assert.ok(next.entities.filter(e=>e.side===1).length>initial.entities.filter(e=>e.side===1).length);
  assert.ok(next.players[1].stock.gold<=initial.players[1].stock.gold);
- assert.deepEqual(next.players[0].stock,initial.players[0].stock);
+ assert.deepEqual(session.snapshot(0).players[0].stock,humanBefore.players[0].stock);
 });

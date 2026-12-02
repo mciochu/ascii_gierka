@@ -3,9 +3,9 @@ import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType">;
 import {isDiggableTerrain,tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
-import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
-import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,totalResource,type SimulationState} from "./simulation.ts";
-import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,type Stock} from "./game-definitions.ts";
+import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,getAvailableResourceTotal,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
+import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,type SimulationState} from "./simulation.ts";
+import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,canonicalBuildingId,type Stock} from "./game-definitions.ts";
 import {buildingCost,costRows,shortageMessage} from "./action-costs.ts";
 import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
 export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
@@ -25,6 +25,9 @@ export function attachConstruction(simulation:SimulationState,building:EntitySta
   const productionType=type as ProductionType,recipe=PRODUCTION_RECIPES[productionType];
   addWorksite(simulation,{id:building.id,kind:"production",requiredWorkers:recipe.workers,workerIds:[],enabled:true,x:building.x,y:building.y,productionType,productionProgress:0,inputBuffer:{},sourceRequired:["forest","deer"].includes(recipe.source),sourceX:source?.x,sourceY:source?.y});record.worksiteId=building.id;
  }else if(type==="hovel"){setHovelCapacity(simulation,1);record.housing=8;}
+ else if(type==="stables"){
+  addWorksite(simulation,{id:building.id,kind:"stable",requiredWorkers:0,workerIds:[],x:building.x,y:building.y});record.worksiteId=building.id;
+ }
  else if(type==="chapel"||type==="church"||type==="cathedral"){
   addWorksite(simulation,{id:building.id,kind:"religion",requiredWorkers:1,workerIds:[],x:building.x,y:building.y,buildingType:type});record.worksiteId=building.id;
  }else if(type==="inn"){
@@ -45,7 +48,7 @@ export function detachConstruction(simulation:SimulationState,record:Partial<Con
 }
 export function spendConstruction(simulation:SimulationState,cost:{wood:number;stone:number;gold:number;pitch?:number}):boolean{
  const resources:[ResourceId,number][]=[["wood",cost.wood],["stone",cost.stone],["pitch",cost.pitch??0]];
- if(simulation.gold<cost.gold||resources.some(([r,n])=>totalResource(simulation,r)<n))return false;
+ if(simulation.gold<cost.gold||resources.some(([r,n])=>getAvailableResourceTotal(simulation.logistics,r)<n))return false;
  const plan=structuredClone(simulation.logistics);
  for(const [resource,amount] of resources){let remaining=amount;for(const storage of plan.storages){if(remaining<=0)break;remaining-=withdrawResource(storage,resource,remaining);}if(remaining>1e-8)return false;}
  for(const storage of plan.storages){const live=simulation.logistics.storages.find(s=>s.id===storage.id)!;live.inventory=storage.inventory;}
@@ -60,11 +63,11 @@ export function unitInsideFootprint(grid:WorldGrid,entities:readonly EntityState
   });
 }
 
-export function findProductionSource(grid:WorldGrid,hunting:readonly WorldPoint[],type: ProductionType, point: { x: number; y: number }): { x: number; y: number } | null {
+export function findProductionSource(grid:WorldGrid,hunting:readonly WorldPoint[],type: ProductionType, point: WorldPoint, usable: (source:WorldPoint)=>boolean=()=>true): WorldPoint | null {
   const recipe = PRODUCTION_RECIPES[type];
   if (recipe.source === "none") return point;
   if (recipe.source === "deer") {
-    const nearest = [...hunting].sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
+    const nearest = hunting.filter(p=>worldToCell(grid,p)?.walkable&&usable(p)).sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
     return nearest && Math.hypot(nearest.x - point.x, nearest.y - point.y) <= recipe.sourceRange ? nearest : null;
   }
   if (recipe.source === "forest") {
@@ -73,7 +76,7 @@ export function findProductionSource(grid:WorldGrid,hunting:readonly WorldPoint[
     let nearest:WorldPoint|null=null,best=recipe.sourceRange;
     for(let row=minRow;row<=maxRow;row++)for(let col=minCol;col<=maxCol;col++){
       const tile=tileAt(grid,col,row);if(tile?.terrain!=="forest"||!tile.walkable)continue;
-      const p=worldPositionForCell(grid,col,row);if(!p)continue;
+      const p=worldPositionForCell(grid,col,row);if(!p||!usable(p))continue;
       const d=Math.hypot(p.x-point.x,p.y-point.y);if(d<=best&&(nearest===null||d<best)){nearest=p;best=d;}
     }
     return nearest;
@@ -123,7 +126,7 @@ export function resolveProductionPlacement(grid:WorldGrid,entities:readonly Enti
 
 type PlacementResult={ok:false;reason:string}|{ok:true;point:WorldPoint;footprint?:FootprintPlacement;source?:WorldPoint;upgradeId?:string};
 export type BuildValidation=PlacementResult&{cost:ReturnType<typeof costRows>;reasons:string[]};
-function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;maxBuildings?:number;territory?:number},hunting:readonly WorldPoint[],type:string,x:number,y:number):PlacementResult{
+function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;maxBuildings?:number;territory?:number;civilians?:readonly WorldPoint[]},hunting:readonly WorldPoint[],type:string,x:number,y:number):PlacementResult{
  const no=(reason:string):PlacementResult=>({ok:false,reason});
  if(own.paused)return no("Gra jest wstrzymana.");
  if(!Number.isFinite(x)||!Number.isFinite(y))return no("Nieprawidłowe współrzędne.");
@@ -166,8 +169,15 @@ function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{t
 }
 
 export function validateBuild(grid:WorldGrid,entities:readonly EntityState[],own:Parameters<typeof validatePlacement>[2],hunting:readonly WorldPoint[],type:string,x:number,y:number):BuildValidation{
+ type=canonicalBuildingId(type);
  const price=buildingCost(type),cost=costRows(price??{},own.stock),shortage=price?shortageMessage(price,own.stock):"";
  const placement=validatePlacement(grid,entities,own,hunting,type,x,y),reasons=[...(shortage?[shortage]:[]),...(!placement.ok?[placement.reason]:[])];
+ if(placement.ok&&!placement.upgradeId&&type!=="moat-plan"&&!MATCH_BUILDINGS[type]?.passable&&own.civilians?.length){
+  const cells=new Set(placement.footprint?.cells.map(cell=>cell.row*grid.columns+cell.col)??[]);
+  const center=worldToCell(grid,placement.point);
+  if(!cells.size&&center)cells.add(center.row*grid.columns+center.col);
+  if(own.civilians.some(v=>{const cell=worldToCell(grid,v);return cell&&cells.has(cell.row*grid.columns+cell.col);}))reasons.push("Mieszkaniec zajmuje teren budowy.");
+ }
  if(reasons.length)return {ok:false,reason:reasons.join(" · "),reasons,cost};
  return {...placement,reasons,cost};
 }

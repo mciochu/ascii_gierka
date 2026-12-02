@@ -54,3 +54,17 @@ export function canGarrisonClass(unitClass:string|undefined):boolean {
 export function withinRadius(a:{x:number;y:number},b:{x:number;y:number},radius:number):boolean {
   return (a.x-b.x)**2+(a.y-b.y)**2<=radius**2;
 }
+
+const DEFAULT_CROWN={height:2,rangeCells:4,visionCells:12,damageTaken:.65};
+const CROWNS:Record<string,typeof DEFAULT_CROWN>={
+ "wall-low":{height:1,rangeCells:2,visionCells:9,damageTaken:.78},
+ "wall-high":{height:2,rangeCells:3,visionCells:10,damageTaken:.66},
+ watchtower:{height:2,rangeCells:3,visionCells:11,damageTaken:.72},
+ towers:{height:2.5,rangeCells:3.5,visionCells:12,damageTaken:.68},
+ "tower-defense":{height:3,rangeCells:4,visionCells:13,damageTaken:.62},
+ "tower-square":{height:3.5,rangeCells:5,visionCells:14,damageTaken:.55},
+ "tower-round":{height:4,rangeCells:6,visionCells:15,damageTaken:.48},
+};
+export function crownProfile(type:string|undefined){
+ return type&&Object.hasOwn(CROWNS,type)?CROWNS[type]!:DEFAULT_CROWN;
+}

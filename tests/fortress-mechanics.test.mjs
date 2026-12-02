@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
 import {worldPositionForCell,worldToCell} from "../src/engine/grid.ts";
 import {applyFortificationToTile} from "../src/engine/fortifications.ts";
-import {issueGarrisonCore,advanceCrownTravel,advanceGarrisons,assignMiningCore,advanceMining,MINING_SECONDS,MINING_DAMAGE,releaseGarrisonCore} from "../src/engine/fortress-work.ts";
+import {issueGarrisonCore,advanceCrownTravel,advanceGarrisons,assignMiningCore,advanceMining,MINING_SECONDS,MINING_DAMAGE,releaseGarrisonCore,requestGarrisonExit} from "../src/engine/fortress-work.ts";
 import {advanceWorldFrame} from "../src/engine/game-core.ts";
 import {createFireSystemState} from "../src/engine/fire-system.ts";
 import {orderStop} from "../src/engine/orders.ts";
@@ -31,6 +31,29 @@ test("crown routes refuse occupied cells and gaps; destruction cancels without d
  block.health=0;issueGarrisonCore(g,es,[u],d);assert.equal(u.crownRoute,undefined);
  issueGarrisonCore(g,es,[u],c);assert.deepEqual(u.crownRoute,["b","c"]);
  advanceCrownTravel(g,es,.1);b.health=0;releaseGarrisonCore(g,es,b);assert.equal(u.garrisonId,"a");assert.equal(u.crownRoute,undefined);assert.equal(u.x,a.x);
+});
+test("soldier walks back along crowns to a stair, and needs another exit if it is destroyed",()=>{
+ const g=grid(),a=wall(g,"a",40,30),b=wall(g,"b",41,30),u=unit(g,"u",41,30);
+ const stair={id:"stairs",team:"player",kind:"building",structureType:"stairs",health:100,...worldPositionForCell(g,40,31)};
+ u.garrisonId=b.id;
+ const entities=[a,b,stair,u],advance=frame(g,entities);
+ assert.ok(requestGarrisonExit(g,entities,u));
+ assert.deepEqual(u.crownRoute,[a.id]);
+ assert.equal(u.x,b.x);
+ let steps=0;
+ while(u.garrisonId!==a.id&&steps++<20){
+  const before={x:u.x,y:u.y};advance(.1);
+  assert.ok(Math.hypot(u.x-before.x,u.y-before.y)<=4.941);
+ }
+ assert.equal(u.garrisonId,a.id);
+ stair.health=0;advance(.1);
+ assert.equal(u.garrisonId,a.id);assert.equal(u.garrisonExit,undefined);
+ assert.equal(requestGarrisonExit(g,entities,u),false);
+ stair.health=100;
+ assert.ok(requestGarrisonExit(g,entities,u));
+ advance(.1);assert.equal(u.garrisonId,a.id);assert.ok(u.y>a.y&&u.y<stair.y);
+ for(let i=0;i<20;i++)advance(.1);
+ assert.equal(u.garrisonId,undefined);assert.equal(u.y,stair.y);
 });
 test("miner must reach a valid approach and work continuously, cancels and cannot mine friendly buildings",()=>{
  const g=grid(),w=wall(g,"wall",40,30,"enemy",600),u=unit(g,"miner",40,35,"player","miners"),friendly=wall(g,"friend",45,30),es=[w,u,friendly],advance=frame(g,es);

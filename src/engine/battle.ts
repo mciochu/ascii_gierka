@@ -2,10 +2,10 @@
 import type {GameEntity} from "./world.ts";
 import {worldToCell,type WorldGrid} from "./grid.ts";
 import {advanceUnitRoute,tickMovementOrder,installRoute,enqueueMovementOrder,planMovementRoute,MovementCrowd} from "./movement.ts";
-import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance} from "./unit-ai.ts";
+import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance,combatElevation} from "./unit-ai.ts";
 import {advanceFireSystem,canCatchFire,igniteFire,type FireSystemState} from "./fire-system.ts";
 import {advanceProjectile,projectileDuration,projectilePointAt} from "./projectiles.ts";
-import {specialBuildingType,specialSpec,horseStockAfter,withinRadius} from "./special-buildings.ts";
+import {specialBuildingType,specialSpec,crownProfile,horseStockAfter,withinRadius} from "./special-buildings.ts";
 import {canShootWhileMoving,unitAttackInterval,armorDamageMultiplier} from "./warfare.ts";
 import {setFortificationGate} from "./fortifications.ts";
 
@@ -18,6 +18,7 @@ export interface BattleHooks {
  projectileMoved?(projectile:BattleProjectile,point:{x:number;y:number},target:GameEntity):void;
  projectileRemoved?(projectile:BattleProjectile):void;
  visibility?(entity:GameEntity,index:CombatSpatialIndex<GameEntity>):void;
+ gateOccupied?(gate:GameEntity):boolean;
  gatesChanged?():void;
  fireChanged?():void;
  fillMoat?(unit:GameEntity,moat:GameEntity):void;
@@ -39,7 +40,7 @@ export function advanceBattleProjectiles(projectiles:BattleProjectile[],delta:nu
   hooks.projectileMoved?.(p,point,target);
   if(progress<1)continue;
   const shelter=target.garrisonId?entityById.get(target.garrisonId):undefined;
-  target.health-=p.damage*(shelter?.crenellated?0.4:shelter?0.65:1);
+  target.health-=p.damage*(shelter?.crenellated?0.4:shelter?crownProfile(structureType(shelter)).damageTaken:1);
   if(p.incendiary&&(target.kind==="unit"||canCatchFire(target))){
    const tile=worldToCell(grid,target);if(tile)igniteFire(fireSystem,tile.col,tile.row,45);
    if(specialBuildingType(structureType(target))==="tar-pit"){if(tile)igniteFire(fireSystem,tile.col,tile.row,95);target.health=0;}
@@ -94,7 +95,7 @@ export function advanceSpecialBuildings(grid:WorldGrid,entities:GameEntity[],fir
     if(building.kind!=="building"||building.health<=0)continue;
     const type=specialBuildingType(structureType(building)),spec=specialSpec(structureType(building));
     if(!type||!spec)continue;
-    if(type==="stables"||type==="dog-kennel"){const next=horseStockAfter(building.specialStock??0,building.specialProgress??0,delta,spec.capacity??4,type==="stables"?30:20);building.specialStock=next.stock;building.specialProgress=next.progress;}
+    if((type==="stables"||type==="dog-kennel")&&!building.productionPaused){const next=horseStockAfter(building.specialStock??0,building.specialProgress??0,delta,spec.capacity??4,type==="stables"?30:20);building.specialStock=next.stock;building.specialProgress=next.progress;}
     if(type==="oil-cauldron")building.attackCooldown=Math.max(0,(building.attackCooldown??0)-delta);
     if(type==="wolf-pit"||type==="tar-pit"){
       const tile=worldToCell(grid,building);
@@ -131,7 +132,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
       const tile = worldToCell(grid, unit);
       return tile?.col === gateTile.col && tile?.row === gateTile.row;
     });
-    if (hostileOnGate) continue;
+    if (hostileOnGate || hooks.gateOccupied?.(gate)) continue;
     const hostileApproaching = opposingUnits.some((unit) => {
       const tile = worldToCell(grid, unit);
       return !!tile && Math.abs(tile.col - gateTile.col) <= 6 && Math.abs(tile.row - gateTile.row) <= 6;
@@ -164,7 +165,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
   }
   let routeBudget = 8; // bound expensive replanning per simulation frame
   for (const unit of entities) {
-    if (!canFight(unit) || unit.moatWorkTargetId || unit.miningTargetId || unit.garrisonTargetId || unit.crownRoute?.length) continue;
+    if (!canFight(unit) || unit.moatWorkTargetId || unit.miningTargetId || unit.garrisonTargetId || unit.garrisonExit || unit.crownRoute?.length) continue;
     unit.attackCooldown = Math.max(0, (unit.attackCooldown ?? 0) - deltaSeconds);
     unit.combatThinkCooldown = Math.max(0, (unit.combatThinkCooldown ?? 0) - deltaSeconds);
     unit.combatBlockedCooldown = Math.max(0,(unit.combatBlockedCooldown??0)-deltaSeconds);
@@ -209,7 +210,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
       const shot = combatIndex.nearest(grid, unit, {x:unit.x,y:unit.y});
       if (shot && canStrike(grid, unit, shot)) {
         const fear = hooks.fearMultiplier(unit);
-        const uphill = (worldToCell(grid,unit)?.elevation ?? 0) < (worldToCell(grid,shot)?.elevation ?? 0) ? 0.5 : 1;
+        const uphill = combatElevation(grid,unit)<combatElevation(grid,shot)?0.5:1;
         hooks.launch(unit, shot, (unit.attackDamage ?? 9) * fear * uphill *
           armorDamageMultiplier(unit.unitClass, shot.unitClass, true));
         unit.attackCooldown = unitAttackInterval(unit.unitClass);
@@ -277,9 +278,7 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
       }
       continue;
     }
-    const unitTile = worldToCell(grid, unit);
-    const targetTile = worldToCell(grid, target);
-    const elevationDifference = (unitTile?.elevation ?? 0) - (targetTile?.elevation ?? 0);
+    const elevationDifference= combatElevation(grid,unit)-combatElevation(grid,target);
     {
       unit.moveTarget = undefined;
       unit.movementQueue = [];

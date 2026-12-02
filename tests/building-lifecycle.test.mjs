@@ -19,10 +19,11 @@ function own(s,type){return s.snapshot(0).entities.filter(e=>e.side===0&&e.type=
 function preview(s,type,extra=()=>true){
  const cp=s.checkpoint(),grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]={...tile};
  const p=s.snapshot(0).players[0],keep=own(s,"keep")[0],anchor=worldToCell(grid,keep);
+ const civilians=cp.sides.flatMap(side=>side.economy.villagers);
  for(let radius=2;radius<=26;radius++)for(let row=anchor.row-radius;row<=anchor.row+radius;row++)for(let col=anchor.col-radius;col<=anchor.col+radius;col++){
   if(Math.max(Math.abs(col-anchor.col),Math.abs(row-anchor.row))!==radius)continue;
   const point=worldPositionForCell(grid,col,row);if(!point||!extra(point))continue;
-  const result=validateBuild(grid,cp.entities,{team:"player",stock:p.stock,worksites:p.economy.worksites},hunting,type,point.x,point.y);
+  const result=validateBuild(grid,cp.entities,{team:"player",stock:p.stock,worksites:p.economy.worksites,civilians},hunting,type,point.x,point.y);
   if(result.ok)return {point,result};
  }
  assert.fail("No valid location for "+type);
@@ -89,4 +90,111 @@ test("a single wall-line command charges each actually placed cell and uses a co
  for(let i=1;i<path.length;i++)assert.equal(Math.abs(path[i].x-path[i-1].x)+Math.abs(path[i].y-path[i-1].y),25);
  const before=s.snapshot(0).players[0].stock;s.command(0,{type:"build-line",building:"wall-low",start:point,end:path.at(-1)});
  const count=own(s,"wall-low").length;assert.ok(count>0&&count<=6);assert.equal(s.snapshot(0).players[0].stock.stone,before.stone-count*MATCH_BUILDINGS["wall-low"].stone);
+});
+
+test("keep repair is possible; losing it stops taxes and migration while the lord remains in play",()=>{
+ let s=fresh();
+ const keep=own(s,"keep")[0],population=s.snapshot(0).players[0].population;
+ assert.throws(()=>s.command(0,{type:"demolish",building:keep.id}),{status:403});
+ const cp=s.checkpoint();cp.entities.find(e=>e.id===keep.id).health=500;
+ s=restoreGameSession(cp,0);
+ s.command(0,{type:"repair",building:keep.id});
+ assert.equal(own(s,"keep")[0].hp,keep.maxHp);
+ s.command(0,{type:"set-tax",tax:"low"});
+ const doomed=s.checkpoint();doomed.entities.find(e=>e.id===keep.id).health=0;
+ s=restoreGameSession(doomed,0);
+ for(let i=1;i<=650;i++)s.advance(i*100,["a","b"]);
+ const p=s.snapshot(0).players[0];
+ assert.equal(s.phase,"playing");assert.ok(own(s,"lord").length);
+ assert.equal(p.population,population);
+ assert.equal(p.stock.gold,doomed.sides[0].stock.gold);
+ assert.ok(p.economy.report.monthlyHistory.every(m=>m.taxes===0));
+ assert.throws(()=>s.command(0,{type:"set-tax",tax:"none"}),/donżon/);
+});
+
+test("stables have bounded horse stocks and pause, resume and checkpoint independent of the UI",()=>{
+ let s=fresh();const stable=build(s,"stables").entity,barracks=own(s,"barracks")[0];
+ s.command(0,{type:"recruit",building:barracks.id,unit:"knights",quantity:2});
+ const horses=own(s,"stables")[0].specialStock;
+ assert.equal(horses,stable.specialStock-2);
+ s.command(0,{type:"set-worksite",building:stable.id,enabled:false});
+ s=restoreGameSession(JSON.parse(JSON.stringify(s.checkpoint())),0);
+ for(let i=1;i<=350;i++)s.advance(i*100,["a","b"]);
+ assert.equal(own(s,"stables")[0].specialStock,horses);
+ s.command(0,{type:"set-worksite",building:stable.id,enabled:true});
+ for(let i=351;i<=655;i++)s.advance(i*100,["a","b"]);
+ assert.equal(own(s,"stables")[0].specialStock,horses+1);
+ s.command(0,{type:"demolish",building:stable.id});
+ assert.equal(s.snapshot(0).players[0].stock.horse,0);
+ assert.throws(()=>s.command(0,{type:"recruit",building:barracks.id,unit:"knights"}),/Koń/);
+});
+
+test("last market removal clears automated trade; two markets use one set of quotas",()=>{
+ const s=fresh(),first=build(s,"market").entity,second=build(s,"market").entity;
+ s.command(0,{type:"set-market-order",building:first.id,resource:"iron",buy:25});
+ for(let i=1;i<=50;i++)s.advance(i*100,["a","b"]);
+ assert.equal(s.snapshot(0).players[0].stock.iron,25);
+ s.command(0,{type:"demolish",building:first.id});
+ assert.equal(s.snapshot(0).players[0].economy.marketOrders.iron.buy,25);
+ s.command(0,{type:"demolish",building:second.id});
+ assert.deepEqual(s.snapshot(0).players[0].economy.marketOrders,{});
+});
+
+test("bridge collapse preserves the ditch and kills only ground occupants of that cell",()=>{
+ let s=fresh();const moat=dugMoat(s);
+ s.command(0,{type:"build",building:"bridge",x:moat.x,y:moat.y});
+ const bridge=own(s,"bridge")[0];
+ const cp=s.checkpoint(),victim=cp.entities.find(e=>e.side===0&&e.type==="spearmen");
+ Object.assign(victim,{x:bridge.x,y:bridge.y,moveTarget:undefined,movementOrders:[],movementQueue:[]});
+ cp.entities.find(e=>e.id===bridge.id).health=0;
+ s=restoreGameSession(cp,0);s.advance(100,["a","b"]);
+ assert.ok(!s.snapshot(0).entities.some(e=>e.id===victim.id));
+ const tile=s.checkpoint().changes.find(([,tile])=>tile.fortificationId===moat.id)[1];
+ assert.equal(tile.terrain,"moat");assert.equal(tile.walkable,false);
+ assert.equal(own(s,"bridge").length,0);
+});
+
+test("quarry fills its local buffer, then an ox hauls enough stone for a wall",()=>{
+ let s=fresh();
+ const quarry=build(s,"quarry").entity;
+ const cp=s.checkpoint();
+ const economy=cp.sides[0].economy;
+ for(const storage of economy.logistics.storages)delete storage.inventory.stone;
+ cp.sides[0].stock.stone=0;
+ s=restoreGameSession(cp,0);
+ for(let i=1;i<=650;i++)s.advance(i*100,["a","b"]);
+ const work=s.snapshot(0).players[0].economy.worksites.find(w=>w.id===quarry.id);
+ assert.deepEqual(work.pendingOutputs,[{resource:"stone",amount:8}]);
+ assert.equal(s.snapshot(0).players[0].stock.stone,0);
+ build(s,"ox-tether",p=>Math.hypot(p.x-quarry.x,p.y-quarry.y)<150);
+ let tick=651;
+ while(tick<2000&&s.snapshot(0).players[0].stock.stone<12){s.advance(tick*100,["a","b"]);tick++;}
+ const earned=s.snapshot(0).players[0].stock.stone;
+ assert.ok(earned>=12);
+ build(s,"wall-low");
+ assert.equal(s.snapshot(0).players[0].stock.stone,earned-12);
+});
+
+test("metal comes from the mine, then smith and armourer equip a recruit without starting intermediates",()=>{
+ let s=fresh();
+ build(s,"iron-mine");build(s,"armourer");const smith=build(s,"blacksmith").entity,barracks=own(s,"barracks")[0];
+ s.command(0,{type:"output",building:smith.id,resource:"sword"});
+ const cp=s.checkpoint();
+ for(const store of cp.sides[0].economy.logistics.storages)for(const resource of ["iron","sword","plateArmor"])delete store.inventory[resource];
+ for(const resource of ["iron","sword","plateArmor"])cp.sides[0].stock[resource]=0;
+ s=restoreGameSession(cp,0);
+ const order={type:"recruit",building:barracks.id,unit:"swordsmen"};
+ assert.throws(()=>s.command(0,order),/Brakuje/);
+ for(let i=1;i<=2200;i++){
+  s.advance(i*100,["a","b"]);
+  if(i%10)continue;
+  const {stock}=s.snapshot(0).players[0];
+  if(stock.sword&&stock.plateArmor)break;
+ }
+ const start=s.snapshot(0).players[0].stock;
+ assert.ok(start.sword>0&&start.plateArmor>0);
+ s.command(0,order);
+ assert.equal(own(s,"swordsmen").length,1);
+ const end=s.snapshot(0).players[0].stock;
+ assert.equal(end.sword,start.sword-1);assert.equal(end.plateArmor,start.plateArmor-1);
 });

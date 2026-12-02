@@ -84,7 +84,7 @@ test('opłacona łapówka wymaga wystarczającego złota', () => {
   assert.equal(settleMonth(poor).modifiers.tax, 0);
 });
 
-test('gospoda daje bonus tylko po obsadzeniu karczmarzem i zużywa 0.144 beczki', () => {
+test('gospoda daje bonus po obsadzeniu karczmarzem i zużywa piwo według liczby obsłużonych mieszkańców', () => {
   const state = createSimulation();
   state.worksites.push({ id: 'inn-1', kind: 'inn', requiredWorkers: 1, workerIds: [], x: 1400, y: 1000 });
   assignAvailableWorkers(state);
@@ -96,12 +96,27 @@ test('gospoda daje bonus tylko po obsadzeniu karczmarzem i zużywa 0.144 beczki'
   inn.inputBuffer={beer:1};
   const report = settleMonth(state);
   assert.equal(report.modifiers.beer, 8);
-  assert.ok(Math.abs(inn.inputBuffer.beer - 0.856) < 1e-9);
+  assert.ok(Math.abs(report.beerConsumed - state.population*.144/30) < 1e-9);
+  assert.ok(Math.abs(inn.inputBuffer.beer - (1-report.beerConsumed)) < 1e-9);
   assert.equal(state.beerBarrels,1);
   const unstaffed = createSimulation();
   unstaffed.worksites.push({ id: 'inn-1', kind: 'inn', requiredWorkers: 1, workerIds: [], x: 1400, y: 1000 });
   depositStoredResource(unstaffed, 'stockpile', 'beer', 1);
   assert.equal(settleMonth(unstaffed).modifiers.beer, 0);
+});
+
+test('gospody nie obsługują mieszkańców poza zasięgiem i nie liczą dwa razy tych samych osób', () => {
+  const state=createSimulation();
+  for(const [id,x] of [['near',1250],['overlap',1275],['far',4500]]){
+    state.worksites.push({id,kind:'inn',requiredWorkers:1,workerIds:[],x,y:1015,inputBuffer:{beer:1}});
+  }
+  assignAvailableWorkers(state);
+  for(const v of state.villagers.filter(v=>['near','overlap','far'].includes(v.worksiteId)))v.status='working';
+  for(const v of state.villagers.slice(0,4))v.x=2800;
+  const report=settleMonth(state),inns=state.worksites.filter(w=>w.kind==='inn');
+  assert.ok(report.modifiers.beer<8);
+  assert.ok(Math.abs(report.beerConsumed-(state.population-4)*.144/30)<1e-9);
+  assert.equal(inns[1].inputBuffer.beer,1);assert.equal(inns[2].inputBuffer.beer,1);
 });
 
 test('pasywny bonus religii nie kumuluje kolejnych budynków tego samego typu', () => {
@@ -113,6 +128,8 @@ test('pasywny bonus religii nie kumuluje kolejnych budynków tego samego typu', 
     state.worksites.push({ id, kind: 'religion', buildingType, requiredWorkers: 1, workerIds: [], x, y: 1000 });
   }
   assignAvailableWorkers(state);
+  assert.equal(getPopularityModifiers(state).religionPassive,0,"a priest must reach the temple before the bonus starts");
+  for(const villager of state.villagers)if(villager.role==="priest")villager.status="working";
   state.blessedShare = 0.5;
   const modifiers = getPopularityModifiers(state);
   assert.equal(modifiers.religionPassive, 3);

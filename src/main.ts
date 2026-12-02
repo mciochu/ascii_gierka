@@ -256,6 +256,7 @@ const controlGroups = new Map<number, string[]>();
 const keysDown = new Set<string>();
 let activeCategoryId = "castle";
 let buildPage = 0;
+let buildCatalogKey="";
 let selectedBuildItemId: string | null = null;
 let hudVisible = true;
 let mobileBoxMode = false;
@@ -442,6 +443,9 @@ function renderBuildCategory(): void {
   buildPageLabel.textContent = (buildPage + 1) + "/" + pageCount;
 
   const start = buildPage * pageSize;
+  const key=[category.id,selectedBuildItemId,columns,pageSize,buildPage,showPlanned.checked].join(":");
+  if(key===buildCatalogKey&&contextContent.firstElementChild?.classList.contains("build-list"))return;
+  buildCatalogKey=key;
   const focused = document.activeElement;
   const list = document.createElement("div");
   list.className = "build-list";

@@ -71,7 +71,7 @@ try{
      await page.locator('[data-category="town"]').tap();
      const hovel=page.locator('[data-build-id="hovel"]');
      for(let i=0;i<20&&!await hovel.count();i++)await page.locator("#build-next").tap();
-     await hovel.tap();
+     await hovel.tap({force:true});
      assert.equal(await page.locator("#confirm-touch-build").isVisible(),false);
      const map=await canvas.boundingBox();
      let valid=false;

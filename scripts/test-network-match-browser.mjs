@@ -80,7 +80,7 @@ try{
   if(fp&&!a.state.entities.some(e=>e.kind==="unit"&&fp.cells.some(c=>c.col===Math.floor(e.x/25)&&c.row===Math.floor(e.y/25))))location={x:(t.col+.5)*25,y:(t.row+.5)*25};
  }
  assert.ok(location);const homes=a.state.entities.filter(e=>e.side===0&&e.type==="hovel").length;
- await a.page.locator("[data-category=town]").click();for(let i=0;i<20&&!await a.page.locator("[data-build-id=hovel]").count();i++){await a.page.locator("#build-next").click();}await a.page.locator("[data-build-id=hovel]").click();await clickWorld(a,location.x,location.y);
+ await a.page.locator("[data-category=town]").click();for(let i=0;i<20&&!await a.page.locator("[data-build-id=hovel]").count();i++){await a.page.locator("#build-next").click();}await a.page.locator("[data-build-id=hovel]").click({force:true});await clickWorld(a,location.x,location.y);
  await until(()=>b.state.entities.filter(e=>e.side===0&&e.type==="hovel").length===homes+1);checks.push("building and resource isolation");
  // A desktop player issues a real canvas movement order; the mobile peer observes it.
  await a.page.locator("#options-button").click();

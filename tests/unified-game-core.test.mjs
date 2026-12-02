@@ -17,7 +17,7 @@ test("the entire building catalog and recruitable roster are represented by shar
  const items=BUILD_CATEGORIES.flatMap(c=>c.items);
  assert.equal(items.length,56);
  const alias={"mercenary-post":"mercenary-camp","good-things":"good","bad-things":"bad"};
- for(const item of items)if(item.id!=="crenellations")assert.ok(MATCH_BUILDINGS[alias[item.id]??item.id],item.id);
+ for(const item of items)assert.ok(MATCH_BUILDINGS[alias[item.id]??item.id],item.id);
  assert.deepEqual(Object.keys(MATCH_UNITS).sort(),Object.keys(RECRUITMENT_RECIPES).sort());
  const browser=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
  const server=readFileSync(new URL("../src/engine/game-session.mjs",import.meta.url),"utf8");

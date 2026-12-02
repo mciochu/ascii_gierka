@@ -113,7 +113,7 @@ test("world creates separate soldier entities instead of squad formations", asyn
   assert.ok(!world.includes('createCombatSquad'));
   assert.ok(world.includes('const townArt: Record<TownBuildingType, TeutonicAssetKind>'));
   assert.ok(world.includes('const productionArt: Record<LogisticsBuildingType, TeutonicAssetKind>'));
-  assert.ok(world.includes('drawTeutonicAsset(group, "keep"'));
+  assert.ok(world.includes('drawVectorKeep(group,team==="enemy")'));
   assert.ok(world.includes('isGate ? "gate" : "wall"'));
 });
 

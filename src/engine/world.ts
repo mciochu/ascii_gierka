@@ -1,6 +1,7 @@
 import {WATCHTOWER_HEALTH} from "./town-rules.ts";
 import { TerrainSurface } from "./terrain-surface";
 import { Container, Graphics } from "pixi.js";
+import { drawVectorKeep } from "./vector-keep";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
 import { type ProductionType, type StorageType } from "./logistics";
@@ -193,36 +194,6 @@ function addGridTerrain(layers: WorldLayers, grid: WorldGrid): { glyph: GlyphDis
   }
   return elevationMarks;
 }
-
-function makeKeep(parent: Container, x: number, y: number): Container {
-  const group = new Container();
-  parent.addChild(group);
-  drawTeutonicAsset(group, "keep", 0, -4, { scale: 1.0, faction: "order", label: "DONŻON", footprint: { width: 5, height: 5 } });
-  group.position.set(x, y);
-  return group;
-}
-
-function makeEnemyStructure(
-  parent: Container,
-  kind: "keep" | "stockpile" | "barracks",
-  x: number,
-  y: number,
-  label: string
-): Container {
-  const group = new Container();
-  parent.addChild(group);
-  drawTeutonicAsset(group, kind, 0, -4, {
-    scale: kind === "keep" ? 0.94 : 0.82,
-    faction: "enemy",
-    label,
-    footprint: kind === "keep" ? { width: 5, height: 5 } : { width: 4, height: 4 }
-  });
-  group.position.set(x, y);
-  return group;
-}
-
-
-
 
 function makeUnit(
   parent: Container,
@@ -562,9 +533,12 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
   return { entities, layers, grid, surface, setFlattened, updateEntityVisualElevation };
 }
 
-/** Use the original keep artwork in any runtime, including a replicated world. */
+/** One vector keep for the shared local and replicated world. */
 export function createKeepEntity(parent:Container,id:string,x:number,y:number,team:Faction="player"):GameEntity {
-  const group=team==="enemy"?makeEnemyStructure(parent,"keep",x,y,"DONŻON"):makeKeep(parent,x,y);
+  const group=new Container();
+  parent.addChild(group);
+  drawVectorKeep(group,team==="enemy");
+  group.position.set(x,y);
   return entity(group,id,"Donżon","building","Główna siedziba władcy.","TWIERDZA · CENTRUM WŁADZY",x,y,100,undefined,team);
 }
 

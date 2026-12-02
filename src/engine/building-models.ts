@@ -343,16 +343,14 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  case "stairs":for(let i=0;i<5;i++)box(.13,.10+i*.16,.87,.26+i*.16,0,(5-i)*u*.10,S);break;
  case "wolf-pit":case "tar-pit":top(.08,.08,.92,.92,.1,type==="tar-pit"?D:0x6a5842);if(type==="wolf-pit")for(let i=0;i<3;i++)top(.12+i*.27,.10,.18+i*.27,.90,.2,W);break;
  case "wall-high":case "wall-low":{
-   const high=type==="wall-high",h=u*(high?1.0:.52),cap=high?u*.09:u*.055;
+   const high=type==="wall-high",h=u*(high?1.0:.52);
    // The standard wall is a clean, continuous stone run. Blank crenellations
    // are a separate paid wall upgrade and appear only when that upgrade exists.
    stone(0,0,1,1,h);
-   box(0,.82,1,1,h,h+cap,shade(S,16));
    if(crenellated){
      const step=high?.25:.34,merlon=high?.12:.16;
-     for(let x=0;x<1-1e-6;x+=step)box(x,.76,Math.min(1,x+merlon),1,h+cap,h+cap+u*(high?.13:.06),S);
+     for(let x=0;x<1-1e-6;x+=step)box(x,.76,Math.min(1,x+merlon),1,h,h+u*(high?.13:.06),S);
    }
-   top(0,.82,1,.85,h+cap+u*.008,0xd4c19b,"parapet");
    break;
  }
  case "gate-small":case "gate-large":{

@@ -1,5 +1,5 @@
 import type {Container} from "pixi.js";
-import {ISO_PROJECTION} from "./grid.ts";
+import {ISO_PROJECTION,rotateMapVector} from "./grid.ts";
 export interface DepthDescriptor {
   x:number;y:number;z?:number;platformZ?:number;
   id?:string;platformId?:string;
@@ -11,14 +11,15 @@ export interface DepthDescriptor {
 const descriptors=new WeakMap<Container,DepthDescriptor>();
 export function setDepthDescriptor(node:Container,descriptor:DepthDescriptor):void{descriptors.set(node,descriptor);}
 export function getDepthDescriptor(node:Container):DepthDescriptor{return descriptors.get(node)??{x:node.x,y:node.y,base:node.x+node.y};}
-export function barrierKey(d:DepthDescriptor):number{return d.x+d.y+(d.barrier==="parapet"?.25:0);}
-export function depthSortKey(d:DepthDescriptor,barriers:readonly DepthDescriptor[],flat:boolean):number{
-  if(d.barrier)return barrierKey(d);
-  let result=d.base??d.x+d.y;
+export function barrierKey(d:DepthDescriptor,quarter=0):number{const p=rotateMapVector(d.x,d.y,quarter);return p.x+p.y+(d.barrier==="parapet"?.25:0);}
+export function depthSortKey(d:DepthDescriptor,barriers:readonly DepthDescriptor[],flat:boolean,quarter=0):number{
+  if(d.barrier)return barrierKey(d,quarter);
+  let result=barrierKey(d,quarter)+(d.base===undefined?0:d.base-d.x-d.y);
   for(const b of barriers){
     if(b.barrier!=="body")continue;
-    const dx=d.x-b.x,dy=d.y-b.y,h=(b.height??75),w=(b.width??200)/2,l=(b.depth??200)/2;
-    const k=barrierKey(b);
+    const {x:dx,y:dy}=rotateMapVector(d.x-b.x,d.y-b.y,quarter);
+    const h=b.height??75,w=((quarter%2?b.depth:b.width)??200)/2,l=((quarter%2?b.width:b.depth)??200)/2;
+    const k=barrierKey(b,quarter);
     if(d.platformId&&b.id&&d.platformId.startsWith(b.id+":")){
       // Front crenels cover roof occupants. Legacy intermediate states
       // remain behind the opaque volume.

@@ -108,7 +108,11 @@
               <span id="mode-label">ZAZNACZANIE</span>
               <button id="zoom-out" type="button" aria-label="Oddal mapę" data-hud-icon="ui:zoom-out"></button>
               <button id="zoom-in" type="button" aria-label="Przybliż mapę" data-hud-icon="ui:zoom-in"></button>
-              <button id="reset-camera" type="button" aria-label="Wyśrodkuj mapę" data-hud-icon="ui:center"></button>
+              <button id="reset-camera" type="button" aria-label="Powrót do donżynu" data-hud-icon="ui:center"></button>
+              <button id="lord-camera" type="button" aria-label="Wyśrodkuj na władcy" data-hud-icon="ui:flag"></button>
+              <button id="rotate-camera" type="button" aria-label="Obróć mapę">↻</button>
+              <button id="flatten-camera" type="button" aria-label="Zmień perspektywę" data-hud-icon="ui:view-flat"></button>
+              <button id="hide-camera-hud" type="button" aria-label="Ukryj HUD" data-hud-icon="ui:hud-hide"></button>
             </div>
           </div>
           <div id="map-viewport">
@@ -117,7 +121,7 @@
             <canvas id="selection-overlay" aria-hidden="true"></canvas>
             <div id="selection-rect" aria-hidden="true"></div>
             <div id="gesture-menu" class="gesture-menu" hidden>
-              <span class="gesture-up">SCHEMAT</span>
+              <span class="gesture-up">OBRÓT</span>
               <span class="gesture-right">ZOOM</span>
               <span class="gesture-down">2D / IZOMETRIA</span>
               <span class="gesture-left">UKRYJ HUD</span>
@@ -218,7 +222,9 @@
           <button type="button" data-mobile-panel="selected" aria-expanded="false"><span data-hud-icon="ui:flag"></span><small>WYBRANE</small></button>
           <button type="button" data-mobile-panel="manage" aria-expanded="false"><span data-hud-icon="ui:report"></span><small>ZARZĄDZAJ</small></button>
           <button type="button" data-mobile-panel="map" aria-expanded="false"><span data-hud-icon="ui:map"></span><small>MINIMAPA</small></button>
-          <button type="button" id="mobile-pan-toggle" aria-pressed="false"><span data-hud-icon="ui:pan"></span><small>PRZESUŃ</small></button>
+          <button type="button" id="mobile-pan-toggle" aria-pressed="false"><span data-hud-icon="ui:pan"></span><small>ZAZNACZ</small></button>
+          <button type="button" data-mobile-input="add" aria-pressed="false" aria-label="Wielokrotne zaznaczanie"><span>+</span><small>DODAJ</small></button>
+          <button type="button" data-mobile-input="queue" aria-pressed="false" aria-label="Kolejka rozkazów"><span>↣</span><small>TRASA</small></button>
         </nav>
       </main>
 

@@ -1,18 +1,22 @@
 import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import assert from "node:assert/strict";
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||"playwright");
 const base=process.env.DOMINIUM_URL||"http://127.0.0.1:4175/dominium/";
 const out=resolve(process.env.DOMINIUM_TEST_OUTPUT||"/tmp/dominium-chat-tests");
 const scenario=process.argv[2]||"smoke";
-if(!["smoke","catalog"].includes(scenario))throw Error("Usage: chat-browser-test.sh [smoke|catalog]");
+if(!["smoke","catalog","controls"].includes(scenario))throw Error("Usage: chat-browser-test.sh [smoke|catalog|controls]");
 await mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
 const results=[];
 try{
- for(const [width,height] of [[2560,1440],[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800],[844,390],[800,360]]){
-  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1});
+ const sizes=scenario==="controls"?[[1920,1080],[1366,768],[2560,1440],[360,800],[390,844],[412,915],[844,390],[1024,768]]:[[2560,1440],[1920,1080],[1440,900],[1366,768],[1280,720],[768,1024],[390,844],[360,800],[844,390],[800,360]];
+ for(const [width,height] of sizes){
+  const touch=scenario==="controls"&&(width<=760||height===390);
+  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:touch?2:1,hasTouch:touch,isMobile:touch});
+  if(process.env.DOMINIUM_OFFLINE_FONTS==="1")await context.route("https://fonts.googleapis.com/**",route=>route.fulfill({contentType:"text/css",body:""}));
   const page=await context.newPage(), errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
@@ -25,6 +29,38 @@ try{
    await page.locator("#mode-label").waitFor({state:"visible",timeout:30000});
    await page.screenshot({path:resolve(out,width+"-game.png"),timeout:30000});
    result.loaded=true;
+   if(scenario==="controls"){
+    const canvas=page.locator("#map-viewport canvas").first(),r=await canvas.boundingBox();
+    assert.ok(r.width>100&&r.height>80);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight));
+    const x=Math.round(r.x+r.width*.5),y=Math.round(r.y+r.height*.46);
+    if(touch){
+     const cdp=await context.newCDPSession(page);
+     const send=(type,touchPoints)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
+     await send("touchStart",[{x,y,id:1}]);await send("touchMove",[{x:x+50,y,id:1}]);await send("touchEnd",[]);
+     assert.equal(await page.locator("#selected-count").textContent(),"0");
+     await send("touchStart",[{x:x-24,y,id:1},{x:x+24,y,id:2}]);
+     await send("touchMove",[{x:x-56,y,id:1},{x:x+56,y,id:2}]);await send("touchEnd",[]);
+     assert.equal(await page.locator("#selected-count").textContent(),"0");
+    }else{
+     await page.mouse.move(x,y);await page.mouse.down({button:"right"});
+     await page.locator("#gesture-menu").waitFor({state:"visible"});
+     await page.mouse.move(x,y-38);
+     await page.waitForFunction(()=>document.querySelector(".map-compass b").style.transform==="rotate(90deg)");
+     await page.mouse.up({button:"right"});
+     await page.locator("#gesture-menu").waitFor({state:"hidden"});
+     await page.locator("#options-button").click();
+     await page.locator('[data-input-setting="profile"]').selectOption("modern");
+     await page.locator("#dialog-close").click();
+     assert.match(await page.locator("#map-hint").textContent(),/PPM: ROZKAZ/);
+    }
+    await page.locator("#flatten-camera").click();
+    await page.waitForFunction(()=>document.body.classList.contains("map-flattened"));
+    await page.locator("#rotate-camera").click();
+    assert.match(await page.locator(".map-compass b").getAttribute("style"),/rotate/);
+    await page.screenshot({path:resolve(out,width+"-controls.png"),timeout:30000});
+    result.input=touch?"touch-emulated":"mouse";
+   }
    if(scenario==="catalog"){
     const report=await page.evaluate(()=>{
      const failures=[],overflows=[],ids=new Set(),panel=document.querySelector("#context-content"),dock=document.querySelector('#mobile-dock [data-mobile-panel="build"]');

@@ -13,6 +13,7 @@ export class SessionWorld {
  private goals=new Map<string,{x:number;y:number}>();
  private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number;z:number}>();
  constructor(private world:WorldState){}
+ find(id:string):GameEntity|undefined{return this.views.get(id);}
  private create(record:MatchEntity,self:number):GameEntity|undefined{
   const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
   const index=Number(id.slice(1));let e:GameEntity|null;

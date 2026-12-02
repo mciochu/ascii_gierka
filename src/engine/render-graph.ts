@@ -8,6 +8,7 @@ export interface EffulgenceRenderGraph {
   readonly output: Container;
   setSettings(settings: EffulgenceSettings): void;
   setFlat(flat:boolean):void;
+  setCameraQuarter(quarter:number):void;
   getSettings(): EffulgenceSettings;
   setLayers(layers: WorldLayers | null, previewRoot?: Container | null): void;
   update(timeSeconds: number): void;
@@ -67,6 +68,7 @@ export function createEffulgenceRenderGraph(worldRoot: Container, layers: WorldL
   return {
     output: worldRoot,
     setSettings,
+    setCameraQuarter(quarter:number):void {glyphBatches.setCameraQuarter(quarter);glyphBatches.update();},
     setFlat(flat:boolean):void {glyphBatches.setFlat(flat);glyphBatches.update();},
     getSettings: () => ({ ...settings }),
     setLayers,

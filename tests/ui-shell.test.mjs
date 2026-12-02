@@ -202,14 +202,15 @@ test("mobilny panel zmienia widok między budowaniem, zaznaczeniem, zarządzanie
     assert.match(css, new RegExp('data-mobile-panel="' + panel + '"'));
   }
   assert.match(css, /mobile-sheet-closed/);
-  assert.match(css, /grid-template-columns: repeat\(5,minmax\(0,1fr\)\)/);
+  assert.match(css, /grid-template-columns: repeat\(7,minmax\(0,1fr\)\)/);
   assert.match(css, /@media \(max-height: 500px\) and \(max-width: 760px\)/);
 });
 
 test("tryb budowania pokazuje zielony lub czerwony podgląd pola przed postawieniem budowli", () => {
   assert.match(main,/const validation=previewValidation\(selectedBuildItemId,point\),valid=validation.ok/);assert.match(main,/function updateBuildPreview\(/);
   assert.match(main,/const color = valid \? "#9aa36d" : "#96372f"/);
-  assert.match(main,/canvas\.addEventListener\("pointermove", \(event: PointerEvent\) => \{[\s\S]*?updateBuildPreview\(event\.clientX, event\.clientY\)/);
+  assert.match(main,/canvas\.addEventListener\("pointermove",[\s\S]*?queueBuildPreview\(point\)/);
+  assert.match(main,/app\.ticker\.add[\s\S]*?updateBuildPreview\(point\.x,point\.y\)/);
   assert.match(main,/buildPreviewLayer\.visible = mode === "build"/);
   assert.match(main,/validateBuild\(world.grid,entities/);
   assert.match(engine,/validateBuild\(grid,/);

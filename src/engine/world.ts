@@ -58,6 +58,7 @@ export interface GameEntity {
   movementQueue?: { x: number; y: number }[];
   movementOrders?: { x: number; y: number }[];
   movementRetry?: number;
+  patrol?:boolean;
   movementFailures?: number;
   holdPosition?: boolean;
   stance?: UnitStance;
@@ -117,6 +118,7 @@ export interface WorldState {
   grid: WorldGrid;
   surface: TerrainSurface;
   setFlattened(flattened: boolean): void;
+  setCameraQuarter(quarter:number):void;
   /** Re-sync render-only terrain height after an entity changes map cell. */
   updateEntityVisualElevation(entity: GameEntity): void;
 }
@@ -534,10 +536,11 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
     const visualHeight=target.heightZ??roofHeight??(target.garrisonId?22:0);
     const rise=terrainRise+visualHeight;
     target.group.position.set(target.x, target.y);
-    if(hasVectorGeometry(target.group))setVectorKeepProjection(target.group,isFlattened,terrainRise);
+    if(hasVectorGeometry(target.group))setVectorKeepProjection(target.group,isFlattened,terrainRise,cameraQuarter);
     else setDepthDescriptor(target.group,{x:target.x,y:target.y,z:rise,platformZ:target.heightZ??roofHeight,platformId:target.platformId??(roofHeight!==undefined?target.garrisonId+":roof":undefined),id:target.id,base:target.x+target.y+(target.kind==="building"?TILE_WIDTH*.5:0)});
     setGlyphTreeTerrainLift(target.group, isFlattened ? 0 : rise);
   };
+  let cameraQuarter=0;
   const setFlattened = (flattened: boolean): void => {
     if (flattened === isFlattened) return;
     for (const mark of elevationMarks) {
@@ -554,7 +557,7 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
     addWord(layers.details,"JELENIE "+(index+1),node.x,node.y+20,7,"#c2ad83",0.72);
   }
   surface.refresh(entities);
-  return { entities, layers, grid, surface, setFlattened, updateEntityVisualElevation };
+  return { entities, layers, grid, surface, setFlattened, setCameraQuarter:(quarter:number)=>{cameraQuarter=quarter;for(const e of entities)updateEntityVisualElevation(e);}, updateEntityVisualElevation };
 }
 
 /** One vector keep for the shared local and replicated world. */

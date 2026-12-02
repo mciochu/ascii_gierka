@@ -119,6 +119,15 @@ export class CombatSpatialIndex<T extends CombatUnit> {
     }
   }
   private key(x:number,y:number):string{return x+":"+y;}
+  unitsNear(point:WorldPoint,radius:number):T[]{
+    const hits:T[]=[];
+    for(let y=Math.floor((point.y-radius)/this.cellSize);y<=Math.floor((point.y+radius)/this.cellSize);y++){
+      for(let x=Math.floor((point.x-radius)/this.cellSize);x<=Math.floor((point.x+radius)/this.cellSize);x++){
+        for(const candidate of this.buckets.get(this.key(x,y))??[])hits.push(candidate);
+      }
+    }
+    return hits;
+  }
   /** Assassins are concealed from hostile troops until an observer approaches.
    * Query nearby buckets only; no global per-soldier detection scan. */
   visibleTo(grid: WorldGrid, target: CombatUnit, observerTeam: CombatUnit["team"]): boolean {

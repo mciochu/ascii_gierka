@@ -80,7 +80,10 @@ fn resource_storage(resource: &str) -> &'static str {
         _ => "stockpile",
     }
 }
-fn stack_size(resource: &str) -> f64 {
+fn stack_size(storage: &Value, resource: &str) -> f64 {
+    if n(storage, "layoutVersion", 0.0) == 2.0 {
+        return match resource { "wood" | "stone" | "iron" => 48.0, "wheat" | "flour" => 32.0, "hops" | "beer" | "pitch" => 16.0, _ => 1.0 };
+    }
     match resource {
         "pitch" | "beer" | "cows" | "bow" | "crossbow" | "spear" | "pike" | "mace" | "sword"
         | "leatherArmor" | "plateArmor" => 5.0,
@@ -111,7 +114,7 @@ fn committed_slots(storage: &Value) -> f64 {
     for item in reservations(storage, "output") {
         *amounts.entry(s(item, "resource", "")).or_default() += n(item, "amount", 0.0);
     }
-    amounts.into_iter().map(|(resource, amount)| (amount / stack_size(resource)).ceil()).sum()
+    amounts.into_iter().map(|(resource, amount)| (amount / stack_size(storage, resource)).ceil()).sum()
 }
 fn committed_amount(storage: &Value, resource: &str) -> f64 {
     let reserved: f64 = reservations(storage, "output")
@@ -125,7 +128,7 @@ fn can_store(storage: &Value, resource: &str, amount: f64) -> bool {
         return false;
     }
     let current = committed_amount(storage, resource);
-    let stack = stack_size(resource);
+    let stack = stack_size(storage, resource);
     let before = committed_slots(storage);
     let after = before
         - (if current > 0.0 {
@@ -142,7 +145,7 @@ fn deposit(storage: &mut Value, resource: &str, amount: f64) -> f64 {
         return 0.0;
     }
     let current = inventory_amount(storage, resource);
-    let stack = stack_size(resource);
+    let stack = stack_size(storage, resource);
     let mut accepted = amount;
     if !can_store(storage, resource, amount) {
         let committed = committed_amount(storage, resource);

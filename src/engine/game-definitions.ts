@@ -4,7 +4,7 @@ import { RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,STAGE4_BUILD_COSTS,PRODUCTION_V
 import {TOWN_BUILD_COSTS,WATCHTOWER_COST,WATCHTOWER_HEALTH} from "./town-rules.ts";
 import {FORTIFICATION_COSTS,FORTIFICATION_HEALTH} from "./fortifications.ts";
 import {buildingPlacementSpec} from "./placement.ts";
-import {STORAGE_MODULE_COST} from "./logistics.ts";
+import {storageBuildCost} from "./logistics.ts";
 import {BUILD_CATEGORIES} from "./build-catalog.ts";
 export const MATCH_MAP = {id:"frontier",name:"Zamek graniczny",size:200} as const;
 export type Resource = ResourceId|"gold"|"horse";
@@ -39,8 +39,8 @@ export const MATCH_BUILDINGS:Record<string,NetBuildingRule>={
  ...Object.fromEntries((["moat-plan","moat","bridge","drawbridge"] as const).map(id=>[id,build(id,FORTIFICATION_COSTS[id],FORTIFICATION_HEALTH[id],{width:1,height:1,size:1})])),
  watchtower:build("watchtower",WATCHTOWER_COST,WATCHTOWER_HEALTH,{damage:12,range:280,interval:1.2}),
  ...Object.fromEntries(Object.entries(PRODUCTION_RECIPES).map(([id])=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{production:id as ProductionType})])),
- ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id,build(id,STAGE4_BUILD_COSTS[id]!,100,{storage:id})])),
- ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id+"-module",build(id+"-module",{...STORAGE_MODULE_COST,gold:0},100,{name:"Moduł magazynu",glyph:"▥"})])),
+ ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id,build(id,storageBuildCost(id),100,{storage:id})])),
+ ...Object.fromEntries((["stockpile","granary","armory"] as const).map(id=>[id+"-module",build(id+"-module",storageBuildCost(id),100,{name:"Moduł magazynu",glyph:"▥"})])),
  market:build("market",STAGE4_BUILD_COSTS.market!,100),
  "ox-tether":build("ox-tether",STAGE4_BUILD_COSTS["ox-tether"]!,100),
  ...Object.fromEntries((Object.keys(SPECIAL_BUILDINGS).filter(id=>id!=="barracks") as (keyof typeof SPECIAL_BUILDINGS)[]).map(id=>{
@@ -59,7 +59,7 @@ export function createMatchStock():Stock{
 }
 export interface MatchEntity {id:string;side:Side;kind:"unit"|"building";type:string;x:number;y:number;hp:number;maxHp:number;size:number;width?:number;height?:number;footprintLayout?:string;campfire?:{x:number;y:number};output?:Resource;target?:string;gateOpen?:boolean;progress?:number;workers?:number;waiting?:string;garrisonId?:string;platformId?:string;heightZ?:number;crenellated?:boolean;workProgress?:number;specialStock?:number;storageParentId?:string;storageModuleSlots?:number;siegeBuildRemaining?:number;siegeJobId?:string;miningTargetId?:string;miningProgress?:number;crownRemaining?:number}
 export interface MatchEntity {waypoints?:{x:number;y:number}[]}
-export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;report?:{modifiers:import("./simulation.ts").PopularityModifiers;monthlyHistory:import("./simulation.ts").MonthlyReport[];fear:number;blessedShare:number;foodTypes:number;unemployed:number;spawnProgress:number;campfire:{x:number;y:number}};worksites:{id:string;enabled:boolean;productionType?:ProductionType;x:number;y:number;workers:number;requiredWorkers:number;progress:number;waiting:string;inputBuffer?:Partial<Record<ResourceId,number>>;pendingOutputs?:{resource:ResourceId;amount:number}[];activeOutputVariant?:ResourceId;oxTetherFor?:string|null}[];storages:{id:string;capacitySlots:number;usedSlots:number;inventory:Partial<Record<ResourceId,number>>}[]}
+export interface MatchEconomyView {tax:import("./simulation.ts").TaxLevel;ration:import("./simulation.ts").RationLevel;marketOrders:import("./logistics.ts").MarketThresholds;report?:{modifiers:import("./simulation.ts").PopularityModifiers;monthlyHistory:import("./simulation.ts").MonthlyReport[];fear:number;blessedShare:number;foodTypes:number;unemployed:number;spawnProgress:number;campfire:{x:number;y:number}};worksites:{id:string;enabled:boolean;productionType?:ProductionType;x:number;y:number;workers:number;requiredWorkers:number;progress:number;waiting:string;inputBuffer?:Partial<Record<ResourceId,number>>;pendingOutputs?:{resource:ResourceId;amount:number}[];activeOutputVariant?:ResourceId;oxTetherFor?:string|null}[];storages:{id:string;capacitySlots:number;usedSlots:number;inventory:Partial<Record<ResourceId,number>>;stacks?:import("./logistics.ts").StorageStack[];modules?:import("./logistics.ts").StorageModule[];layoutVersion?:2;committedSlots?:number}[]}
 /** Opponent views carry zero placeholders for private economy totals and omit economy details. */
 export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean}

@@ -164,7 +164,12 @@ export function reserveBuildingFootprint(
     tile.naturalBuildable ??= tile.buildable;
     tile.structureId = entity.id;
     if(model)tile.structureHeight=model.height;
-    tile.walkable = entity.passable === true || (mask!==undefined&&mask.get(`${cell.col-placement.col},${cell.row-placement.row}`)===false);
+    const storage=entity.structureType??entity.type;
+    const stockpile=storage==="stockpile"||storage==="stockpile-module";
+    const x=cell.col-placement.col,y=cell.row-placement.row;
+    // Permanent four storage bays, walkable cross-shaped floor, no unit blockers.
+    const aisle=stockpile&&placement.width>=3&&placement.height>=3&& !((x===0||x===placement.width-1)&&(y===0||y===placement.height-1));
+    tile.walkable = aisle || entity.passable === true || (mask!==undefined&&mask.get(`${cell.col-placement.col},${cell.row-placement.row}`)===false);
     tile.buildable = false;
   }
   entity.footprintLayout=placement.referenceId;

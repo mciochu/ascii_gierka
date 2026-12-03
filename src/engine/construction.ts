@@ -3,10 +3,10 @@ import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"storageParentId">;
 import {isDiggableTerrain,tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingPlacementSpec,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
-import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,getAvailableResourceTotal,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
+import {PRODUCTION_RECIPES,storageModuleCapacity,storageBuildCost,removeStorage,withdrawResource,getAvailableResourceTotal,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,type SimulationState} from "./simulation.ts";
 import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,canonicalBuildingId,type Stock} from "./game-definitions.ts";
-import {buildingCost,costRows,shortageMessage,storageExpansionCost} from "./action-costs.ts";
+import {buildingCost,costRows,shortageMessage} from "./action-costs.ts";
 import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
 export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","crenellations","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
@@ -15,7 +15,7 @@ export function attachConstruction(simulation:SimulationState,building:EntitySta
  const record:Partial<ConstructionRecord>={};
  const storage=STORAGE_TYPES[type];
  if(storage){
-  if(!simulation.logistics.storages.some(s=>s.id===building.id)&&!addStorageBuilding(simulation,{id:building.id,type:storage,x:building.x,y:building.y,capacitySlots:DEFAULT_STORAGE_CAPACITY,moduleCount:0,inventory:{}}))throw Error("Nie udało się utworzyć magazynu.");
+  if(!simulation.logistics.storages.some(s=>s.id===building.id)&&!addStorageBuilding(simulation,{id:building.id,type:storage,x:building.x,y:building.y,capacitySlots:storageModuleCapacity(storage),layoutVersion:2,moduleCount:0,inventory:{}}))throw Error("Nie udało się utworzyć magazynu.");
   record.storageId=building.id;
  }else if(type==="ox-tether"){
   const quarry=simulation.worksites.filter(s=>s.productionType==="quarry").sort((a,b)=>Math.hypot(a.x-building.x,a.y-building.y)-Math.hypot(b.x-building.x,b.y-building.y))[0];
@@ -198,8 +198,8 @@ export function footprintsTouch(a:{footprintCol?:number;footprintRow?:number;foo
  return (x+w===X||X+W===x)&&Math.max(y,Y)<Math.min(y+h,Y+H)||(y+h===Y||Y+H===y)&&Math.max(x,X)<Math.min(x+w,X+W);
 }
 export function validateStorageExpansion(grid:WorldGrid,entities:readonly EntityState[],own:Parameters<typeof validatePlacement>[2],parentId:string,x:number,y:number):BuildValidation{
- const cost=costRows(storageExpansionCost,own.stock),no=(reason:string):BuildValidation=>({ok:false,reason,reasons:[reason],cost});
  const parent=entities.find(e=>e.id===parentId&&e.kind==="building"&&e.health>0&&e.team===own.team&&!!MATCH_BUILDINGS[e.structureType??""]?.storage);
+ const price=storageBuildCost(MATCH_BUILDINGS[parent?.structureType??""]?.storage??"stockpile"),cost=costRows(price,own.stock),no=(reason:string):BuildValidation=>({ok:false,reason,reasons:[reason],cost});
  if(!parent)return no("Wymagany własny magazyn.");
  if(own.paused)return no("Gra jest wstrzymana.");
  if(!Number.isFinite(x)||!Number.isFinite(y))return no("Wskaż miejsce rozbudowy na mapie.");
@@ -216,7 +216,7 @@ export function validateStorageExpansion(grid:WorldGrid,entities:readonly Entity
  if(unitInsideFootprint(grid,live,footprint))return no("Jednostka zajmuje teren budowy.");
  const cells=new Set(footprint.cells.map(c=>c.row*grid.columns+c.col));
  if(own.civilians?.some(v=>{const t=worldToCell(grid,v);return t&&cells.has(t.row*grid.columns+t.col);}))return no("Mieszkaniec zajmuje teren budowy.");
- const shortage=shortageMessage(storageExpansionCost,own.stock);if(shortage)return no(shortage);
+ const shortage=shortageMessage(price,own.stock);if(shortage)return no(shortage);
  return {ok:true,point:{x,y},footprint,cost,reasons:[]};
 }
 /** Explicit candidate click positions for AI and automated tests, never used to

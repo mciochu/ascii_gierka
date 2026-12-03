@@ -16,8 +16,22 @@ export interface StorageBuilding {
   moduleCount: number;
   inventory: Partial<Record<ResourceId, number>>;
   reservations?: Record<string, StorageReservation>;
+  /** v2 uses Crusader-style capacity. Missing version retains old saves. */
+  layoutVersion?:2;
+  modules?:StorageModule[];
 }
 
+export interface StorageModule {
+ id:string;x:number;y:number;width:number;height:number;capacity:number;
+}
+export interface StorageStack {moduleId:string;slot:number;resource:ResourceId;amount:number;maximum:number;x:number;y:number}
+export const STORAGE_CAPACITY_V2:Record<StorageType,number>={stockpile:4,granary:250,armory:50};
+export const STORAGE_STACK_V2:Partial<Record<ResourceId,number>>={wood:48,stone:48,iron:48,wheat:32,flour:32,hops:16,beer:16,pitch:16};
+export function storageStackSize(storage:Pick<StorageBuilding,"layoutVersion">,resource:ResourceId):number{
+ return storage.layoutVersion===2?STORAGE_STACK_V2[resource]??1:RESOURCE_DEFINITIONS[resource].stackSize;
+}
+export function storageModuleCapacity(type:StorageType):number{return STORAGE_CAPACITY_V2[type];}
+export function storageBuildCost(type:StorageType):{wood:number;stone:number;gold:number}{return {wood:type==="stockpile"?0:5,stone:0,gold:0};}
 export interface LogisticsState {
   storages: StorageBuilding[];
 }
@@ -49,17 +63,17 @@ export function createInitialLogistics(): LogisticsState {
   };
 }
 
-function inventorySlots(inventory: StorageBuilding["inventory"]): number {
+function inventorySlots(storage:StorageBuilding,inventory: StorageBuilding["inventory"]): number {
   return (Object.entries(inventory) as [ResourceId, number][])
     .reduce((sum, [resource, amount]) => {
       if (!(amount > 0)) return sum;
-      const stackSize = RESOURCE_DEFINITIONS[resource].stackSize;
+      const stackSize = storageStackSize(storage,resource);
       return sum + Math.ceil(amount / stackSize);
     }, 0);
 }
 
 export function storageUsedSlots(storage: StorageBuilding): number {
-  return inventorySlots(storage.inventory);
+  return inventorySlots(storage,storage.inventory);
 }
 
 function inventoryWithDeliveries(storage: StorageBuilding): StorageBuilding["inventory"] {
@@ -72,7 +86,7 @@ function inventoryWithDeliveries(storage: StorageBuilding): StorageBuilding["inv
 }
 
 export function storageCommittedSlots(storage: StorageBuilding): number {
-  return storage.reservations ? inventorySlots(inventoryWithDeliveries(storage)) : storageUsedSlots(storage);
+  return storage.reservations ? inventorySlots(storage,inventoryWithDeliveries(storage)) : storageUsedSlots(storage);
 }
 
 export function storageFreeSlots(storage: StorageBuilding): number {
@@ -83,8 +97,8 @@ export function canStoreResource(storage: StorageBuilding, resource: ResourceId,
   if (RESOURCE_DEFINITIONS[resource].storage !== storage.type || !Number.isFinite(amount) || amount < 0) return false;
   const inventory = storage.reservations ? inventoryWithDeliveries(storage) : storage.inventory;
   const current = inventory[resource] ?? 0;
-  const stackSize = RESOURCE_DEFINITIONS[resource].stackSize;
-  const usedBefore = inventorySlots(inventory);
+  const stackSize = storageStackSize(storage,resource);
+  const usedBefore = inventorySlots(storage,inventory);
   const usedAfter = usedBefore - (current > 0 ? Math.ceil(current / stackSize) : 0) +
     Math.ceil((current + amount) / stackSize);
   return usedAfter <= storage.capacitySlots;
@@ -94,7 +108,7 @@ export function canStoreResource(storage: StorageBuilding, resource: ResourceId,
 export function depositResource(storage: StorageBuilding, resource: ResourceId, amount: number): number {
   if (RESOURCE_DEFINITIONS[resource].storage !== storage.type || !Number.isFinite(amount) || amount <= 0) return 0;
   const current = storage.inventory[resource] ?? 0;
-  const stackSize = RESOURCE_DEFINITIONS[resource].stackSize;
+  const stackSize = storageStackSize(storage,resource);
   let accepted = amount;
   if (!canStoreResource(storage, resource, amount)) {
     const committed = storage.reservations ? inventoryWithDeliveries(storage)[resource] ?? 0 : current;
@@ -355,4 +369,37 @@ export function releaseStorageReservation(storage:StorageBuilding,workerId:strin
  delete storage.reservations![workerId];
  if(!Object.keys(storage.reservations!).length) delete storage.reservations;
  return reservation;
+}
+
+/** One shared deterministic packing of the authoritative inventory.
+ * No second mutable balance: snapshots and workers read the same physical layout.
+ * Stockpile uses 4 corner stacks. Other stores use one resource bay per kind
+ * inside each module; count units for capacity, not decorative objects.
+ */
+export function storageStacks(storage:StorageBuilding,includeReserved=false):StorageStack[]{
+ const modules=storage.modules?.length?storage.modules:[{id:storage.id,x:storage.x,y:storage.y,width:4,height:4,capacity:storage.capacitySlots}];
+ const inventory=includeReserved?inventoryWithDeliveries(storage):storage.inventory;
+ const result:StorageStack[]=[];
+ let mi=0,used=0;
+ for(const resource of Object.keys(RESOURCE_DEFINITIONS) as ResourceId[]){
+  let amount=inventory[resource]??0;if(amount<=1e-8||RESOURCE_DEFINITIONS[resource].storage!==storage.type)continue;
+  const max=storageStackSize(storage,resource);
+  while(amount>1e-8&&mi<modules.length){
+   const m=modules[mi]!;if(used>=m.capacity){mi++;used=0;continue;}
+   if(storage.type==="stockpile"&&storage.layoutVersion===2){
+    const slot=used++,n=Math.min(amount,max);
+    const x=m.x+(slot%2?1:-1)*(m.width-1)*12.5,y=m.y+(slot>=2?1:-1)*(m.height-1)*12.5;
+    result.push({moduleId:m.id,slot,resource,amount:n,maximum:max,x,y});amount-=n;
+   }else{
+    // One visible bay per resource; old saves can have more than four stacks
+    // per module, so draw a scaled aggregate rather than deleting their stock.
+    const cells=Math.min(m.capacity-used,Math.ceil(amount/max)),n=Math.min(amount,cells*max);
+    const kinds=(Object.keys(RESOURCE_DEFINITIONS) as ResourceId[]).filter(r=>RESOURCE_DEFINITIONS[r].storage===storage.type);
+    const slot=kinds.indexOf(resource),cols=Math.ceil(Math.sqrt(kinds.length)),rows=Math.ceil(kinds.length/cols);
+    const x=m.x+((slot%cols+.5)/cols-.5)*m.width*25*.74,y=m.y+((Math.floor(slot/cols)+.5)/rows-.5)*m.height*25*.74;
+    result.push({moduleId:m.id,slot,resource,amount:n,maximum:m.capacity*max,x,y});used+=cells;amount-=n;
+   }
+  }
+ }
+ return result;
 }

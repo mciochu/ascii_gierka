@@ -82,7 +82,7 @@ export function fireCells(state: FireSystemState): readonly FireCellState[] {
 
 function isFireproofBuilding(entity: GameEntity): boolean {
   const type=entity.structureType;
-  return type==="keep"||type==="watchtower"||type==="stairs"||type?.startsWith("tower")===true||entity.id.startsWith("special-tower") || entity.id.startsWith("special-stairs") || entity.id === "keep" || entity.id.endsWith("-keep") || entity.id.startsWith("watchtower-") ||
+  return type==="stockpile"||type==="stockpile-module"||type==="keep"||type==="watchtower"||type==="stairs"||type?.startsWith("tower")===true||entity.id.startsWith("special-tower") || entity.id.startsWith("special-stairs") || entity.id === "keep" || entity.id.endsWith("-keep") || entity.id.startsWith("watchtower-") ||
     entity.fortificationKind === "wall-high" || entity.fortificationKind === "wall-low" ||
     entity.fortificationKind === "gate-small" || entity.fortificationKind === "gate-large" || entity.fortificationKind === "drawbridge" ||
     entity.fortificationKind === "moat" || entity.fortificationKind === "moat-plan";

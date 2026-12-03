@@ -1,3 +1,4 @@
+import {storageExpansionPoints} from "../src/engine/construction.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createLocalSession} from "../src/engine/local-session.mjs";
@@ -37,7 +38,7 @@ test("extended local/server command parity: construction, housing, religion, fea
  assert.ok(local.checkpoint().sides[0].economy.fearObjects.some(o=>o.id===good.id));
  const market=build("market");order({type:"trade",building:market.id,resource:"wood",quantity:1,direction:"buy"});
  order({type:"set-market-order",building:market.id,resource:"wood",buy:10,sell:100});
- order({type:"expand-storage",building:storage.id});assert.ok(local.snapshot().entities.some(e=>e.storageParentId===storage.id));
+ assert.ok(storageExpansionPoints(storage,[storage]).some(p=>order({type:"expand-storage",building:storage.id,...p},true)));assert.ok(local.snapshot().entities.some(e=>e.storageParentId===storage.id));
  order({type:"undo-build"});assert.ok(!local.snapshot().entities.some(e=>e.storageParentId===storage.id));
  order({type:"set-worksite",building:chapel.id,enabled:false});
  order({type:"recruit",building:barracks.id,unit:"archers"});

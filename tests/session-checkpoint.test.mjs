@@ -1,3 +1,4 @@
+import {expandAtEdge} from "./helpers/storage-expansion.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
@@ -30,7 +31,7 @@ test("solo sandbox builds through shared commands and restores without creating 
  assert.equal(start.players.length,1);
  assert.equal(start.entities.filter(e=>e.type==="lord").length,1);
  const storage = start.entities.find(e=>e.type==="stockpile");
- session.command(0,{type:"expand-storage",building:storage.id});
+ expandAtEdge(session,storage);
  session.command(0,{type:"set-tax",tax:"low"});
  for(let i=1;i<=100;i++)session.advance(i*100,["local"]);
  const checkpoint = session.checkpoint();

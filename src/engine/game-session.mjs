@@ -6,7 +6,7 @@ import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeF
 import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
-import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,validateStorageExpansion,storageExpansionPoints,footprintsTouch,findProductionSource,wallLine} from "./construction.ts";
+import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,validateStorageExpansion,storageExpansionPoints,stockpilePassagesTouch,footprintsTouch,findProductionSource,wallLine} from "./construction.ts";
 import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
 import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
@@ -180,6 +180,7 @@ export function createGameSession(players,now=0,options={}){
     const t=worldToCell(grid,p);if(!t)continue;
     const footprint=resolveFootprintPlacement(grid,t.col,t.row,{width:e.footprintWidth,height:e.footprintHeight});
     if(!footprint||unitInsideFootprint(grid,[...entities.values()],footprint))continue;
+    if(storage.type==="stockpile"&&!modules.some(m=>stockpilePassagesTouch(m,{footprintCol:footprint.col,footprintRow:footprint.row,footprintWidth:footprint.width,footprintHeight:footprint.height})))continue;
     const type=e.type+"-module",r=MATCH_BUILDINGS[type];
     const m=coreEntity({id:"e"+(++serial),side:e.side,kind:"building",type,...footprint.center,hp:r.hp,maxHp:r.hp,size:Math.max(footprint.width,footprint.height),width:footprint.width,height:footprint.height,storageParentId:e.id,storageModuleSlots:capacity});
     if(!reserveBuildingFootprint(grid,m,footprint))continue;entities.set(m.id,m);extension=m;break;
@@ -320,6 +321,7 @@ export function createGameSession(players,now=0,options={}){
   const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:Math.max(placement.width,placement.height),width:placement.width,height:placement.height,storageParentId:parent.id,storageModuleSlots:storage.layoutVersion===2?storageModuleCapacity(storage.type):DEFAULT_STORAGE_CAPACITY});
   if(!reserveBuildingFootprint(grid,e,placement))fail("Pole zajęte.");
   if(!spendConstruction(s.economy,storageBuildCost(storage.type))){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
+  e.storagePrice=storageBuildCost(storage.type);
   expandStorage(s.economy.logistics.storages.find(o=>o.id===parent.id),e.storageModuleSlots);entities.set(e.id,e);s.buildHistory.push(e.id);refreshEconomy(s);
  }
  function demolish(s,b,ratio){
@@ -336,7 +338,7 @@ export function createGameSession(players,now=0,options={}){
    if(!parent||storageCommittedSlots(parent)>parent.capacitySlots-slots)fail("Najpierw opróżnij dodatkowe pola magazynu.");
    parent.capacitySlots-=slots;
   }
-  const rule=MATCH_BUILDINGS[b.type],eligible=(s.buildHistory??[]).includes(b.id);
+  const rule=b.storagePrice??(b.storageParentId&&![4,50,250].includes(b.storageModuleSlots)?{wood:40,stone:15,gold:0}:MATCH_BUILDINGS[b.type]),eligible=(s.buildHistory??[]).includes(b.id);
   if(eligible)for(const resource of ["wood","stone"]){
    let remaining=Math.floor(rule[resource]*ratio);
    for(const target of plan.storages)if(target.id!==b.id&&remaining>0)remaining-=depositResource(target,resource,remaining);
@@ -547,6 +549,7 @@ export function createGameSession(players,now=0,options={}){
    const price=buildingCost(type);
    const e=buildingAt(type,side,placement.point.x,placement.point.y,false,placement);if(!e)fail("Pole zajęte lub niedostępne.");
    if(!spendConstruction(s.economy,price)){if(e.fortificationKind)removeFortificationFromTile(grid,e);else releaseBuildingFootprint(grid,e);entities.delete(e.id);fail("Brak surowców.");}
+   if(MATCH_BUILDINGS[type]?.storage)e.storagePrice=price;
    attachWorksite(s,e,placement?.source);s.buildHistory.push(e.id);refreshEconomy(s);return;
   }
   if(c.type==="recruit"){
@@ -715,7 +718,8 @@ function validateCheckpoint(raw,scenario){
  for(const e of cp.entities){
   if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||!integer(e.side)||e.side>=cp.sides.length||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==teamOf(e.side))invalid();
   if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();
-  if(e.storageModuleSlots!==undefined&&(!e.storageParentId||![4,50,100,250].includes(e.storageModuleSlots)))invalid();ids.add(e.id);entityById.set(e.id,e);
+  if(e.storageModuleSlots!==undefined&&(!e.storageParentId||![4,50,100,250].includes(e.storageModuleSlots)))invalid();
+  if(e.storagePrice!==undefined&&(!e.storagePrice||Object.keys(e.storagePrice).some(k=>!["wood","stone","gold"].includes(k))||Object.values(e.storagePrice).some(n=>!nonnegative(n)||n>100)))invalid();ids.add(e.id);entityById.set(e.id,e);
  }
  for(const e of cp.entities){
   if(e.patrol!==undefined&&(e.patrol!==true||e.kind!=="unit"||!Array.isArray(e.movementOrders)||e.movementOrders.length!==2||!e.movementOrders.every(validPoint)))invalid();
@@ -743,6 +747,13 @@ function validateCheckpoint(raw,scenario){
    if(!entity||entity.kind!=="building"||entity.side!==i||MATCH_BUILDINGS[entity.type].storage!==storage.type||
      storeIds.has(storage.id)||!integer(storage.capacitySlots)||storage.capacitySlots===0||
      !storage.inventory||typeof storage.inventory!=="object"||Array.isArray(storage.inventory))invalid();
+   if(storage.layoutVersion!==undefined&&storage.layoutVersion!==2)invalid();
+   if(storage.layoutVersion===2){
+    const modules=cp.entities.filter(m=>m.storageParentId===entity.id&&m.side===i);
+    const capacity=storageModuleCapacity(storage.type);
+    if(storage.capacitySlots!==capacity*(1+modules.length)||modules.some(m=>m.type!==entity.type+"-module"||m.storageModuleSlots!==capacity))invalid();
+    if(storage.slotOrder!==undefined&&(!storage.slotOrder||typeof storage.slotOrder!=="object"||Array.isArray(storage.slotOrder)||Object.entries(storage.slotOrder).some(([k,r])=>{const [id,slot]=k.split(":");return ![entity.id,...modules.map(m=>m.id)].includes(id)||!["0","1","2","3"].includes(slot)||!has(RESOURCE_DEFINITIONS,r)||RESOURCE_DEFINITIONS[r].storage!==storage.type;})))invalid();
+   }
    storeIds.add(storage.id);
    for(const [id,n] of Object.entries(storage.inventory))if(!has(RESOURCE_DEFINITIONS,id)||RESOURCE_DEFINITIONS[id].storage!==storage.type||!nonnegative(n))invalid();
    if(storage.reservations!==undefined&&(!storage.reservations||typeof storage.reservations!=="object"||Array.isArray(storage.reservations)))invalid();

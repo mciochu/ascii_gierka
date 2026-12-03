@@ -38,8 +38,9 @@ test("extended local/server command parity: construction, housing, religion, fea
  assert.ok(local.checkpoint().sides[0].economy.fearObjects.some(o=>o.id===good.id));
  const market=build("market");order({type:"trade",building:market.id,resource:"wood",quantity:1,direction:"buy"});
  order({type:"set-market-order",building:market.id,resource:"wood",buy:10,sell:100});
- assert.ok(storageExpansionPoints(storage,[storage]).some(p=>order({type:"expand-storage",building:storage.id,...p},true)));assert.ok(local.snapshot().entities.some(e=>e.storageParentId===storage.id));
- order({type:"undo-build"});assert.ok(!local.snapshot().entities.some(e=>e.storageParentId===storage.id));
+ const old=local.snapshot().entities.filter(e=>e.storageParentId===storage.id).map(e=>e.id);
+ assert.ok(storageExpansionPoints(storage,local.snapshot().entities.filter(e=>e.id===storage.id||e.storageParentId===storage.id)).some(p=>order({type:"expand-storage",building:storage.id,...p},true)));assert.equal(local.snapshot().entities.filter(e=>e.storageParentId===storage.id).length,old.length+1);
+ order({type:"undo-build"});assert.deepEqual(local.snapshot().entities.filter(e=>e.storageParentId===storage.id).map(e=>e.id),old);
  order({type:"set-worksite",building:chapel.id,enabled:false});
  order({type:"recruit",building:barracks.id,unit:"archers"});
  const unit=local.snapshot().entities.find(e=>e.side===0&&e.type==="spearmen");

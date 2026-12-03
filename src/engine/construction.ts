@@ -197,6 +197,15 @@ export function footprintsTouch(a:{footprintCol?:number;footprintRow?:number;foo
  if(x===undefined||y===undefined||w===undefined||h===undefined||X===undefined||Y===undefined||W===undefined||H===undefined)return false;
  return (x+w===X||X+W===x)&&Math.max(y,Y)<Math.min(y+h,Y+H)||(y+h===Y||Y+H===y)&&Math.max(x,X)<Math.min(x+w,X+W);
 }
+/** Stockpile modules must have at least one matching aisle cell on the
+ * common side, not just two blocked corner bays touching each other. */
+export function stockpilePassagesTouch(a:{footprintCol?:number;footprintRow?:number;footprintWidth?:number;footprintHeight?:number},b:typeof a):boolean{
+ if(!footprintsTouch(a,b))return false;
+ const x=a.footprintCol!,y=a.footprintRow!,w=a.footprintWidth!,h=a.footprintHeight!,X=b.footprintCol!,Y=b.footprintRow!,W=b.footprintWidth!,H=b.footprintHeight!;
+ if(Math.min(w,h,W,H)<3)return true; // legacy small module, external access
+ if(x+w===X||X+W===x)return Math.max(y+1,Y+1)<Math.min(y+h-1,Y+H-1);
+ return Math.max(x+1,X+1)<Math.min(x+w-1,X+W-1);
+}
 export function validateStorageExpansion(grid:WorldGrid,entities:readonly EntityState[],own:Parameters<typeof validatePlacement>[2],parentId:string,x:number,y:number):BuildValidation{
  const parent=entities.find(e=>e.id===parentId&&e.kind==="building"&&e.health>0&&e.team===own.team&&!!MATCH_BUILDINGS[e.structureType??""]?.storage);
  const price=storageBuildCost(MATCH_BUILDINGS[parent?.structureType??""]?.storage??"stockpile"),cost=costRows(price,own.stock),no=(reason:string):BuildValidation=>({ok:false,reason,reasons:[reason],cost});
@@ -212,7 +221,7 @@ export function validateStorageExpansion(grid:WorldGrid,entities:readonly Entity
  const footprint=resolveFootprintPlacement(grid,tile.col,tile.row,{width,height});
  if(!footprint)return no("Pole zajęte lub niedostępne.");
  const bounds={footprintCol:footprint.col,footprintRow:footprint.row,footprintWidth:width,footprintHeight:height};
- if(!buildings.some(e=>(e.id===parentId||e.storageParentId===parentId)&&footprintsTouch(e,bounds)))return no("Dostaw magazyn do wspólnej krawędzi istniejącego modułu.");
+ if(!buildings.some(e=>(e.id===parentId||e.storageParentId===parentId)&&(rule.storage==="stockpile"?stockpilePassagesTouch(e,bounds):footprintsTouch(e,bounds))))return no("Dostaw magazyn do wspólnej krawędzi istniejącego modułu.");
  if(unitInsideFootprint(grid,live,footprint))return no("Jednostka zajmuje teren budowy.");
  const cells=new Set(footprint.cells.map(c=>c.row*grid.columns+c.col));
  if(own.civilians?.some(v=>{const t=worldToCell(grid,v);return t&&cells.has(t.row*grid.columns+t.col);}))return no("Mieszkaniec zajmuje teren budowy.");
@@ -226,6 +235,8 @@ export function storageExpansionPoints(parent:{x:number;y:number;width?:number;h
  const add=(col:number,row:number)=>{const x=(col+Math.floor((width-1)/2)+.5)*25,y=(row+Math.floor((height-1)/2)+.5)*25,k=x+":"+y;if(!seen.has(k)){seen.add(k);points.push({x,y});}};
  for(const a of anchors){
   const w=a.width??a.size,h=a.height??a.size,col=Math.round(a.x/25-w/2),row=Math.round(a.y/25-h/2);
+  // Full aligned edges first, then staggered candidates.
+  add(col-width,row);add(col+w,row);add(col,row-height);add(col,row+h);
   for(let dy=1-height;dy<h;dy++){add(col-width,row+dy);add(col+w,row+dy);}
   for(let dx=1-width;dx<w;dx++){add(col+dx,row-height);add(col+dx,row+h);}
  }

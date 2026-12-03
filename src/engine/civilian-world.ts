@@ -12,12 +12,16 @@ import {collectProductionOutput,advanceProduction,storeResource,pickupProduction
 /** Concrete stack access and doorway points for all attached modules. */
 export function storageAccessPoints(grid:WorldGrid,storage:StorageBuilding,workerId:string,origin:{x:number;y:number}):{x:number;y:number}[]{
  const reservation=storage.reservations?.[workerId],resources=new Set(reservation?.items.map(i=>i.resource)??[]);
- const modules=storage.modules??[],stacks=storageStacks(storage,reservation?.direction==="output");
+ const modules=storage.modules??[];
+ const actual=storageStacks(storage),stacks=reservation?.direction==="output"?storageStacks({...storage,reservations:{[workerId]:reservation}},true):actual;
  const candidates:{x:number;y:number}[]=[],seen=new Set<string>();
  const add=(col:number,row:number)=>{const t=tileAt(grid,col,row),k=col+":"+row;if(t?.walkable&&!seen.has(k)){seen.add(k);candidates.push(worldPositionForCell(grid,col,row)!);}};
  if(storage.type==="stockpile"){
-  for(const stack of stacks){
-   if(resources.size&&!resources.has(stack.resource))continue;
+  const order=(s:typeof stacks[number])=>modules.findIndex(m=>m.id===s.moduleId)*4+s.slot;
+  // Deposits increase the first partial/new stack; withdrawal shrinks the last.
+  const relevant=stacks.filter(s=>!resources.size||resources.has(s.resource)).sort((a,b)=>order(a)-order(b));
+  const targets=reservation?.direction==="output"?relevant.filter(s=>s.amount>(actual.find(a=>a.moduleId===s.moduleId&&a.slot===s.slot&&a.resource===s.resource)?.amount??0)+1e-8):reservation?.direction==="input"?relevant.slice(-1):relevant;
+  for(const stack of targets){
    const t=worldToCell(grid,stack);if(!t)continue;
    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const c=tileAt(grid,t.col+dx!,t.row+dy!);if(c?.structureId===stack.moduleId)add(c.col,c.row);}
   }
@@ -38,7 +42,6 @@ function routeVillagerTo(grid:WorldGrid,villager: Villager, target: { x: number;
   if("inventory" in target&&(target as StorageBuilding).layoutVersion===2){
     const storage=target as StorageBuilding,points=storageAccessPoints(grid,storage,villager.id,villager);
     if(points.length)route=routeToAny(grid,villager,points);
-    else if(storage.type==="stockpile")return false;
     if(!route)return false;
   }else if(tile.structureId&&!tile.walkable){
     const candidates:{x:number;y:number}[]=[];

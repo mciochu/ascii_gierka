@@ -184,7 +184,6 @@ let inputBuildings:GameEntity[]=[];
 const orderOverlay=new Graphics();
 orderOverlay.eventMode="none";
 app.stage.addChild(orderOverlay);
-let orderMarker:{point:InputPoint;at:number;color:number}|null=null;
 let buildPreviewLayer = new Container();
 buildPreviewLayer.zIndex = 1000;
 buildPreviewLayer.visible = false;
@@ -777,12 +776,6 @@ function renderOrderFeedback():void{
     for(const p of screens)orderOverlay.lineTo(p.x,p.y);
     orderOverlay.stroke({color:0xc9bd8f,width:1,alpha:.6});
     for(const p of screens)orderOverlay.circle(p.x,p.y,2).fill({color:0xf2dda3,alpha:.75});
-  }
-  if(orderMarker){
-    const elapsed=performance.now()-orderMarker.at;
-    if(elapsed>900){orderMarker=null;return;}
-    const p=worldToViewport(orderMarker.point,camera);
-    orderOverlay.circle(p.x,p.y,5+elapsed/70).stroke({color:orderMarker.color,width:1.5,alpha:1-elapsed/900});
   }
 }
 
@@ -2168,11 +2161,8 @@ async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>
     else if(command.type==="recruit")setStatus("Zrekrutowano: "+next.entities.filter(e=>e.side===next.self&&e.type===command.unit&&!before!.has(e.id)).length);
     else setStatus("Rozkaz przyjęty.");
     if(placing&&!repeatBuild&&mode==="build"&&selectedBuildItemId===placementTool)setMode("select");
-    const point=command.type==="attack"?replicatedWorld.find(command.target):
-      command.type==="garrison"||command.type==="moat"?replicatedWorld.find(command.building):
-      command.type==="move"||command.type==="attack-move"||command.type==="patrol"?command:undefined;
-    if(point){orderMarker={point:{x:point.x,y:point.y},at:performance.now(),color:command.type==="attack"?0xed6858:0xe9ce87};
-      if(lastTouchInput&&inputSettings.vibration)navigator.vibrate?.(12);}
+    // Keep touch acknowledgement, but never draw an order target ring.
+    if(lastTouchInput&&inputSettings.vibration&&["attack","garrison","moat","move","attack-move","patrol"].includes(command.type))navigator.vibrate?.(12);
    }
   catch(error){setStatus(error instanceof Error?error.message:"Błąd rozkazu.");}
   // The shared command queue waits for the authoritative acknowledgement.

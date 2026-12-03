@@ -16,7 +16,7 @@ const building=(id,type,point,team="player",extra={})=>({id,structureType:type,k
 const unit=(id,type,point,team="player",extra={})=>({id,unitClass:type,kind:"unit",team,health:100,maxHealth:100,attackDamage:0,attackRange:300,moveSpeed:76,stance:"stand-ground",x:point.x,y:point.y,...extra});
 function wall(grid,id,c,r){const e=building(id,"wall-high",worldPositionForCell(grid,c,r),"player",{fortificationKind:"wall-high",gridCol:c,gridRow:r});assert.ok(applyFortificationToTile(grid,e));return e;}
 function tower(grid,id,col,row){const fp=resolveFootprintPlacement(grid,col,row,{width:3,height:3});assert.ok(fp);const e=building(id,"tower-defense",fp.center);assert.ok(reserveBuildingFootprint(grid,e,fp));return e;}
-test("wall-to-tower-to-wall travel follows shared footprint edges, reserves capacity and preserves blocked ground",()=>{
+test("wall-to-tower-to-wall travel follows shared footprint edges through occupied towers and preserves blocked ground",()=>{
  const {grid,p}=setup(),t=tower(grid,"tower",42,30);
  const a=wall(grid,"a",t.footprintCol-1,t.footprintRow),b=wall(grid,"b",t.footprintCol+3,t.footprintRow+2),u=unit("u","archers",a);u.garrisonId=a.id;
  const es=[a,b,t,u];assert.match(issueGarrisonCore(grid,es,[u],b),/wchodzą/);assert.deepEqual(u.crownRoute,[t.id,b.id]);
@@ -24,9 +24,9 @@ test("wall-to-tower-to-wall travel follows shared footprint edges, reserves capa
  assert.equal(u.garrisonId,b.id);assert.equal(u.crownRoute,undefined);
  assert.match(issueGarrisonCore(grid,es,[u],t),/wchodzą/);for(let i=0;i<70;i++)advanceCrownTravel(grid,es,.1);assert.equal(u.garrisonId,t.id);
  assert.equal(worldToCell(grid,t).walkable,false);
- // A full tower is not a valid transit node.
+ // Occupants do not block a tower used as a transit node.
  const occupants=Array.from({length:5},(_,i)=>({...unit("occupant"+i,"archers",p(42,30)),garrisonId:t.id}));
- u.garrisonId=a.id;u.x=a.x;u.y=a.y;const blocked=[a,b,t,u,...occupants];assert.doesNotMatch(issueGarrisonCore(grid,blocked,[u],b),/wchodzą/);
+ u.garrisonId=a.id;u.x=a.x;u.y=a.y;const blocked=[a,b,t,u,...occupants];assert.match(issueGarrisonCore(grid,blocked,[u],b),/wchodzą/);assert.deepEqual(u.crownRoute,[t.id,b.id]);for(let i=0;i<100;i++)advanceCrownTravel(grid,blocked,.1);assert.equal(u.garrisonId,b.id);
 });
 test("wolf pit is hidden until an enemy approaches, triggers once, ignores allies and elevated troops",()=>{
  const {grid,p,fire,dead}=setup(),trap=building("pit","wolf-pit",p(40,30)),ally=unit("ally","spearmen",trap),enemy=unit("enemy","spearmen",p(45,30),"enemy");

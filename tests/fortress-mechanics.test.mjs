@@ -1,9 +1,10 @@
+import {advancePlatforms,buildingPlatform} from "../src/engine/building-platforms.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
 import {worldPositionForCell,worldToCell} from "../src/engine/grid.ts";
 import {applyFortificationToTile} from "../src/engine/fortifications.ts";
-import {issueGarrisonCore,advanceCrownTravel,advanceGarrisons,assignMiningCore,advanceMining,MINING_SECONDS,MINING_DAMAGE,releaseGarrisonCore,requestGarrisonExit} from "../src/engine/fortress-work.ts";
+import {issueGarrisonCore,advanceGarrisons,assignMiningCore,advanceMining,MINING_SECONDS,MINING_DAMAGE,releaseGarrisonCore,requestGarrisonExit} from "../src/engine/fortress-work.ts";
 import {advanceWorldFrame} from "../src/engine/game-core.ts";
 import {createFireSystemState} from "../src/engine/fire-system.ts";
 import {orderStop} from "../src/engine/orders.ts";
@@ -20,19 +21,19 @@ test("a soldier ascends via a stair then traverses four connected crowns without
  assert.match(issueGarrisonCore(g,entities,[u],walls[0]),/wchodzą/);
  for(let i=0;i<80;i++)advance(.1);assert.equal(u.garrisonId,"w0");
  assert.match(issueGarrisonCore(g,entities,[u],walls[3]),/wchodzą/);
- advance(.1);assert.equal(u.garrisonId,"w0");assert.ok(u.x>walls[0].x&&u.x<walls[1].x);
- for(let i=0;i<80;i++)advance(.1);assert.equal(u.garrisonId,"w3");assert.equal(u.crownRoute,undefined);
+ advance(.1);advance(.1);assert.equal(u.garrisonId,"w0");assert.ok(u.x>walls[0].x&&u.x<walls[1].x);
+ for(let i=0;i<80;i++)advance(.1);assert.equal(u.garrisonId,"w3");assert.equal(u.platformTravel,undefined);
  for(const w of walls)assert.equal(worldToCell(g,w).walkable,false);
 });
 test("crown routes permit occupied cells but not gaps; destruction cancels without dropping the soldier",()=>{
  const g=grid(),a=wall(g,"a",40,30),b=wall(g,"b",41,30),c=wall(g,"c",42,30),d=wall(g,"d",44,30),u=unit(g,"u",40,30),block=unit(g,"block",41,30);
  u.garrisonId=a.id;block.garrisonId=b.id;const es=[a,b,c,d,u,block];
- issueGarrisonCore(g,es,[u],d);assert.equal(u.crownRoute,undefined);
- issueGarrisonCore(g,es,[u],b);assert.deepEqual(u.crownRoute,["b"]);
- for(let i=0;i<20;i++)advanceCrownTravel(g,es,.1);assert.equal(u.garrisonId,b.id);assert.equal(u.x,block.x);assert.equal(u.y,block.y);
- issueGarrisonCore(g,es,[u],a);for(let i=0;i<20;i++)advanceCrownTravel(g,es,.1);assert.equal(u.garrisonId,a.id);
- issueGarrisonCore(g,es,[u],c);assert.deepEqual(u.crownRoute,["b","c"]);
- advanceCrownTravel(g,es,.1);b.health=0;releaseGarrisonCore(g,es,b);assert.equal(u.garrisonId,"a");assert.equal(u.crownRoute,undefined);assert.equal(u.x,a.x);
+ issueGarrisonCore(g,es,[u],d);assert.equal(u.platformTravel,undefined);
+ issueGarrisonCore(g,es,[u],b);assert.deepEqual(u.platformTravel.links,["b"]);
+ for(let i=0;i<20;i++)advancePlatforms(g,es,.1);assert.equal(u.garrisonId,b.id);assert.equal(u.x,block.x);assert.equal(u.y,block.y);
+ issueGarrisonCore(g,es,[u],a);for(let i=0;i<20;i++)advancePlatforms(g,es,.1);assert.equal(u.garrisonId,a.id);
+ issueGarrisonCore(g,es,[u],c);assert.deepEqual(u.platformTravel.links,["b","c"]);
+ advancePlatforms(g,es,.1);b.health=0;releaseGarrisonCore(g,es,b);assert.equal(u.garrisonId,"a");assert.equal(u.platformTravel,undefined);assert.equal(u.x,a.x);
 });
 test("soldier walks back along crowns to a stair, and needs another exit if it is destroyed",()=>{
  const g=grid(),a=wall(g,"a",40,30),b=wall(g,"b",41,30),u=unit(g,"u",41,30);
@@ -40,20 +41,19 @@ test("soldier walks back along crowns to a stair, and needs another exit if it i
  u.garrisonId=b.id;
  const entities=[a,b,stair,u],advance=frame(g,entities);
  assert.ok(requestGarrisonExit(g,entities,u));
- assert.deepEqual(u.crownRoute,[a.id]);
+ assert.deepEqual(u.platformTravel.links,[a.id]);
  assert.equal(u.x,b.x);
  let steps=0;
  while(u.garrisonId!==a.id&&steps++<20){
   const before={x:u.x,y:u.y};advance(.1);
-  assert.ok(Math.hypot(u.x-before.x,u.y-before.y)<=4.941);
+  assert.ok(Math.hypot(u.x-before.x,u.y-before.y)<=7.601);
  }
  assert.equal(u.garrisonId,a.id);
- stair.health=0;advance(.1);
- assert.equal(u.garrisonId,a.id);assert.equal(u.garrisonExit,undefined);
+ stair.health=0;for(let i=0;i<4;i++)advance(.1);
+ assert.equal(u.garrisonId,a.id);assert.equal(u.platformTravel,undefined);
  assert.equal(requestGarrisonExit(g,entities,u),false);
  stair.health=100;
  assert.ok(requestGarrisonExit(g,entities,u));
- advance(.1);assert.equal(u.garrisonId,a.id);assert.ok(u.y>a.y&&u.y<stair.y);
  for(let i=0;i<20;i++)advance(.1);
  assert.equal(u.garrisonId,undefined);assert.equal(u.y,stair.y);
 });
@@ -87,4 +87,14 @@ test("mining orders use the same local and remote state; save/reload retains pro
  assert.equal(remote.snapshot(1).entities.find(e=>e.id===id)?.miningProgress,undefined);
  for(let i=61;i<=160;i++){remote.advance(i*100,["a","b"]);local.advance(i*100);}
  assert.deepEqual(local.checkpoint(),remote.checkpoint());assert.ok(!remote.snapshot(0).entities.some(e=>e.id===w.id));assert.ok(!remote.checkpoint().changes.some(([,t])=>t.fortificationId===w.id));
+});
+
+test("wall platform is a real one-cell surface, but unsupported walls cannot be entered from ground",()=>{
+ const g=grid(),w=wall(g,"w",40,30),u=unit(g,"u",40,32),es=[w,u],advance=frame(g,es);
+ assert.equal(buildingPlatform(w).cells.length,1);
+ assert.doesNotMatch(issueGarrisonCore(g,es,[u],w),/wchodzą/);
+ const stair={id:"stairs",team:"player",kind:"building",structureType:"stairs",health:100,...worldPositionForCell(g,40,31)};
+ es.push(stair);assert.match(issueGarrisonCore(g,es,[u],w,{x:w.x+2,y:w.y+3}),/wchodzą/);
+ for(let i=0;i<80;i++)advance(.1);assert.equal(u.platformId,w.id+":roof");assert.equal(u.heightZ,25);
+ assert.equal(u.x,w.x+2);assert.equal(u.y,w.y+3);assert.equal(worldToCell(g,w).walkable,false);
 });

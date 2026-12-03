@@ -1,4 +1,4 @@
-import {architecturalGeometry} from "./building-models.ts";
+import {architecturalGeometry,NAVIGABLE_ARCHITECTURAL_TYPES} from "./building-models.ts";
 import { ISO_PROJECTION, rotateMapVector, TILE_WIDTH, TILE_HEIGHT, worldToViewport, type WorldPoint, type MapCameraTransform } from "./grid.ts";
 
 export type ProjectionMode = "dimetric" | "top-down";
@@ -195,7 +195,7 @@ export const SPATIAL_BUILDING_VISUALS:Readonly<Record<string,BuildingVisualSpec>
 export function spatialBuildingGeometry(type:string|undefined,columns?:number,rows?:number,enemy=false):BuildingGeometrySpec|undefined{
   const visual=type&&Object.hasOwn(SPATIAL_BUILDING_VISUALS,type)?SPATIAL_BUILDING_VISUALS[type]:undefined;
   if(visual)return visual.geometry(columns,rows,enemy);
-  if(!type)return undefined;
+  if(!type||!NAVIGABLE_ARCHITECTURAL_TYPES.has(type))return undefined;
   const model=architecturalGeometry(type,columns??1,rows??1);
   return model?.platforms.length?model:undefined;
 }

@@ -32,10 +32,14 @@ export interface BuildingPlatform {
 export function platformSpec(building:Pick<GameEntity,"structureType"|"fortificationKind"|"footprintWidth"|"footprintHeight">):BuildingPlatformSpec|undefined{
   return spatialBuildingGeometry(building.structureType??building.fortificationKind,building.footprintWidth,building.footprintHeight)?.platforms[0];
 }
+const platformCache=new WeakMap<GameEntity,{key:string;platform:BuildingPlatform}>();
 export function buildingPlatform(building:GameEntity):BuildingPlatform|undefined{
   const spec=platformSpec(building);if(!spec||building.health<=0)return;
+  const key=[building.id,building.structureType,building.fortificationKind,building.x,building.y,building.footprintWidth,building.footprintHeight,building.team].join(":");
+  const cached=platformCache.get(building);if(cached?.key===key)return cached.platform;
   const absolute=(p:Point3D):Point3D=>({x:building.x+p.x,y:building.y+p.y,z:p.z});
-  return {id:building.id+":"+spec.id,buildingId:building.id,owner:building.team,height:spec.height,cells:spec.cells.map(absolute),landing:absolute(spec.entrance.landing),approach:absolute(spec.entrance.approach),gate:absolute(spec.entrance.gate)};
+  const platform={id:building.id+":"+spec.id,buildingId:building.id,owner:building.team,height:spec.height,cells:spec.cells.map(absolute),landing:absolute(spec.entrance.landing),approach:absolute(spec.entrance.approach),gate:absolute(spec.entrance.gate)};
+  platformCache.set(building,{key,platform});return platform;
 }
 const same=(a:WorldPoint,b:WorldPoint)=>Math.abs(a.x-b.x)<1e-6&&Math.abs(a.y-b.y)<1e-6;
 const key=(p:WorldPoint)=>Math.floor(p.x/TILE_WIDTH)+":"+Math.floor(p.y/TILE_HEIGHT);
@@ -44,7 +48,12 @@ function nearest(cells:readonly Point3D[],p:WorldPoint):Point3D|undefined{
 }
 /** Small local grid of the elevated surface. Use the same A*, diagonal
  * clearance and route smoothing as ordinary terrain, without touching ground. */
+const roofGridCache=new WeakMap<BuildingPlatform,ReturnType<typeof createRoofGrid>>();
 function roofGrid(platform:BuildingPlatform,reserved:ReadonlySet<string>){
+ if(reserved.size)return createRoofGrid(platform,reserved);
+ let result=roofGridCache.get(platform);if(!result){result=createRoofGrid(platform,reserved);roofGridCache.set(platform,result);}return result;
+}
+function createRoofGrid(platform:BuildingPlatform,reserved:ReadonlySet<string>){
   const minCol=Math.min(...platform.cells.map(p=>Math.floor(p.x/TILE_WIDTH)));
   const minRow=Math.min(...platform.cells.map(p=>Math.floor(p.y/TILE_HEIGHT)));
   const columns=Math.max(...platform.cells.map(p=>Math.floor(p.x/TILE_WIDTH)))-minCol+1;

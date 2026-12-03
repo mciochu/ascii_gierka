@@ -5,6 +5,8 @@ import type {BuildingGeometrySpec,BuildingSurface,BuildingSurfaceKind,Point3D} f
 const S=0xb9a17c, W=0x8d6743, R=0x8b513a, T=0xbda16b, E=0x69543e, D=0x382d24, G=0x68834c, M=0x82919a, A=0xceae72;
 const types=["watchtower","towers","tower-defense","tower-square","tower-round","barracks","mercenary-post","mercenary-camp","engineer-guild","diggers-guild","stables","armory","dog-kennel","tar-pit","wolf-pit","braizer","oil-cauldron","stairs","stockpile","woodcutter","quarry","ox-tether","iron-mine","pitch-worker","market","granary","hunter","apple-orchard","dairy-farm","wheat-farm","hop-farm","hovel","chapel","church","cathedral","apothecary","well","water-pot","good","bad","good-things","bad-things","bowyer","poleturner","blacksmith","tanner","armourer","mill","bakery","brewery","inn","wall-high","wall-low","crenellations","gate-small","gate-large","bridge","drawbridge","moat","moat-plan"] as const;
 export const ARCHITECTURAL_TYPES:readonly string[]=Object.freeze([...types]);
+/** Only declared traversable decks enter the spatial navigation registry. */
+export const NAVIGABLE_ARCHITECTURAL_TYPES:ReadonlySet<string>=new Set(["watchtower","towers","tower-defense","tower-square","tower-round","wall-high","wall-low","gate-small","gate-large"]);
 const known=new Set<string>(types);
 const cache=new Map<string,BuildingGeometrySpec>();
 const shade=(c:number,n:number)=>[16,8,0].reduce((v,s)=>v|(Math.max(0,Math.min(255,((c>>s)&255)+n))<<s),0);
@@ -390,7 +392,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  // Require the whole tile to fit on the deck; very narrow one-cell structures
  // retain a centre cell, since their logical footprint is one map tile.
  const cells:Point3D[]=[];
- if(floor&&deck!==undefined){
+ if(NAVIGABLE_ARCHITECTURAL_TYPES.has(type)&&floor&&deck!==undefined){
   for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
    const x=(col+.5)/cols,y=(row+.5)/rows;
    if([[-.499,-.499],[.499,-.499],[-.499,.499],[.499,.499]].every(([dx,dy])=>floor!(x+dx/cols,y+dy/rows)))cells.push(p(x,y,deck));

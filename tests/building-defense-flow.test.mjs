@@ -1,3 +1,4 @@
+import {advancePlatforms,buildingPlatform} from "../src/engine/building-platforms.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createScenarioGrid} from "../src/maps/session-scenarios.ts";
@@ -19,14 +20,14 @@ function tower(grid,id,col,row){const fp=resolveFootprintPlacement(grid,col,row,
 test("wall-to-tower-to-wall travel follows shared footprint edges through occupied towers and preserves blocked ground",()=>{
  const {grid,p}=setup(),t=tower(grid,"tower",42,30);
  const a=wall(grid,"a",t.footprintCol-1,t.footprintRow),b=wall(grid,"b",t.footprintCol+3,t.footprintRow+2),u=unit("u","archers",a);u.garrisonId=a.id;
- const es=[a,b,t,u];assert.match(issueGarrisonCore(grid,es,[u],b),/wchodzą/);assert.deepEqual(u.crownRoute,[t.id,b.id]);
- for(let i=0;i<100;i++){advanceCrownTravel(grid,es,.1);const cell=worldToCell(grid,u);assert.ok([a.id,b.id,t.id].includes(cell.structureId??cell.fortificationId),JSON.stringify(cell));}
- assert.equal(u.garrisonId,b.id);assert.equal(u.crownRoute,undefined);
- assert.match(issueGarrisonCore(grid,es,[u],t),/wchodzą/);for(let i=0;i<70;i++)advanceCrownTravel(grid,es,.1);assert.equal(u.garrisonId,t.id);
+ const es=[a,b,t,u];assert.match(issueGarrisonCore(grid,es,[u],b),/wchodzą/);assert.deepEqual(u.platformTravel.links,[t.id,b.id]);
+ for(let i=0;i<100;i++){advancePlatforms(grid,es,.1);const cell=worldToCell(grid,u);assert.ok([a.id,b.id,t.id].includes(cell.structureId??cell.fortificationId),JSON.stringify(cell));}
+ assert.equal(u.garrisonId,b.id);assert.equal(u.platformTravel,undefined);
+ assert.match(issueGarrisonCore(grid,es,[u],t),/wchodzą/);for(let i=0;i<70;i++)advancePlatforms(grid,es,.1);assert.equal(u.garrisonId,t.id);
  assert.equal(worldToCell(grid,t).walkable,false);
  // Occupants do not block a tower used as a transit node.
  const occupants=Array.from({length:5},(_,i)=>({...unit("occupant"+i,"archers",p(42,30)),garrisonId:t.id}));
- u.garrisonId=a.id;u.x=a.x;u.y=a.y;const blocked=[a,b,t,u,...occupants];assert.match(issueGarrisonCore(grid,blocked,[u],b),/wchodzą/);assert.deepEqual(u.crownRoute,[t.id,b.id]);for(let i=0;i<100;i++)advanceCrownTravel(grid,blocked,.1);assert.equal(u.garrisonId,b.id);
+ u.garrisonId=a.id;u.platformId=buildingPlatform(a).id;u.heightZ=buildingPlatform(a).height;u.x=a.x;u.y=a.y;const blocked=[a,b,t,u,...occupants];assert.match(issueGarrisonCore(grid,blocked,[u],b),/wchodzą/);assert.deepEqual(u.platformTravel.links,[t.id,b.id]);for(let i=0;i<100;i++)advancePlatforms(grid,blocked,.1);assert.equal(u.garrisonId,b.id);
 });
 test("wolf pit is hidden until an enemy approaches, triggers once, ignores allies and elevated troops",()=>{
  const {grid,p,fire,dead}=setup(),trap=building("pit","wolf-pit",p(40,30)),ally=unit("ally","spearmen",trap),enemy=unit("enemy","spearmen",p(45,30),"enemy");

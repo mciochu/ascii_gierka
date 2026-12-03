@@ -48,7 +48,7 @@ export class MatchError extends Error{constructor(message,status=400){super(mess
 const fail=(msg,status)=>{throw new MatchError(msg,status);};
 const baseGrids=new Map();
 function baseGridForMatch(scenario){
- const key=scenario.id+":"+scenario.size+":"+(scenario.participants??2);
+ const key=scenario.id+":"+scenario.size+":"+(scenario.participants??2)+":"+(scenario.terrainVersion??2);
  let base=baseGrids.get(key);
  if(base){baseGrids.delete(key);baseGrids.set(key,base);return base;}
  base=createScenarioGrid(scenario);
@@ -79,6 +79,7 @@ function coreEntity(e){
 }
 export function createGameSession(players,now=0,options={}){
  const scenario={...DEFAULT_SCENARIO,...options.scenario};
+ if(scenario.id==="frontier-balanced")scenario.terrainVersion=options.scenario?.terrainVersion??(options.checkpoint?1:2);
  if(Array.isArray(players))scenario.participants=players.length;
  validateScenario(scenario);
  const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:BUILD_TERRITORY};
@@ -146,7 +147,7 @@ export function createGameSession(players,now=0,options={}){
   return null;
  }
  // Symmetrical starting economy and army on the original 200×200 frontier terrain.
- for(const {side} of sides){
+ if(!options.checkpoint)for(const {side} of sides){
   const {x,y,dir}=scenarioStarts(scenario)[side];
   const keep=buildingAt("keep",side,x,y,true);
   const barracks=buildingAt("barracks",side,x-dir*275,y-275,true);
@@ -195,7 +196,7 @@ export function createGameSession(players,now=0,options={}){
   }
   return stock;
  }
- for(const s of sides){
+ if(!options.checkpoint)for(const s of sides){
   const buildings=owned(s.side,"building"),keep=buildings.find(b=>b.type==="keep");
   const storages=buildings.filter(b=>MATCH_BUILDINGS[b.type].storage).map(e=>{
    const type=MATCH_BUILDINGS[e.type].storage;

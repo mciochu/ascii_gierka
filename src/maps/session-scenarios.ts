@@ -2,7 +2,7 @@ import {createWorldGrid,MAP_SIDE_OPTIONS,type WorldGrid,type TerrainKind} from "
 import {LEGACY_MAP} from "./active-map.ts";
 import {MAP_ONE,createMapOneGrid} from "./map-01.ts";
 export type ScenarioId="frontier-balanced"|"frontier-legacy"|"imported-map-one";
-export interface ScenarioConfig {id:ScenarioId;size:number;participants?:number}
+export interface ScenarioConfig {id:ScenarioId;size:number;participants?:number;terrainVersion?:1|2}
 export const DEFAULT_SCENARIO:ScenarioConfig={id:"frontier-balanced",size:200};
 export const SCENARIO_CATALOG=[{id:"frontier-balanced",name:"Zamek graniczny — symetryczne zasoby"},{id:"frontier-legacy",name:LEGACY_MAP.name},{id:"imported-map-one",name:MAP_ONE.name}] as const;
 export const STARTS=[{x:1050,y:900,dir:1},{x:2400,y:900,dir:-1}] as const;
@@ -17,11 +17,13 @@ export function validateScenario(config:ScenarioConfig):void{
 }
 const patches:readonly {dx:number;dy:number;rx:number;ry:number;terrain:TerrainKind}[]=[
  {dx:325,dy:300,rx:245,ry:230,terrain:"oasis"},
+ {dx:-350,dy:405,rx:135,ry:115,terrain:"oasis"},
  {dx:-390,dy:200,rx:105,ry:90,terrain:"forest"},
  {dx:425,dy:-75,rx:100,ry:95,terrain:"stone"},
  {dx:-420,dy:-50,rx:100,ry:95,terrain:"iron"},
  {dx:0,dy:-420,rx:105,ry:90,terrain:"tar"},
 ];
+const legacyPatches=[{dx:150,dy:150,rx:110,ry:110,terrain:"oasis" as const},...patches.slice(2)];
 export function createScenarioGrid(config:ScenarioConfig=DEFAULT_SCENARIO):WorldGrid{
  validateScenario(config);
  if(config.id==="imported-map-one")return createMapOneGrid();
@@ -34,7 +36,7 @@ export function createScenarioGrid(config:ScenarioConfig=DEFAULT_SCENARIO):World
   for(let dy=-26;dy<=26;dy++)for(let dx=-26;dx<=26;dx++){
    const col=centerCol+dx*start.dir,row=centerRow+dy;
    const tile=grid.tiles[row*grid.columns+col];if(!tile)continue;
-   const patch=patches.find(p=>((dx*grid.tileWidth-p.dx)/p.rx)**2+((dy*grid.tileHeight-p.dy)/p.ry)**2<=1);
+   const patch=(config.terrainVersion===1?legacyPatches:patches).find(p=>((dx*grid.tileWidth-p.dx)/p.rx)**2+((dy*grid.tileHeight-p.dy)/p.ry)**2<=1);
    const terrain=patch?.terrain??"sand";
    const buildable=terrain==="sand"||terrain==="oasis";
    Object.assign(tile,{terrain,elevation:0,walkable:true,buildable,naturalWalkable:true,naturalBuildable:buildable});

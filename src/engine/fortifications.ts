@@ -1,3 +1,4 @@
+import {spatialBuildingGeometry} from "./building-geometry.ts";
 /** Grid-backed fortress pieces. Costs are centralized here so balancing never leaks into UI code. */
 import { tileAt, worldPositionForCell, type WorldGrid } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
@@ -52,6 +53,7 @@ export function applyFortificationToTile(
       : !fortificationBlocks(entity.fortificationKind, entity.gateOpen === true);
   tile.buildable = false;
   if (!isBridge) tile.fortificationId = entity.id ?? tile.fortificationId ?? "fortification";
+  const model=spatialBuildingGeometry(entity.fortificationKind,1,1);if(model)tile.structureHeight=model.height;
   if (entity.fortificationKind === "moat-plan") tile.terrain = "moat-plan";
   else if (entity.fortificationKind === "moat") tile.terrain = "moat";
   return true;
@@ -81,7 +83,7 @@ export function removeFortificationFromTile(grid: WorldGrid, entity: GameEntity)
   if (!isBridge && tile.fortificationId && entity.id && tile.fortificationId !== entity.id) return false;
   if (entity.underlyingTerrain !== undefined) tile.terrain = entity.underlyingTerrain;
   if (entity.underlyingWalkable !== undefined) tile.walkable = entity.underlyingWalkable;
-  if (!isBridge) tile.fortificationId = null;
+  if (!isBridge) {tile.fortificationId = null;delete tile.structureHeight;}
   if (entity.underlyingBuildable !== undefined) tile.buildable = entity.underlyingBuildable;
   return true;
 }

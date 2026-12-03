@@ -20,7 +20,7 @@ export function releaseGarrisonCore(grid:WorldGrid,entities:GameEntity[],buildin
   for(const unit of entities){if(unit.garrisonId===building.id)leaveGarrisonCore(grid,entities,unit,onMove);else if(unit.garrisonTargetId===building.id||unit.crownRoute?.includes(building.id)){cancelCrownTravel(entities,unit);clearMovementOrder(unit);}}
 }
 export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:GameEntity[],building:GameEntity,desired?:WorldPoint):string {
-  if(platformSpec(building)){const count=issuePlatformOrder(grid,entities,units,building,desired);return count?"Rozkaz platformy: "+count:"Brak wolnej drogi lub miejsca na platformie.";}
+  if(platformSpec(building)){const count=issuePlatformOrder(grid,entities,units,building,desired);return count?"Jednostki wchodzą na platformę: "+count:"Brak wolnej drogi lub miejsca na platformie.";}
   if(!garrisonCapacity(building))return "Niedostępna fortyfikacja.";
   const wall=!!building.fortificationKind;
   const team=units[0]?.team,hostile=team!==building.team;
@@ -261,10 +261,11 @@ function groundExit(grid:WorldGrid,unit:GameEntity,building:GameEntity) {
 export function requestGarrisonExit(grid:WorldGrid,entities:GameEntity[],unit:GameEntity):boolean {
  if(unit.platformTravel){
   if(["waiting","gate"].includes(unit.platformTravel.phase))return cancelPlatformOrder(grid,unit);
-  if(unit.platformTravel.phase!=="roof")return ["exit","exit-wait"].includes(unit.platformTravel.phase);
+  if(unit.platformTravel.exitAfter||["exit","exit-wait"].includes(unit.platformTravel.phase))return true;
+  if(unit.platformTravel.phase!=="roof")return false;
  }
- const platformBuilding=unit.platformId&&entities.find(e=>e.id===unit.garrisonId);
- if(platformBuilding)return requestPlatformExit(unit,platformBuilding);
+ const platformBuilding=unit.garrisonId&&entities.find(e=>e.id===unit.garrisonId&&platformSpec(e));
+ if(platformBuilding)return requestPlatformExit(grid,entities,unit,platformBuilding);
  if(unit.garrisonEntryPoint)return false;
  if(unit.garrisonExit)return true;
  if(!unit.garrisonId){unit.garrisonTargetId=undefined;return true;}

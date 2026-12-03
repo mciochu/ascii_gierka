@@ -655,6 +655,11 @@ export function createGameSession(players,now=0,options={}){
     const t=tileAt(grid,b.footprintCol+dx,b.footprintRow+dy);if(t?.structureId===b.id)t.structureHeight=KEEP_HEIGHT;
    }
   }
+  for(const b of entities.values())if(b.kind==="building"){
+   const spec=platformSpec(b);if(!spec)continue;
+   const col=b.footprintCol??b.gridCol,row=b.footprintRow??b.gridRow;
+   for(let dy=0;dy<(b.footprintHeight??1);dy++)for(let dx=0;dx<(b.footprintWidth??1);dx++){const t=tileAt(grid,col+dx,row+dy);if(t&&(t.structureId===b.id||t.fortificationId===b.id))t.structureHeight=spec.height;}
+  }
   migrateLegacyKeepTravel(grid,[...entities.values()]);
   projectiles.splice(0,projectiles.length,...cp.projectiles);fireSystem.cells.clear();for(const cell of cp.fire.cells)fireSystem.cells.set(cell.col+","+cell.row,cell);fireSystem.spreadTick=cp.fire.spreadTick;
   tick=cp.tick;elapsed=cp.elapsed;carry=cp.carry;winner=cp.winner;reason=cp.reason;phase=cp.phase;routeCursor=cp.routeCursor;serial=cp.serial;projectileSerial=cp.projectileSerial??0;paused=false;
@@ -690,11 +695,16 @@ function validateCheckpoint(raw,scenario){
  }
  for(const e of cp.entities){
   if(e.patrol!==undefined&&(e.patrol!==true||e.kind!=="unit"||!Array.isArray(e.movementOrders)||e.movementOrders.length!==2||!e.movementOrders.every(validPoint)))invalid();
-  if(e.heightZ!==undefined&&(!nonnegative(e.heightZ)||e.heightZ>KEEP_HEIGHT))invalid();
-  if(e.platformId!==undefined){const b=entityById.get(e.garrisonId);if(!b||b.type!=="keep"||b.side!==e.side||e.platformId!==b.id+":roof"||e.heightZ===undefined)invalid();}
+  const supported=b=>b&&b.kind==="building"&&platformSpec(b);
+  const permitted=b=>supported(b)&&(b.side===e.side||["wall-high","wall-low"].includes(b.type));
+  if(e.heightZ!==undefined&&(!nonnegative(e.heightZ)||e.heightZ>10000))invalid();
+  if(e.platformId!==undefined){const b=entityById.get(e.garrisonId),spec=supported(b);if(!permitted(b)||e.platformId!==b.id+":"+spec.id||e.heightZ===undefined||e.platformTravel?.phase!=="link"&&e.heightZ>spec.height)invalid();}
   if(e.platformTravel!==undefined){
    const t=e.platformTravel,b=entityById.get(t?.buildingId);
-   if(!t||!b||b.type!=="keep"||b.side!==e.side||!["waiting","gate","enter","roof","exit-wait","exit"].includes(t.phase)||!Array.isArray(t.route)||t.route.length>128||t.route.some(p=>!validPoint(p)||!nonnegative(p.z)||p.z>KEEP_HEIGHT)||t.destination!==undefined&&(!validPoint(t.destination)||t.destination.z!==KEEP_HEIGHT)||t.waitingPoint!==undefined&&!validPoint(t.waitingPoint))invalid();
+   if(!t||!permitted(b)||!["waiting","gate","enter","roof","exit-wait","exit","link"].includes(t.phase)||!Array.isArray(t.route)||t.route.length>128||t.route.some(p=>!validPoint(p)||!nonnegative(p.z)||p.z>supported(b).height)||t.waitingPoint!==undefined&&!validPoint(t.waitingPoint)||t.access!==undefined&&!validPoint(t.access)||t.supportId!==undefined&&typeof t.supportId!=="string"||t.exitAfter!==undefined&&typeof t.exitAfter!=="boolean")invalid();
+   if(t.links!==undefined&&(!Array.isArray(t.links)||t.links.length>cp.entities.length||new Set(t.links).size!==t.links.length||t.links.some(id=>!permitted(entityById.get(id)))))invalid();
+   const final=entityById.get(t.links?.at(-1)??t.buildingId);
+   if(t.destination!==undefined&&(!validPoint(t.destination)||t.destination.z!==supported(final).height))invalid();
   }
  }
  for(let i=0;i<cp.sides.length;i++){

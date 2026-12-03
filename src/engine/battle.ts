@@ -85,7 +85,7 @@ export function setCombatRoute(grid:WorldGrid,unit: GameEntity, destination: { x
 
 export function garrisonCapacity(entity:GameEntity):number {
   if(entity.kind!=="building"||entity.health<=0)return 0;
-  const platform=platformSpec(entity);if(platform)return Math.max(0,platform.cells.length-1);
+  const platform=platformSpec(entity);if(platform)return platform.cells.length;
   if(entity.fortificationKind==="wall-high"||entity.fortificationKind==="wall-low")return 1;
   if(structureType(entity)==="watchtower"||entity.id.startsWith("watchtower-")||entity.id.startsWith("bot-watchtower-"))return 2;
   const type=specialBuildingType(structureType(entity));return type?.startsWith("tower")?(specialSpec(structureType(entity))?.capacity??0):0;

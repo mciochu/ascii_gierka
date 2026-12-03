@@ -1,3 +1,4 @@
+import {architecturalGeometry} from "./building-models.ts";
 import { ISO_PROJECTION, rotateMapVector, TILE_WIDTH, TILE_HEIGHT, worldToViewport, type WorldPoint, type MapCameraTransform } from "./grid.ts";
 
 export type ProjectionMode = "dimetric" | "top-down";
@@ -39,7 +40,7 @@ export interface BuildingGeometrySpec {
 const cameraSurfaceCache=new WeakMap<BuildingGeometrySpec,Map<number,readonly BuildingSurface[]>>();
 
 export function cameraBuildingSurfaces(spec:BuildingGeometrySpec,flat:boolean,quarter=0):readonly BuildingSurface[]{
-  if(!flat&&(!quarter||!spec.platforms.length))return spec.surfaces;
+  if(!flat&&(!quarter||!spec.platforms.length||!keepModels.has(spec)))return spec.surfaces;
   let views=cameraSurfaceCache.get(spec);
   if(!views){views=new Map();cameraSurfaceCache.set(spec,views);}
   const key=flat?4:quarter,cached=views.get(key);
@@ -91,6 +92,7 @@ export const KEEP_FOOTPRINT = Object.freeze({width:8,height:8});
 export const KEEP_HEIGHT = 75;
 export const KEEP_PARAPET_HEIGHT = 12;
 const models = new Map<string,BuildingGeometrySpec>();
+const keepModels=new WeakSet<BuildingGeometrySpec>();
 
 /** One shared spatial model; older saves can pass their recorded footprint. */
 export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KEEP_FOOTPRINT.height, enemy=false): BuildingGeometrySpec {
@@ -178,7 +180,7 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
   for(let row=1;row<rows-1;row++)for(let col=1;col<columns-1;col++)cells.push(P(l+(col+.5)*TILE_WIDTH,t+(row+.5)*TILE_HEIGHT,h));
   // The door is directly aligned with the reserved roof arrival cell.
   const spec:BuildingGeometrySpec={width,depth,height:h,surfaces,platforms:[{id:"roof",height:h,cells,entrance:{width:doorHalf*2,approach:P(entranceX,b+TILE_HEIGHT/2,0),gate:P(entranceX,b,0),landing:P(entranceX,b-1.5*TILE_HEIGHT,h)}}]};
-  models.set(key,spec);return spec;
+  models.set(key,spec);keepModels.add(spec);return spec;
 }
 
 /** A single catalogue is shared by simulation, selection and rendering. Adding
@@ -192,7 +194,10 @@ export const SPATIAL_BUILDING_VISUALS:Readonly<Record<string,BuildingVisualSpec>
 });
 export function spatialBuildingGeometry(type:string|undefined,columns?:number,rows?:number,enemy=false):BuildingGeometrySpec|undefined{
   const visual=type&&Object.hasOwn(SPATIAL_BUILDING_VISUALS,type)?SPATIAL_BUILDING_VISUALS[type]:undefined;
-  return visual?.geometry(columns,rows,enemy);
+  if(visual)return visual.geometry(columns,rows,enemy);
+  if(!type)return undefined;
+  const model=architecturalGeometry(type,columns??1,rows??1);
+  return model?.platforms.length?model:undefined;
 }
 
 /** Screen-space fit for a spatial model, used only when resetting the camera

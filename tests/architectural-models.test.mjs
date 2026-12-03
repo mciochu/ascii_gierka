@@ -14,7 +14,7 @@ test("every physical construction has an architectural model; keep stays indepen
 test("all architecture stays inside the actual footprint in world XY, including legacy modules",()=>{
  for(const type of ARCHITECTURAL_TYPES)for(const [w,h] of [[1,1],[2,2],[4,3],[5,5]]){
   const m=architecturalGeometry(type,w,h);assert.ok(m.surfaces.length>1,type);
-  assert.equal(m.platforms.length,0);assert.equal(m,architecturalGeometry(type,w,h));
+  assert.equal(m.platforms.length,["watchtower","towers","tower-defense","tower-square","tower-round","wall-high","wall-low","gate-small","gate-large"].includes(type)?1:0);assert.equal(m,architecturalGeometry(type,w,h));
   for(const s of m.surfaces)for(const v of s.vertices){
    assert.ok(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z),type);
    assert.ok(Math.abs(v.x)<=m.width/2+1e-6&&Math.abs(v.y)<=m.depth/2+1e-6,type+" footprint");

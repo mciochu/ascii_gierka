@@ -2,18 +2,22 @@
  * session owns every route; soldiers do not reserve or obstruct walkable cells. */
 import type {GameEntity} from "./world.ts";
 import {spatialBuildingGeometry,type Point3D,type BuildingPlatformSpec} from "./building-geometry.ts";
-import {TILE_WIDTH,TILE_HEIGHT,worldToCell,type WorldPoint,type WorldGrid} from "./grid.ts";
+import {TILE_WIDTH,TILE_HEIGHT,worldToCell,tileAt,worldPositionForCell,type WorldPoint,type WorldGrid} from "./grid.ts";
 import {advanceUnitRoute,unitMovementBudget,clearMovementOrder,installRoute,routeToExact,repairInvalidPosition,formationDestinations} from "./movement.ts";
 import {canGarrisonClass} from "./special-buildings.ts";
 import {resetCombatTarget} from "./battle.ts";
 
-export type PlatformTravelPhase = "waiting"|"gate"|"enter"|"roof"|"exit-wait"|"exit";
+export type PlatformTravelPhase = "waiting"|"gate"|"enter"|"roof"|"exit-wait"|"exit"|"link";
 export interface PlatformTravel {
   buildingId:string;
   phase:PlatformTravelPhase;
   destination?:Point3D;
-  waitingPoint?:WorldPoint;
+  waitingPoint?:WorldPoint; // legacy save only
   route:Point3D[];
+  links?:string[];
+  access?:WorldPoint;
+  supportId?:string;
+  exitAfter?:boolean;
 }
 export interface BuildingPlatform {
   id:string;
@@ -25,8 +29,8 @@ export interface BuildingPlatform {
   approach:Point3D;
   gate:Point3D;
 }
-export function platformSpec(building:Pick<GameEntity,"structureType"|"footprintWidth"|"footprintHeight">):BuildingPlatformSpec|undefined{
-  return spatialBuildingGeometry(building.structureType,building.footprintWidth,building.footprintHeight)?.platforms[0];
+export function platformSpec(building:Pick<GameEntity,"structureType"|"fortificationKind"|"footprintWidth"|"footprintHeight">):BuildingPlatformSpec|undefined{
+  return spatialBuildingGeometry(building.structureType??building.fortificationKind,building.footprintWidth,building.footprintHeight)?.platforms[0];
 }
 export function buildingPlatform(building:GameEntity):BuildingPlatform|undefined{
   const spec=platformSpec(building);if(!spec||building.health<=0)return;
@@ -66,9 +70,12 @@ function resetOrders(unit:GameEntity):void{
   unit.crownRoute=undefined;unit.crownCrossing=undefined;unit.crownDestination=undefined;
   unit.garrisonEntryPoint=undefined;unit.garrisonExit=undefined;
 }
+function attach(unit:GameEntity,platform:BuildingPlatform,building:GameEntity):void{
+ unit.platformId=platform.id;unit.garrisonId=building.id;unit.garrisonType=building.structureType??building.fortificationKind;unit.heightZ=platform.height;
+}
 function occupy(unit:GameEntity,platform:BuildingPlatform,building:GameEntity):void{
-  unit.platformId=platform.id;unit.garrisonId=building.id;unit.garrisonType=building.structureType;
-  unit.heightZ=platform.height;unit.garrisonTargetId=undefined;unit.platformTravel=undefined;unit.holdPosition=true;unit.stance="stand-ground";
+  attach(unit,platform,building);
+  unit.garrisonTargetId=undefined;unit.platformTravel=undefined;unit.holdPosition=true;unit.stance="stand-ground";
 }
 /** Initial spawn only, never used for ordinary entry. */
 export function spawnOnPlatform(unit:GameEntity,building:GameEntity,_entities:readonly GameEntity[]):boolean{
@@ -78,38 +85,138 @@ export function spawnOnPlatform(unit:GameEntity,building:GameEntity,_entities:re
   unit.x=target.x;unit.y=target.y;occupy(unit,platform,building);return true;
 }
 const NO_UNIT_BLOCKERS:ReadonlySet<string>=new Set<string>();
+// Platform graph: all supported structures share a single navigation adapter.
+// Edges are explicit shared footprint sides; corners and gaps never connect.
+// The keep has its own doorway and is not connected through its parapets.
+type Node={building:GameEntity;platform:BuildingPlatform};
+type PlatformNetwork={nodes:Map<string,Node>;edges:Map<string,Set<string>>};
+const isWall=(b:GameEntity)=>["wall-high","wall-low"].includes(b.fortificationKind??b.structureType??"");
+const isKeep=(b:GameEntity)=>b.structureType==="keep";
+const distance=(a:WorldPoint,b:WorldPoint)=>Math.hypot(a.x-b.x,a.y-b.y);
+function network(grid:WorldGrid,entities:readonly GameEntity[]):PlatformNetwork{
+ const nodes=new Map<string,Node>(),edges=new Map<string,Set<string>>(),cells=new Map<string,string>();
+ for(const building of entities){
+  if(building.kind!=="building")continue;
+  const platform=buildingPlatform(building);if(!platform)continue;
+  nodes.set(building.id,{building,platform});edges.set(building.id,new Set());
+  if(isKeep(building))continue;
+  const w=building.footprintWidth??1,h=building.footprintHeight??1;
+  const col=building.footprintCol??building.gridCol??Math.floor((building.x-w*grid.tileWidth/2)/grid.tileWidth+.00001);
+  const row=building.footprintRow??building.gridRow??Math.floor((building.y-h*grid.tileHeight/2)/grid.tileHeight+.00001);
+  for(let y=row;y<row+h;y++)for(let x=col;x<col+w;x++)cells.set(x+":"+y,building.id);
+ }
+ for(const [k,id] of cells){
+  const [x,y]=k.split(":").map(Number);
+  for(const [dx,dy] of [[1,0],[0,1]]){
+   const other=cells.get((x+dx)+":"+(y+dy));if(!other||id===other||nodes.get(id)!.building.team!==nodes.get(other)!.building.team)continue;
+   edges.get(id)!.add(other);edges.get(other)!.add(id);
+  }
+ }
+ return {nodes,edges};
+}
+function paths(net:PlatformNetwork,start:string):{id:string;links:string[]}[]{
+ if(!net.nodes.has(start))return [];
+ const result=[{id:start,links:[] as string[]}],seen=new Set([start]);
+ for(let i=0;i<result.length;i++)for(const id of [...(net.edges.get(result[i]!.id)??[])].sort()){
+  if(seen.has(id))continue;seen.add(id);result.push({id,links:[...result[i]!.links,id]});
+ }
+ return result;
+}
+function portal(a:BuildingPlatform,b:BuildingPlatform):{from:Point3D;to:Point3D}|undefined{
+ let best:{from:Point3D;to:Point3D}|undefined,d=Infinity;
+ for(const from of a.cells)for(const to of b.cells){const n=distance(from,to);if(n<d){best={from,to};d=n;}}
+ return best;
+}
+type Access={point:WorldPoint;supportId?:string};
+function accessPoints(grid:WorldGrid,entities:readonly GameEntity[],unit:GameEntity,node:Node):Access[]{
+ const {building:b,platform:p}=node;
+ if(!isWall(b))return unit.team===b.team&&worldToCell(grid,p.approach)?.walkable?[{point:{x:p.approach.x,y:p.approach.y}}]:[];
+ const supports=entities.filter(e=>e.health>0&&e.team===unit.team&&!e.siegeBuildRemaining&&
+  (b.team===unit.team&&e.kind==="building"&&e.structureType==="stairs"&&distance(e,b)<=grid.tileWidth*1.1||
+   e.kind==="unit"&&["laddermen","siege-tower"].includes(e.unitClass??"")&&distance(e,b)<=grid.tileWidth*2));
+ const result:Access[]=[];
+ for(const s of supports)if(s.kind==="building"&&worldToCell(grid,s)?.walkable)result.push({point:{x:s.x,y:s.y},supportId:s.id});
+ if(unit.unitClass==="assassins"||supports.some(s=>s.kind==="unit")){
+  const t=worldToCell(grid,b);
+  if(t)for(const [dx,dy] of [[0,1],[-1,0],[1,0],[0,-1]])if(tileAt(grid,t.col+dx,t.row+dy)?.walkable){
+   const point=worldPositionForCell(grid,t.col+dx,t.row+dy)!;
+   result.push({point,supportId:unit.unitClass==="assassins"?undefined:supports.find(s=>s.kind==="unit")?.id});
+  }
+ }
+ return result;
+}
+function accessStillValid(grid:WorldGrid,entities:readonly GameEntity[],unit:GameEntity,node:Node,t:PlatformTravel):boolean{
+ const p=t.access??node.platform.approach;
+ return accessPoints(grid,entities,unit,node).some(a=>same(a.point,p)&&a.supportId===t.supportId);
+}
+function setAccess(t:PlatformTravel,a:Access){t.access={...a.point};t.supportId=a.supportId;}
+function currentGoal(net:PlatformNetwork,p:BuildingPlatform,t:PlatformTravel):Point3D|undefined{
+ if(t.links?.length){
+  const next=net.nodes.get(t.links[0]!);
+  return next&&net.edges.get(p.buildingId)?.has(next.building.id)?portal(p,next.platform)?.from:undefined;
+ }
+ return t.exitAfter||t.phase==="exit"||t.phase==="exit-wait"?p.landing:t.destination;
+}
+function prepareRoof(net:PlatformNetwork,unit:GameEntity,p:BuildingPlatform,t:PlatformTravel):boolean{
+ const goal=currentGoal(net,p,t);if(!goal)return false;
+ const route=platformRoute(p,unit,goal,NO_UNIT_BLOCKERS);if(!route)return false;
+ t.route=route;t.phase="roof";return true;
+}
+function normalizeOccupant(unit:GameEntity,node:Node):boolean{
+ if(unit.platformId===node.platform.id)return true;
+ if(unit.garrisonId!==node.building.id)return false;
+ const point=nearest(node.platform.cells,unit);if(!point)return false;
+ unit.x=point.x;unit.y=point.y;attach(unit,node.platform,node.building);return true;
+}
 /** A platform cell can hold any number of soldiers. Only geometry blocks routes. */
-export function issuePlatformOrder(grid:WorldGrid,_entities:GameEntity[],units:GameEntity[],building:GameEntity,desired?:WorldPoint):number{
- const platform=buildingPlatform(building);if(!platform)return 0;
+export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:GameEntity[],building:GameEntity,desired?:WorldPoint):number{
+ const net=network(grid,entities),node=net.nodes.get(building.id);if(!node)return 0;
+ const {platform}=node;
  if(desired&&(!Number.isFinite(desired.x)||!Number.isFinite(desired.y)))return 0;
  const precise=desired&&{...desired,z:platform.height};
  const target=precise&&platform.cells.some(p=>key(p)===key(precise))?precise:nearest(platform.cells,desired??building);
  if(!target)return 0;
- const eligible=units.filter(unit=>unit.team===building.team&&unit.health>0&&canGarrisonClass(unit.unitClass)&&unit.unitClass!=="dogs"&&(unit.platformId===platform.id?!!desired:!unit.garrisonId&&!unit.garrisonExit&&(!unit.garrisonTargetId||!!unit.platformTravel)));
- const surface=roofGrid(platform,NO_UNIT_BLOCKERS);
- const localUnits=eligible.map(unit=>({...surface.local(unit),id:unit.id,unit}));
+ const eligible=units.filter(u=>u.health>0&&canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(u.team===building.team||isWall(building))&&u.platformTravel?.phase!=="link");
+ const surface=roofGrid(platform,NO_UNIT_BLOCKERS),localUnits=eligible.map(unit=>({...surface.local(unit),id:unit.id,unit}));
  const assigned=eligible.length>1?formationDestinations(surface.grid,localUnits,surface.local(target)).map(s=>({unit:s.unit.unit,target:surface.absolute(s.point)})):eligible.map(unit=>({unit,target}));
+ const reversePaths=paths(net,building.id);
  let accepted=0;
  for(const {unit,target} of assigned){
-  if(unit.platformId===platform.id){
-   if(!desired)continue;
-   const route=platformRoute(platform,unit,target,NO_UNIT_BLOCKERS);if(!route)continue;
-   resetOrders(unit);unit.platformTravel={buildingId:building.id,phase:"roof",route,destination:target};unit.garrisonTargetId=building.id;accepted++;continue;
+  const from=unit.garrisonId&&net.nodes.get(unit.garrisonId);
+  if(from){
+   if(from.building.id===building.id&&!desired)continue;
+   const candidate=reversePaths.find(p=>p.id===from.building.id);
+   if(!candidate||!normalizeOccupant(unit,from))continue;
+   const links=[building.id,...candidate.links].reverse().slice(1);
+   const t:PlatformTravel={buildingId:from.building.id,phase:"roof",route:[],destination:target,links};
+   if(!prepareRoof(net,unit,from.platform,t))continue;
+   resetOrders(unit);unit.platformTravel=t;unit.garrisonTargetId=building.id;accepted++;continue;
   }
   if(unit.garrisonId||unit.garrisonExit||unit.garrisonTargetId&&!unit.platformTravel)continue;
-  if(!worldToCell(grid,platform.approach)?.walkable||!platformRoute(platform,platform.landing,target,NO_UNIT_BLOCKERS))continue;
-  const route=routeToExact(grid,unit,platform.approach);if(!route)continue;
-  resetOrders(unit);unit.platformTravel={buildingId:building.id,phase:"gate",route:[],destination:target};
-  unit.garrisonTargetId=building.id;installRoute(unit,route);accepted++;
+  let chosen:{node:Node;access:Access;route:WorldPoint[];links:string[]}|undefined;
+  for(const candidate of reversePaths){
+   const entry=net.nodes.get(candidate.id)!;
+   for(const access of accessPoints(grid,entities,unit,entry)){
+    const route=routeToExact(grid,unit,access.point);if(!route)continue;
+    chosen={node:entry,access,route,links:[building.id,...candidate.links].reverse().slice(1)};break;
+   }
+   if(chosen)break;
+  }
+  if(!chosen)continue;
+  const t:PlatformTravel={buildingId:chosen.node.building.id,phase:"gate",route:[],destination:target,links:chosen.links};setAccess(t,chosen.access);
+  resetOrders(unit);unit.platformTravel=t;unit.garrisonTargetId=building.id;installRoute(unit,chosen.route);accepted++;
  }
  return accepted;
 }
-export function requestPlatformExit(unit:GameEntity,building:GameEntity):boolean{
-  if(!buildingPlatform(building))return false;
-  if(unit.platformTravel&&unit.platformTravel.phase!=="roof")return ["exit","exit-wait"].includes(unit.platformTravel.phase);
-  if(unit.garrisonId!==building.id)return false;
-  resetOrders(unit);unit.platformTravel={buildingId:building.id,phase:"exit-wait",route:[]};unit.garrisonTargetId=building.id;
-  return true;
+export function requestPlatformExit(grid:WorldGrid,entities:GameEntity[],unit:GameEntity,building:GameEntity):boolean{
+ const net=network(grid,entities),from=net.nodes.get(building.id);if(!from||unit.garrisonId!==building.id)return false;
+ if(unit.platformTravel?.phase==="link")return false;
+ if(unit.platformTravel?.exitAfter||["exit","exit-wait"].includes(unit.platformTravel?.phase??""))return true;
+ const chosen=paths(net,building.id).map(p=>({p,node:net.nodes.get(p.id)!})).map(x=>({...x,access:accessPoints(grid,entities,unit,x.node)[0]})).find(x=>x.access);
+ if(!chosen?.access||!normalizeOccupant(unit,from))return false;
+ const t:PlatformTravel={buildingId:building.id,phase:chosen.p.links.length?"roof":"exit-wait",route:[],links:chosen.p.links,exitAfter:true};setAccess(t,chosen.access);
+ if(t.links?.length&&!prepareRoof(net,unit,from.platform,t))return false;
+ resetOrders(unit);unit.platformTravel=t;unit.garrisonTargetId=chosen.node.building.id;return true;
 }
 function abortApproach(grid:WorldGrid,unit:GameEntity):void{
   unit.platformTravel=undefined;unit.garrisonTargetId=undefined;unit.heightZ=undefined;unit.platformId=undefined;
@@ -140,60 +247,75 @@ function walkRoof(unit:GameEntity,platform:BuildingPlatform,route:Point3D[],rese
  * Cancel all platform orders atomically, repairing only invalid terrain positions. */
 export function destroyPlatform(grid:WorldGrid,entities:GameEntity[],building:GameEntity):void{
   const affected=entities.filter(u=>u.kind==="unit"&&(u.platformTravel?.buildingId===building.id||u.garrisonId===building.id));
+  for(const u of entities){if(u.kind!=="unit"||!u.platformTravel?.links?.includes(building.id)||affected.includes(u))continue;
+   const from=entities.find(e=>e.id===u.garrisonId&&e.health>0),p=from&&buildingPlatform(from);
+   if(p&&from){const at=nearest(p.cells,u);if(at){u.x=at.x;u.y=at.y;occupy(u,p,from);clearMovementOrder(u);continue;}}
+   abortApproach(grid,u);
+  }
   for(const u of affected){
     resetOrders(u);u.platformTravel=undefined;u.garrisonTargetId=undefined;u.heightZ=undefined;u.platformId=undefined;
     u.garrisonId=undefined;u.garrisonType=undefined;u.holdPosition=false;u.stance="defensive";
     if(!repairInvalidPosition(grid,u))u.health=0;
   }
 }
-/** Each unit independently crosses the same door. No lock, waiting slot,
- * occupant reservation, capacity check or separation is involved. */
+/** Same movement integrator for every local deck. Transitions between decks
+ * are explicit graph links and use a continuous XY/Z movement budget. */
 export function advancePlatforms(grid:WorldGrid,entities:GameEntity[],delta:number,onMove?:(unit:GameEntity,building?:GameEntity)=>void):void{
  if(!entities.some(e=>e.platformTravel&&e.health>0))return;
- const buildings=new Map(entities.filter(e=>e.kind==="building"&&e.health>0&&platformSpec(e)).map(e=>[e.id,e]));
- const platforms=new Map([...buildings.values()].map(b=>[b.id,buildingPlatform(b)!]));
+ const net=network(grid,entities);
  for(const unit of entities){
-  const travel=unit.platformTravel;if(!travel||unit.health<=0)continue;
-  const building=buildings.get(travel.buildingId),platform=platforms.get(travel.buildingId);
-  if(!building||!platform){abortApproach(grid,unit);continue;}
-  // Existing queued checkpoints are redirected straight to the door on their next tick.
-  if(travel.phase==="waiting"){
-   clearMovementOrder(unit);travel.phase="gate";delete travel.waitingPoint;
+  const t=unit.platformTravel;if(!t||unit.health<=0)continue;
+  const node=net.nodes.get(t.buildingId);
+  if(!node){abortApproach(grid,unit);continue;}
+  const {building,platform:p}=node;
+  if(t.phase==="waiting"){
+   clearMovementOrder(unit);t.phase="gate";delete t.waitingPoint;
   }
-  if(travel.phase==="gate"){
-   if(!worldToCell(grid,platform.approach)?.walkable){abortApproach(grid,unit);continue;}
+  if(t.phase==="gate"){
+   if(!accessStillValid(grid,entities,unit,node,t)){abortApproach(grid,unit);continue;}
+   const point=t.access??p.approach;
    if(unit.moveTarget||unit.movementOrders?.length)continue;
-   if(!same(unit,platform.approach)){
-    const route=routeToExact(grid,unit,platform.approach);
-    if(!route){abortApproach(grid,unit);continue;}
-    installRoute(unit,route);continue;
+   if(!same(unit,point)){
+    const route=routeToExact(grid,unit,point);if(!route){abortApproach(grid,unit);continue;}installRoute(unit,route);continue;
    }
-   const target=travel.destination??nearest(platform.cells,building);
-   const route=target&&platformRoute(platform,platform.landing,target,NO_UNIT_BLOCKERS);
-   if(!target||!route){abortApproach(grid,unit);continue;}
-   unit.x=platform.landing.x;unit.y=platform.landing.y;
-   unit.platformId=platform.id;unit.garrisonId=building.id;unit.garrisonType=building.structureType;unit.heightZ=platform.height;
-   travel.destination=target;travel.route=route;travel.phase="roof";onMove?.(unit,building);continue;
+   unit.x=p.landing.x;unit.y=p.landing.y;attach(unit,p,building);
+   t.destination??=nearest(p.cells,building);
+   if(!prepareRoof(net,unit,p,t))occupy(unit,p,building);
+   onMove?.(unit,building);continue;
   }
-  if(travel.phase==="exit-wait"){
-   if(!worldToCell(grid,platform.approach)?.walkable)continue;
-   const route=platformRoute(platform,unit,platform.landing,NO_UNIT_BLOCKERS);if(!route)continue;
-   travel.route=route;travel.phase="exit";
+  if(t.phase==="link"){
+   const next=net.nodes.get(t.links?.[0]??""),pair=next&&net.edges.get(building.id)?.has(next.building.id)?portal(p,next.platform):undefined;
+   if(!next||!pair){const at=nearest(p.cells,unit)!;unit.x=at.x;unit.y=at.y;occupy(unit,p,building);continue;}
+   const len=distance(pair.from,pair.to),remaining=distance(unit,pair.to),step=Math.min(remaining,unitMovementBudget(unit,delta));
+   if(remaining>1e-8){unit.x+=(pair.to.x-unit.x)*step/remaining;unit.y+=(pair.to.y-unit.y)*step/remaining;}
+   const ratio=len>1e-8?Math.min(1,distance(pair.from,unit)/len):1;
+   unit.heightZ=p.height+(next.platform.height-p.height)*ratio;
+   if(remaining<=step+1e-8){
+    unit.x=pair.to.x;unit.y=pair.to.y;attach(unit,next.platform,next.building);t.buildingId=next.building.id;t.links!.shift();
+    if(!prepareRoof(net,unit,next.platform,t))occupy(unit,next.platform,next.building);
+   }
+   onMove?.(unit,building);continue;
   }
-  if(!["roof","exit"].includes(travel.phase))continue;
-  const destination=travel.phase==="exit"?platform.landing:travel.destination;
-  if(!destination){occupy(unit,platform,building);continue;}
-  if(!travel.route.length&&!same(unit,destination)){
-   const route=platformRoute(platform,unit,destination,NO_UNIT_BLOCKERS);if(!route)continue;travel.route=route;
+  if(t.phase==="exit-wait"){
+   if(!accessStillValid(grid,entities,unit,node,t)){occupy(unit,p,building);clearMovementOrder(unit);continue;}
+   const route=platformRoute(p,unit,p.landing,NO_UNIT_BLOCKERS);if(!route)continue;
+   t.route=route;t.phase="exit";
   }
-  const finished=walkRoof(unit,platform,travel.route,NO_UNIT_BLOCKERS,delta);
-  if(finished){
-   if(travel.phase==="exit"){
-    if(!worldToCell(grid,platform.approach)?.walkable)continue;
-    unit.x=platform.approach.x;unit.y=platform.approach.y;
+  if(!["roof","exit"].includes(t.phase))continue;
+  const goal=currentGoal(net,p,t);
+  if(!goal){occupy(unit,p,building);continue;}
+  if(!t.route.length&&!same(unit,goal)){
+   const route=platformRoute(p,unit,goal,NO_UNIT_BLOCKERS);if(!route)continue;t.route=route;
+  }
+  if(walkRoof(unit,p,t.route,NO_UNIT_BLOCKERS,delta)){
+   if(t.links?.length)t.phase="link";
+   else if(t.phase==="exit"){
+    if(!accessStillValid(grid,entities,unit,node,t)){occupy(unit,p,building);clearMovementOrder(unit);continue;}
+    const point=t.access??p.approach;unit.x=point.x;unit.y=point.y;
     unit.platformTravel=undefined;unit.platformId=undefined;unit.heightZ=undefined;unit.garrisonId=undefined;unit.garrisonType=undefined;unit.garrisonTargetId=undefined;unit.holdPosition=false;
     if(unit.stance==="stand-ground")unit.stance="defensive";
-   }else occupy(unit,platform,building);
+   }else if(t.exitAfter)t.phase="exit-wait";
+   else occupy(unit,p,building);
   }
   onMove?.(unit,building);
  }
@@ -205,12 +327,15 @@ export function migrateLegacyKeepTravel(grid:WorldGrid,entities:GameEntity[]):vo
   for(const u of entities){
     if(u.kind!=="unit")continue;
     const oldBuilding=entities.find(e=>e.id===(u.garrisonId??u.garrisonTargetId)&&platformSpec(e));
+    const oldTarget=u.crownRoute?.at(-1);
     if(oldBuilding){
       const platform=buildingPlatform(oldBuilding);
       if(u.crownRoute!==undefined)u.crownRoute=undefined;if(u.crownCrossing!==undefined)u.crownCrossing=undefined;if(u.crownDestination!==undefined)u.crownDestination=undefined;if(u.garrisonEntryPoint!==undefined)u.garrisonEntryPoint=undefined;if(u.garrisonExit!==undefined)u.garrisonExit=undefined;
       if(platform&&u.garrisonId===oldBuilding.id&&!u.platformId&&!u.platformTravel){
         const target=nearest(platform.cells,u);
-        if(target){u.x=target.x;u.y=target.y;resetOrders(u);occupy(u,platform,oldBuilding);}else abortApproach(grid,u);
+        if(target){u.x=target.x;u.y=target.y;resetOrders(u);occupy(u,platform,oldBuilding);
+          const destination=oldTarget&&entities.find(e=>e.id===oldTarget);if(destination)issuePlatformOrder(grid,entities,[u],destination);
+        }else abortApproach(grid,u);
       }else if(platform&&!u.garrisonId&&!u.platformTravel){
         u.garrisonTargetId=undefined;clearMovementOrder(u);issuePlatformOrder(grid,entities,[u],oldBuilding);
       }

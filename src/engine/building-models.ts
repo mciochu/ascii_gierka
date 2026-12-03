@@ -22,6 +22,9 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  const key=type+":"+cols+":"+rows+":"+open+":"+crenellated+":"+variant,old=cache.get(key);if(old)return old;
  const width=cols*TILE_WIDTH,depth=rows*TILE_HEIGHT,u=Math.min(width,depth),surfaces:BuildingSurface[]=[];
  let height=0,deck:number|undefined,front=false;
+ // Navigation is opt-in. A decorative roof is not automatically a floor.
+ let floor:((x:number,y:number)=>boolean)|undefined;
+ const rectangle=(l:number,t:number,r:number,b:number)=>(x:number,y:number)=>x>=l&&x<=r&&y>=t&&y<=b;
  const p=(x:number,y:number,z:number):Point3D=>({x:(x-.5)*width,y:(y-.5)*depth,z});
  const poly=(kind:BuildingSurfaceKind,points:readonly (readonly [number,number,number])[],fill:number,topDown=false,stroke=E,line=.55)=>{
    const vertices=points.map(([x,y,z])=>p(x,y,z));height=Math.max(height,...vertices.map(v=>v.z));
@@ -75,7 +78,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    fy(x,X,Y, u*.06,u*.10,W,"detail");fy(x,X,y,u*.06,u*.10,W,"detail");
    for(const a of [x,X-.04])fx(y,Y,a,u*.06,u*.10,W,"detail");
  };
- const circle=(cx:number,cy:number,rx:number,ry:number,z:number,c:number,n=12)=>poly("detail",Array.from({length:n},(_,i)=>[cx+rx*Math.cos(i*2*Math.PI/n),cy+ry*Math.sin(i*2*Math.PI/n),z] as const),c,true);
+ const circle=(cx:number,cy:number,rx:number,ry:number,z:number,c:number,n=12,kind:BuildingSurfaceKind="detail")=>poly(kind,Array.from({length:n},(_,i)=>[cx+rx*Math.cos(i*2*Math.PI/n),cy+ry*Math.sin(i*2*Math.PI/n),z] as const),c,true);
  const cylinder=(cx:number,cy:number,rx:number,ry:number,z:number,Z:number,c:number,n=12)=>{
    for(let i=0;i<n;i++){const a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n;if(Math.cos((a+b)/2)+Math.sin((a+b)/2)<-1e-8)continue;
      poly("wall",[[cx+rx*Math.cos(a),cy+ry*Math.sin(a),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),Z],[cx+rx*Math.cos(a),cy+ry*Math.sin(a),Z]],shade(c,Math.round(20*Math.sin((a+b)/2)-14)));}
@@ -109,9 +112,9 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    top(mx-dx,my-dy,mx+dx,my+dy,Z,shade(c,10),"roof");
  };
  const tower=(round=false,h=42,x=.05,y=.05,X=.95,Y=.95)=>{
-   if(round){cylinder(.5,.5,.44,.44,0,h,S);circle(.5,.5,.34,.34,h,0xd4c19b);
+   if(round){cylinder(.5,.5,.44,.44,0,h,S);circle(.5,.5,.34,.34,h,0xd4c19b,24,"roof");floor=(x,y)=>(x-.5)**2+(y-.5)**2<=.30**2;
      for(let i=0;i<10;i++){const a=i*Math.PI/5;const xx=.5+.36*Math.cos(a),yy=.5+.36*Math.sin(a);front=Math.cos(a)+Math.sin(a)>0;box(xx-.045,yy-.045,xx+.045,yy+.045,h,h+5,S);}front=false;
-   }else{stone(x,y,X,Y,h);door(.43,.57,Y,Math.min(14,h*.55));top(x,y,X,Y,h,0xd4c19b,"roof");
+   }else{floor=rectangle(x+.10,y+.10,X-.10,Y-.10);stone(x,y,X,Y,h);door(.43,.57,Y,Math.min(14,h*.55));top(x,y,X,Y,h,0xd4c19b,"roof");
      for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;box(a,y,a+.12,y+.10,h,h+5,S);box(x,b,x+.10,b+.12,h,h+5,S);}
      front=true;for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;box(a,Y-.10,a+.12,Y,h,h+5,S);box(X-.10,b,X,b+.12,h,h+5,S);}front=false;
    }deck=h;
@@ -139,12 +142,12 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  top(0,0,1,1,0,0x897456,"foundation");
  switch(type){
  case "watchtower":{
-   const h=u*1.72;stone(.33,.33,.67,.67,h);slit(.50,.67,u*.16,h*.68);
+   const h=u*1.72;floor=rectangle(.28,.28,.72,.72);stone(.33,.33,.67,.67,h);door(.43,.57,.67,Math.min(14,h*.3));slit(.50,.67,u*.16,h*.68);
    box(.25,.25,.75,.75,h-u*.10,h,S);top(.28,.28,.72,.72,h+.1,0xd4c19b,"roof");rim(.23,.23,.77,.77,h,u*.085);deck=h;break;}
  case "towers":tower(false,u*.93,.12,.12,.88,.88);slit(.50,.88,u*.15,u*.57);break;
  case "tower-defense":tower(false,u*.90,.08,.08,.92,.92);slit(.50,.92,u*.18,u*.54);break;
  case "tower-square":{
-   const h=u*.72;stone(.04,.04,.96,.96,u*.11);stone(.095,.095,.905,.905,h-u*.11,u*.11);
+   const h=u*.72;floor=rectangle(.09,.09,.91,.91);stone(.04,.04,.96,.96,u*.11);stone(.095,.095,.905,.905,h-u*.11,u*.11);door(.43,.57,.905,Math.min(18,h*.3));
    box(.055,.055,.945,.945,h-u*.075,h,S);top(.09,.09,.91,.91,h+.1,0xa99a7c,"roof");
    rim(.045,.045,.955,.955,h,u*.04);deck=h;break;}
  case "tower-round":tower(true,u*.72);break;
@@ -353,7 +356,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    const high=type==="wall-high",h=u*(high?1.0:.52);
    // The standard wall is a clean, continuous stone run. Blank crenellations
    // are a separate paid wall upgrade and appear only when that upgrade exists.
-   stone(0,0,1,1,h);
+   stone(0,0,1,1,h);deck=h;floor=rectangle(0,0,1,1);
    if(crenellated){
      const step=high?.25:.34,merlon=high?.12:.16;
      for(let x=0;x<1-1e-6;x+=step)box(x,.76,Math.min(1,x+merlon),1,h,h+u*(high?.13:.06),S);
@@ -369,7 +372,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    break;
  }
  case "gate-small":case "gate-large":{
-   const h=u*(type==="gate-large"?1.17:1.04);
+   const h=u*(type==="gate-large"?1.17:1.04);deck=h;floor=rectangle(.08,.10,.92,.90);
    stone(.03,.05,.27,.95,h);stone(.73,.05,.97,.95,h);
    box(.27,.05,.73,.95,h*.70,h,S);
    if(!open){poly("door",[[.27,.95,0],[.73,.95,0],[.73,.95,h*.53],[.64,.95,h*.70],[.36,.95,h*.70],[.27,.95,h*.53]],W);
@@ -383,6 +386,21 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  case "bridge":case "drawbridge":{if(type==="drawbridge"&&!open){fy(.12,.88,.14,0,u*.75,W,"door");}else{box(.06,.01,.94,.99,0,u*.06,W);for(let i=0;i<7;i++)top(.06,.04+i*.13,.94,.10+i*.13,u*.06+.1,shade(W,15));}break;}
  case "moat":case "moat-plan":top(.02,.02,.98,.98,.1,type==="moat"?0x365966:0x557378);for(let i=0;i<3;i++)top(.12,.18+i*.29,.88,.21+i*.29,.2,0x799aa0);break;
  }
- const model:BuildingGeometrySpec={width,depth,height:deck??height,surfaces,platforms:[]};
+ // Cells are defined in the same local coordinate system as the visible deck.
+ // Require the whole tile to fit on the deck; very narrow one-cell structures
+ // retain a centre cell, since their logical footprint is one map tile.
+ const cells:Point3D[]=[];
+ if(floor&&deck!==undefined){
+  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+   const x=(col+.5)/cols,y=(row+.5)/rows;
+   if([[-.499,-.499],[.499,-.499],[-.499,.499],[.499,.499]].every(([dx,dy])=>floor!(x+dx/cols,y+dy/rows)))cells.push(p(x,y,deck));
+  }
+  if(!cells.length){for(let row=0;row<rows;row++)for(let col=0;col<cols;col++)if(floor((col+.5)/cols,(row+.5)/rows))cells.push(p((col+.5)/cols,(row+.5)/rows,deck));}
+  if(!cells.length)cells.push(p((Math.floor((cols-1)/2)+.5)/cols,(Math.floor((rows-1)/2)+.5)/rows,deck));
+ }
+ const entranceX=(Math.floor((cols-1)/2)+.5)/cols;
+ const landing=[...cells].sort((a,b)=>b.y-a.y||Math.abs(a.x-p(entranceX,.5,0).x)-Math.abs(b.x-p(entranceX,.5,0).x))[0];
+ const platforms=landing&&deck!==undefined?[{id:"roof",height:deck,cells,entrance:{width:TILE_WIDTH,approach:p(entranceX,1+.5/rows,0),gate:p(entranceX,1,0),landing}}]:[];
+ const model:BuildingGeometrySpec={width,depth,height:deck??height,surfaces,platforms};
  cache.set(key,model);return model;
 }

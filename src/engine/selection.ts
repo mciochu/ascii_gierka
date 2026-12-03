@@ -53,9 +53,9 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
   return nearest;
 }
 
-function keepModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy")!;}
+function keepModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy")!;}
 function baseRise(entity:Selectable,grid:WorldGrid){return Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;}
-function isKeep(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType,e.footprintWidth,e.footprintHeight);}
+function isKeep(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType??e.fortificationKind,e.footprintWidth,e.footprintHeight);}
 function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
  let inside=false;
  for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
@@ -80,8 +80,10 @@ export function pickKeepSurface<T extends Selectable>(entities:readonly T[],grid
 }
 /** A click on a roof maps back to its physical XY position at that level. */
 export function keepRoofPoint(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):WorldPoint|undefined{
- if(!isKeep(e)||keepSurfaceHit(e,grid,camera,p)?.kind!=="roof")return undefined;
- return viewportToWorld({x:p.x,y:p.y+(camera.flat?0:(baseRise(e,grid)+keepModel(e).height)*camera.zoom)},camera);
+ if(!isKeep(e))return undefined;
+ const model=keepModel(e),face=keepSurfaceHit(e,grid,camera,p);
+ if(face?.kind!=="roof"||!face.vertices.every(v=>Math.abs(v.z-model.height)<.2))return undefined;
+ return viewportToWorld({x:p.x,y:p.y+(camera.flat?0:(baseRise(e,grid)+model.height)*camera.zoom)},camera);
 }
 function obscuredByKeep(e:Selectable,entities:readonly Selectable[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):boolean{
  for(const b of entities){
@@ -97,7 +99,7 @@ function obscuredByKeep(e:Selectable,entities:readonly Selectable[],grid:WorldGr
 /** A soldier already on a spatial roof must still be able to target it.
  * Ordinary crown garrisons retain their original entry/transfer behavior. */
 export function canTargetPlatform(units:readonly GameEntity[],building:GameEntity):boolean{
- const roof=!!spatialBuildingGeometry(building.structureType,building.footprintWidth,building.footprintHeight)?.platforms.length;
+ const roof=!!spatialBuildingGeometry(building.structureType??building.fortificationKind,building.footprintWidth,building.footprintHeight)?.platforms.length;
  return garrisonCapacity(building)>0&&units.some(u=>canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(u.garrisonId!==building.id||roof&&u.platformId===building.id+":roof"));
 }
 /** Pick the visible roof/wall of ordinary vector fortifications, not just
@@ -127,6 +129,6 @@ export function roofOrderAt<T extends Selectable>(buildings:readonly T[],units:r
  const spec=keepModel(building).platforms[0];if(!spec)return;
  const col=Math.floor(point.x/grid.tileWidth),row=Math.floor(point.y/grid.tileHeight);
  if(!spec.cells.some(c=>Math.floor((building.x+c.x)/grid.tileWidth)===col&&Math.floor((building.y+c.y)/grid.tileHeight)===row))return;
- if(!units.some(u=>u.health>0&&canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(!u.garrisonId||u.platformId===building.id+":roof")))return;
+ if(!units.some(u=>u.health>0&&canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"))return;
  return {building,point};
 }

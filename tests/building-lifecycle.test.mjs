@@ -87,6 +87,15 @@ test("a single wall-line command charges each actually placed cell and uses a co
  const count=own(s,"wall-low").length;assert.ok(count>0&&count<=6);assert.equal(s.snapshot(0).players[0].stock.stone,before.stone-count*MATCH_BUILDINGS["wall-low"].stone);
 });
 
+test("blanki can be laid as a continuous wall line with one-cell segments",()=>{
+ const s=fresh(),{point}=preview(s,"crenellations",p=>p.x>900&&p.x<1100&&p.y>500&&p.y<650),grid=createScenarioGrid(scenario);
+ const path=wallLine(grid,point,{x:point.x+75,y:point.y+50});assert.equal(path.length,6);
+ const before=s.snapshot(0).players[0].stock;s.command(0,{type:"build-line",building:"crenellations",start:point,end:path.at(-1)});
+ const count=own(s,"crenellations").length;assert.ok(count>0&&count<=6);
+ assert.equal(s.snapshot(0).players[0].stock.stone,before.stone-count*MATCH_BUILDINGS.crenellations.stone);
+ for(let i=1;i<count;i++)assert.equal(Math.abs(own(s,"crenellations")[i].x-own(s,"crenellations")[i-1].x)+Math.abs(own(s,"crenellations")[i].y-own(s,"crenellations")[i-1].y),25);
+});
+
 test("keep repair is possible; losing it stops taxes and migration while the lord remains in play",()=>{
  let s=fresh();
  const keep=own(s,"keep")[0],population=s.snapshot(0).players[0].population;

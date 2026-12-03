@@ -1,3 +1,6 @@
+import {storageVisual} from "../engine/storage-visuals";
+import {replaceVectorGeometry} from "../engine/vector-keep";
+import type {StorageStack,StorageType} from "../engine/logistics";
 import {referenceLocalCells} from "../engine/building-reference";
 import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuilding,createStorageBuilding,createProductionBuilding,createTownBuilding,createWatchtower,addBuildingFootprintOutline,applyArchitecturalVisual,type GameEntity,type WorldState,type TownBuildingType,type LogisticsBuildingType} from "../engine/world";
 import {specialBuildingType} from "../engine/special-buildings";
@@ -15,8 +18,28 @@ export class SessionWorld {
  private goals=new Map<string,{x:number;y:number}>();
  private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number;z:number}>();
  private crenellationVariants=new Map<string,number>();
+ private storageKeys=new Map<string,string>();
+ private storageGoods=new Map<string,StorageStack[]>();
+ private inspectedStorageIds=new Set<string>();
  constructor(private world:WorldState){}
  find(id:string):GameEntity|undefined{return this.views.get(id);}
+ setStorageInspection(ids:readonly string[]):void{
+  const next=new Set(ids);if(next.size===this.inspectedStorageIds.size&&[...next].every(id=>this.inspectedStorageIds.has(id)))return;
+  this.inspectedStorageIds=next;this.refreshStorageVisuals();
+ }
+ private refreshStorageVisuals():void{
+  for(const [id,e] of this.views){
+   const record=this.records.get(id),type=record?.type.replace(/-module$/,"") as StorageType|undefined;
+   if(!record||!type||!["stockpile","granary","armory"].includes(type))continue;
+   const goods=this.storageGoods.get(id)??[],inspect=this.inspectedStorageIds.has(id);
+   // Quantities can be fractional. Only repaint when the visible fill step changes.
+   const key=JSON.stringify([type,inspect,record.width,record.height,goods.map(s=>[s.slot,s.resource,s.x,s.y,Math.max(1,Math.ceil(s.amount/s.maximum*4))])]);
+   if(this.storageKeys.get(id)===key)continue;
+   this.storageKeys.set(id,key);
+   const model=storageVisual(type,record.width??record.size,record.height??record.size,e,goods,inspect);
+   e.visualGeometry=model;replaceVectorGeometry(e.group,model);this.world.updateEntityVisualElevation(e);
+  }
+ }
  private create(record:MatchEntity,self:number,crenellationVariant=0):GameEntity|undefined{
   const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
   const index=Number(id.slice(1));let e:GameEntity|null;
@@ -52,7 +75,7 @@ export class SessionWorld {
  reset(grid?:WorldGrid):void{
   for(const e of this.views.values())e.group.destroy({children:true});
   for(const shot of this.shots.values())shot.glyph.destroy({children:true});this.shots.clear();
-  this.views.clear();this.records.clear();this.goals.clear();this.crenellationVariants.clear();this.world.entities.splice(0);
+  this.storageKeys.clear();this.storageGoods.clear();this.inspectedStorageIds.clear();this.views.clear();this.records.clear();this.goals.clear();this.crenellationVariants.clear();this.world.entities.splice(0);
   if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
@@ -65,7 +88,7 @@ export class SessionWorld {
   const visualVariant=(record:MatchEntity)=>{const cell=worldToCell(this.world.grid,record);return record.type==="crenellations"&&cell?crenellationVisualVariant(cell.col,cell.row,occupiedCells):0;} ;
   for(const [id,e] of this.views)if(!next.has(id)){
    if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
-   e.group.destroy({children:true});this.views.delete(id);this.records.delete(id);this.goals.delete(id);this.crenellationVariants.delete(id);changed=true;
+   e.group.destroy({children:true});this.views.delete(id);this.storageKeys.delete(id);this.records.delete(id);this.goals.delete(id);this.crenellationVariants.delete(id);changed=true;
   }
   for(const record of [...snapshot.entities].sort((a,b)=>Number(["bridge","drawbridge"].includes(a.type))-Number(["bridge","drawbridge"].includes(b.type)))){
    let view=this.views.get(record.id);
@@ -82,6 +105,9 @@ export class SessionWorld {
    const variant=visualVariant(record),view=this.views.get(record.id);
    if(view&&this.crenellationVariants.get(record.id)!==variant){applyArchitecturalVisual(view,1,1,variant);this.crenellationVariants.set(record.id,variant);this.world.updateEntityVisualElevation(view);changed=true;}
   }
+  this.storageGoods.clear();
+  for(const s of snapshot.players[snapshot.self]?.economy?.storages??[])for(const stack of s.stacks??[]){const goods=this.storageGoods.get(stack.moduleId)??[];goods.push(stack);this.storageGoods.set(stack.moduleId,goods);}
+  this.refreshStorageVisuals();
   if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());
   return changed;
  }

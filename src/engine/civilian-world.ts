@@ -21,6 +21,8 @@ export function storageAccessPoints(grid:WorldGrid,storage:StorageBuilding,worke
    const t=worldToCell(grid,stack);if(!t)continue;
    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const c=tileAt(grid,t.col+dx!,t.row+dy!);if(c?.structureId===stack.moduleId)add(c.col,c.row);}
   }
+  // Before an alternative reservation exists, test free modules as well.
+  if(!reservation)for(const m of modules){const col=Math.round(m.x/grid.tileWidth-m.width/2),row=Math.round(m.y/grid.tileHeight-m.height/2);for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++)if(tileAt(grid,col+x,row+y)?.structureId===m.id)add(col+x,row+y);}
  }else{
   const ids=new Set(stacks.filter(s=>!resources.size||resources.has(s.resource)).map(s=>s.moduleId));
   for(const m of modules){if(ids.size&&!ids.has(m.id))continue;const col=Math.round(m.x/grid.tileWidth-m.width/2),row=Math.round(m.y/grid.tileHeight-m.height/2);

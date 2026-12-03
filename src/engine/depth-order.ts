@@ -7,6 +7,7 @@ export interface DepthDescriptor {
   barrier?:"body"|"parapet";
   width?:number;depth?:number;height?:number;
   base?:number;
+  walkableFloor?:boolean;
 }
 const descriptors=new WeakMap<Container,DepthDescriptor>();
 export function setDepthDescriptor(node:Container,descriptor:DepthDescriptor):void{descriptors.set(node,descriptor);}
@@ -20,6 +21,7 @@ export function depthSortKey(d:DepthDescriptor,barriers:readonly DepthDescriptor
     const {x:dx,y:dy}=rotateMapVector(d.x-b.x,d.y-b.y,quarter);
     const h=b.height??75,w=((quarter%2?b.depth:b.width)??200)/2,l=((quarter%2?b.width:b.depth)??200)/2;
     const k=barrierKey(b,quarter);
+    if(b.walkableFloor&&Math.abs(dx)<w&&Math.abs(dy)<l){result=Math.max(result,k+.375);continue;}
     if(d.platformId&&b.id&&d.platformId.startsWith(b.id+":")){
       // Front crenels cover roof occupants. Legacy intermediate states
       // remain behind the opaque volume.

@@ -883,6 +883,8 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
       issueAttackOrder(entity);
       return;
     }
+    const ground=worldToCell(world.grid,point);
+    if(entity?.team==="player"&&entity.structureType?.startsWith("stockpile")&&ground?.walkable&&ground.structureId===entity.id){issueFormationOrder(point.x,point.y,additive);return;}
     if (!entity) {
       if(worldToCell(world.grid,point)?.walkable)issueFormationOrder(point.x,point.y,additive);
       else setStatus("Teren jest niedostępny.");

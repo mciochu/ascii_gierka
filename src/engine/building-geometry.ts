@@ -39,6 +39,7 @@ export interface BuildingGeometrySpec {
   readonly height: number;
   readonly surfaces: readonly BuildingSurface[];
   readonly platforms: readonly BuildingPlatformSpec[];
+  readonly walkableFloor?:boolean;
 }
 
 const radiusCache=new WeakMap<BuildingGeometrySpec,number>();

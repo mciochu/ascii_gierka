@@ -17,7 +17,7 @@ import {getFearDamageMultiplier,getPopularityModifiers,TAX_RULES,setWorksiteEnab
 import {specialSpec} from "./special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,loseVillager,releaseInvalidStorageReservations} from "./simulation.ts";
 import {advanceCivilianWorld,arrangeCampfireResidents} from "./civilian-world.ts";
-import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,storageModuleCapacity,storageBuildCost,storageStacks,expandStorage,storageUsedSlots,storageCommittedSlots,depositResource,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
+import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,storageModuleCapacity,storageBuildCost,storageStacks,reconcileStorageSlots,expandStorage,storageUsedSlots,storageCommittedSlots,depositResource,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
 import {buildingCost,recruitCost,repairCost,siegeCost,shortageMessage} from "./action-costs.ts";
 import {formationDestinations} from "./movement.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "./economy-rules.ts";
@@ -163,8 +163,9 @@ export function createGameSession(players,now=0,options={}){
   for(const storage of s.economy.logistics.storages){
    if(storage.layoutVersion!==2)continue;
    const root=find(storage.id);if(!root)continue;
-   const modules=owned(s.side,"building").filter(e=>e.storageParentId===root.id);
+   const modules=[...entities.values()].filter(e=>e.side===s.side&&e.storageParentId===root.id);
    storage.modules=[storageDescriptor(root,storage.capacitySlots-modules.reduce((n,e)=>n+(e.storageModuleSlots??STORAGE_MODULE_CAPACITY),0)),...modules.map(e=>storageDescriptor(e,e.storageModuleSlots??STORAGE_MODULE_CAPACITY))];
+   reconcileStorageSlots(storage);
   }
  }
  function storageRecord(e,inventory={}){
@@ -264,6 +265,9 @@ export function createGameSession(players,now=0,options={}){
    if(storage){
     const disconnected=disconnectedModules(find(e.storageParentId),e.id);
     for(const module of disconnected){releaseBuildingFootprint(grid,module);entities.delete(module.id);}
+    const removed=new Set([e.id,...disconnected.map(m=>m.id)]);
+    // On combat destruction only, goods on the destroyed physical modules are lost.
+    if(storage.layoutVersion===2&&!e.storageDemolished){for(const stack of storageStacks(storage))if(removed.has(stack.moduleId)){const left=(storage.inventory[stack.resource]??0)-stack.amount;if(left>1e-8)storage.inventory[stack.resource]=left;else delete storage.inventory[stack.resource];}}
     const count=1+disconnected.length,slots=[e,...disconnected].reduce((n,m)=>n+(m.storageModuleSlots??STORAGE_MODULE_CAPACITY),0);
     storage.capacitySlots=Math.max(storage.layoutVersion===2?storageModuleCapacity(storage.type):DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-slots);storage.moduleCount=Math.max(0,storage.moduleCount-count);
     // A destroyed extension loses only goods exceeding the remaining capacity.
@@ -340,7 +344,7 @@ export function createGameSession(players,now=0,options={}){
   }
   for(const target of plan.storages){const live=s.economy.logistics.storages.find(o=>o.id===target.id);if(live)live.inventory=target.inventory;}
   if(eligible)s.economy.gold+=Math.floor(rule.gold*ratio);
-  removeBuilding(b);
+  b.storageDemolished=true;removeBuilding(b);
  }
  function finish(side,why){if(phase==="finished")return;phase="finished";winner=side;reason=why;paused=false;}
  function resolveOutcome(why){const survivors=sides.filter(s=>!s.eliminated);if(survivors.length===0||(sides.length>1&&survivors.length===1))finish(survivors[0]?.side??"draw",why);}
@@ -674,6 +678,9 @@ export function createGameSession(players,now=0,options={}){
    const spec=platformSpec(b);if(!spec)continue;
    const col=b.footprintCol??b.gridCol,row=b.footprintRow??b.gridRow;
    for(let dy=0;dy<(b.footprintHeight??1);dy++)for(let dx=0;dx<(b.footprintWidth??1);dx++){const t=tileAt(grid,col+dx,row+dy);if(t&&(t.structureId===b.id||t.fortificationId===b.id))t.structureHeight=spec.height;}
+  }
+  for(const b of entities.values())if(b.type==="stockpile"||b.type==="stockpile-module"){
+   const w=b.footprintWidth,h=b.footprintHeight;if(w>=3&&h>=3)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const t=tileAt(grid,b.footprintCol+x,b.footprintRow+y);if(t?.structureId===b.id)t.walkable=!((x===0||x===w-1)&&(y===0||y===h-1));}
   }
   for(const s of sides)syncStorageModules(s);
   migrateLegacyKeepTravel(grid,[...entities.values()]);

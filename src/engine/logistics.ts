@@ -19,6 +19,8 @@ export interface StorageBuilding {
   /** v2 uses Crusader-style capacity. Missing version retains old saves. */
   layoutVersion?:2;
   modules?:StorageModule[];
+  /** Stable physical stack addresses, reconstructed from inventory when absent. */
+  slotOrder?:Record<string,ResourceId>;
 }
 
 export interface StorageModule {
@@ -380,17 +382,32 @@ export function storageStacks(storage:StorageBuilding,includeReserved=false):Sto
  const modules=storage.modules?.length?storage.modules:[{id:storage.id,x:storage.x,y:storage.y,width:4,height:4,capacity:storage.capacitySlots}];
  const inventory=includeReserved?inventoryWithDeliveries(storage):storage.inventory;
  const result:StorageStack[]=[];
+ if(storage.type==="stockpile"&&storage.layoutVersion===2){
+  const positions=modules.flatMap(m=>Array.from({length:m.capacity},(_,slot)=>({moduleId:m.id,slot,x:m.x+(slot%2?1:-1)*(m.width-1)*12.5,y:m.y+(slot>=2?1:-1)*(m.height-1)*12.5})));
+  const remaining={...inventory},used=new Set<string>();
+  const address=(p:{moduleId:string;slot:number})=>p.moduleId+":"+p.slot;
+  const place=(p:typeof positions[number],resource:ResourceId)=>{
+   const max=storageStackSize(storage,resource),amount=Math.min(max,remaining[resource]??0);
+   if(amount<=1e-8)return;
+   remaining[resource]=(remaining[resource]??0)-amount;used.add(address(p));result.push({...p,resource,amount,maximum:max});
+  };
+  for(const p of positions){const r=storage.slotOrder?.[address(p)];if(r&&RESOURCE_DEFINITIONS[r]?.storage==="stockpile")place(p,r);}
+  let i=0;
+  for(const resource of Object.keys(RESOURCE_DEFINITIONS) as ResourceId[]){
+   if(RESOURCE_DEFINITIONS[resource].storage!==storage.type)continue;
+   while((remaining[resource]??0)>1e-8){
+    while(i<positions.length&&used.has(address(positions[i]!)))i++;
+    const p=positions[i++];if(!p)break;place(p,resource);
+   }
+  }
+  return result.sort((a,b)=>a.moduleId.localeCompare(b.moduleId)||a.slot-b.slot);
+ }
  let mi=0,used=0;
  for(const resource of Object.keys(RESOURCE_DEFINITIONS) as ResourceId[]){
   let amount=inventory[resource]??0;if(amount<=1e-8||RESOURCE_DEFINITIONS[resource].storage!==storage.type)continue;
   const max=storageStackSize(storage,resource);
   while(amount>1e-8&&mi<modules.length){
    const m=modules[mi]!;if(used>=m.capacity){mi++;used=0;continue;}
-   if(storage.type==="stockpile"&&storage.layoutVersion===2){
-    const slot=used++,n=Math.min(amount,max);
-    const x=m.x+(slot%2?1:-1)*(m.width-1)*12.5,y=m.y+(slot>=2?1:-1)*(m.height-1)*12.5;
-    result.push({moduleId:m.id,slot,resource,amount:n,maximum:max,x,y});amount-=n;
-   }else{
     // One visible bay per resource; old saves can have more than four stacks
     // per module, so draw a scaled aggregate rather than deleting their stock.
     const cells=Math.min(m.capacity-used,Math.ceil(amount/max)),n=Math.min(amount,cells*max);
@@ -398,8 +415,12 @@ export function storageStacks(storage:StorageBuilding,includeReserved=false):Sto
     const slot=kinds.indexOf(resource),cols=Math.ceil(Math.sqrt(kinds.length)),rows=Math.ceil(kinds.length/cols);
     const x=m.x+((slot%cols+.5)/cols-.5)*m.width*25*.74,y=m.y+((Math.floor(slot/cols)+.5)/rows-.5)*m.height*25*.74;
     result.push({moduleId:m.id,slot,resource,amount:n,maximum:m.capacity*max,x,y});used+=cells;amount-=n;
-   }
   }
  }
  return result;
+}
+
+export function reconcileStorageSlots(storage:StorageBuilding):void{
+ if(storage.layoutVersion!==2||storage.type!=="stockpile")return;
+ storage.slotOrder=Object.fromEntries(storageStacks(storage).map(s=>[s.moduleId+":"+s.slot,s.resource]));
 }

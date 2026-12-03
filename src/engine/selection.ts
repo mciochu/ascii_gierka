@@ -99,7 +99,7 @@ function obscuredBySpatialBuilding(e:Selectable,entities:readonly Selectable[],g
  for(const b of entities){
   if(b.kind!=="building"||b.health<=0)continue;
   const face=spatialSurfaceHit(b,grid,camera,p);if(!face)continue;
-  const model=visualModel(b)!;const barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
+  const model=visualModel(b)!;const barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,walkableFloor:model.walkableFloor,barrier:"body"};
   const key=depthSortKey({x:e.x,y:e.y,z:baseRise(e,grid)+(e.heightZ??0),platformZ:e.heightZ,platformId:e.platformId},[barrier],!!camera.flat,camera.quarter);
   if(key<barrierKey(barrier,camera.quarter)+(face.foreground?.25:0))return true;
  }

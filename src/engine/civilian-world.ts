@@ -3,17 +3,42 @@ import {specialSpec} from "./special-buildings.ts";
 import {fireCells,type FireSystemState} from "./fire-system.ts";
 import {type WorldGrid,worldToCell,worldPositionForCell,tileAt} from "./grid.ts";
 import {repairInvalidPosition,routeToExact,routeToAny,installRoute,advanceUnitRoute} from "./movement.ts";
-import {canStoreBatch,releaseStorageReservation,reserveStorage,storagesForBatch,storagesWithResource} from "./logistics.ts";
+import {canStoreBatch,releaseStorageReservation,reserveStorage,storagesForBatch,storagesWithResource,storageStacks,type StorageBuilding} from "./logistics.ts";
 import {collectProductionOutput,advanceProduction,storeResource,pickupProductionInput,completeProductionInputDelivery,assignAvailableWorkers,campfireIdlePosition,simulationCampfire,worksiteInput,loseVillager,RELIGIOUS_SERVICE,VILLAGER_MOVE_SPEED,VILLAGER_HEALTH,type GatheringWork,type SimulationState,type Villager} from "./simulation.ts";
 
 /** Actual civilian simulation extracted from the original single-player ticker.
  * The renderer and network transport do not participate in work, routing or resource delivery.
  */
+/** Concrete stack access and doorway points for all attached modules. */
+export function storageAccessPoints(grid:WorldGrid,storage:StorageBuilding,workerId:string,origin:{x:number;y:number}):{x:number;y:number}[]{
+ const reservation=storage.reservations?.[workerId],resources=new Set(reservation?.items.map(i=>i.resource)??[]);
+ const modules=storage.modules??[],stacks=storageStacks(storage,reservation?.direction==="output");
+ const candidates:{x:number;y:number}[]=[],seen=new Set<string>();
+ const add=(col:number,row:number)=>{const t=tileAt(grid,col,row),k=col+":"+row;if(t?.walkable&&!seen.has(k)){seen.add(k);candidates.push(worldPositionForCell(grid,col,row)!);}};
+ if(storage.type==="stockpile"){
+  for(const stack of stacks){
+   if(resources.size&&!resources.has(stack.resource))continue;
+   const t=worldToCell(grid,stack);if(!t)continue;
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const c=tileAt(grid,t.col+dx!,t.row+dy!);if(c?.structureId===stack.moduleId)add(c.col,c.row);}
+  }
+ }else{
+  const ids=new Set(stacks.filter(s=>!resources.size||resources.has(s.resource)).map(s=>s.moduleId));
+  for(const m of modules){if(ids.size&&!ids.has(m.id))continue;const col=Math.round(m.x/grid.tileWidth-m.width/2),row=Math.round(m.y/grid.tileHeight-m.height/2);
+   for(const offset of [Math.floor((m.width-1)/2),Math.floor(m.width/2)])add(col+offset,row+m.height);
+  }
+ }
+ return candidates.sort((a,b)=>Math.hypot(a.x-origin.x,a.y-origin.y)-Math.hypot(b.x-origin.x,b.y-origin.y)||a.y-b.y||a.x-b.x);
+}
 function routeVillagerTo(grid:WorldGrid,villager: Villager, target: { x: number; y: number }): boolean {
   if (!repairInvalidPosition(grid, villager)) return false;
   const tile=worldToCell(grid,target);if(!tile)return false;
   let route: {x:number;y:number}[]|null=null;
-  if(tile.structureId&&!tile.walkable){
+  if("inventory" in target&&(target as StorageBuilding).layoutVersion===2){
+    const storage=target as StorageBuilding,points=storageAccessPoints(grid,storage,villager.id,villager);
+    if(points.length)route=routeToAny(grid,villager,points);
+    else if(storage.type==="stockpile")return false;
+    if(!route)return false;
+  }else if(tile.structureId&&!tile.walkable){
     const candidates:{x:number;y:number}[]=[];
     for(let row=tile.row-6;row<=tile.row+6;row++)for(let col=tile.col-6;col<=tile.col+6;col++){
       if(!tileAt(grid,col,row)?.walkable||![[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>tileAt(grid,col+dx!,row+dy!)?.structureId===tile.structureId))continue;

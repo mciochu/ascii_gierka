@@ -41,7 +41,7 @@ export function setVectorKeepProjection(parent:Container,flat:boolean,rise?:numb
   if(state.mode!==mode||state.rise!==nextRise||state.quarter!==quarter){state.mode=mode;state.rise=nextRise;state.quarter=quarter;redraw(state);}
   const {spec,front,id}=state;
   if(id){
-    const d={x:parent.x,y:parent.y,id,width:spec.width,depth:spec.depth,height:spec.height,z:nextRise};
+    const d={x:parent.x,y:parent.y,id,width:spec.width,depth:spec.depth,height:spec.height,z:nextRise,walkableFloor:spec.walkableFloor};
     setDepthDescriptor(parent,{...d,barrier:"body"});
     parent.zIndex=parent.x+parent.y;
     if(front&&!front.destroyed){

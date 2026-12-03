@@ -148,7 +148,14 @@ export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:Ga
     const precise=desired&&{...desired,z:platform.height};
     // A ground soldier ordered to a free roof cell must also arrive at the exact clicked point.
     if(precise&&targets.some(p=>key(p)===key(precise)))candidates.unshift(precise);
-    const destination=candidates.find(p=>platformRoute(platform,platform.landing,p,unavailable)!==null);
+    // Do not reserve a standing position which disconnects another queued
+    // destination. Reserve the full set of queued targets as a connected layout.
+    const queued=entities.filter(e=>e!==unit&&e.platformTravel?.buildingId===building.id&&["waiting","gate"].includes(e.platformTravel.phase)).map(e=>e.platformTravel!.destination).filter((p):p is Point3D=>!!p);
+    const destination=candidates.find(p=>{
+      if(platformRoute(platform,platform.landing,p,unavailable)===null)return false;
+      const after=new Set(unavailable);after.add(key(p));
+      return queued.every(q=>{const reserved=new Set(after);reserved.delete(key(q));return platformRoute(platform,platform.landing,q,reserved)!==null;});
+    });
     if(!destination)continue;
     const waiting=waitingRoute(grid,platform,unit,entities);if(!waiting)continue;
     resetOrders(unit);unit.platformTravel={buildingId:building.id,phase:"waiting",route:[],destination,waitingPoint:waiting.point};
@@ -236,6 +243,16 @@ export function advancePlatforms(grid:WorldGrid,entities:GameEntity[],delta:numb
         returnToWaiting(grid,platform,unit,entities);continue;
       }
       if(active||exiting||!entryRoofRoute(platform,entities,unit))continue;
+      // A closer destination must not seal a corridor before a queued soldier
+      // reaches its farther destination. Only grant an entrance if the final
+      // standing position leaves every other queued target reachable.
+      if(travel.destination){
+        const after=blocked(platform,entities,unit,false);after.add(key(travel.destination));
+        const seals=entities.some(e=>{const t=e.platformTravel;if(e===unit||!t||t.buildingId!==building.id||t.phase!=="waiting"||!t.destination)return false;
+          const reserved=new Set(after);reserved.delete(key(t.destination));return platformRoute(platform,platform.landing,t.destination,reserved)===null;
+        });
+        if(seals)continue;
+      }
       const groundRoute=routeToExact(grid,unit,platform.approach);
       if(!groundRoute){returnToWaiting(grid,platform,unit,entities);continue;}
       installRoute(unit,groundRoute);travel.phase="gate";continue;
@@ -294,7 +311,7 @@ export function migrateLegacyKeepTravel(grid:WorldGrid,entities:GameEntity[]):vo
     const oldBuilding=entities.find(e=>e.id===(u.garrisonId??u.garrisonTargetId)&&platformSpec(e));
     if(oldBuilding){
       const platform=buildingPlatform(oldBuilding);
-      u.crownRoute=undefined;u.crownCrossing=undefined;u.crownDestination=undefined;u.garrisonEntryPoint=undefined;u.garrisonExit=undefined;
+      if(u.crownRoute!==undefined)u.crownRoute=undefined;if(u.crownCrossing!==undefined)u.crownCrossing=undefined;if(u.crownDestination!==undefined)u.crownDestination=undefined;if(u.garrisonEntryPoint!==undefined)u.garrisonEntryPoint=undefined;if(u.garrisonExit!==undefined)u.garrisonExit=undefined;
       if(platform&&u.garrisonId===oldBuilding.id&&!u.platformId&&!u.platformTravel){
         const target=nearest(platform.cells.filter(q=>!same(q,platform.landing)&&!blocked(platform,entities,u).has(key(q))),u);
         if(target){u.x=target.x;u.y=target.y;resetOrders(u);occupy(u,platform,oldBuilding);}else abortApproach(grid,u);

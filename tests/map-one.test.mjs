@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeMapOne, createMapOneGrid, MAP_ONE } from "../src/maps/map-01.ts";
 import { findGridPath, worldToCell, tileAt } from "../src/engine/grid.ts";
-import { resolveFootprintPlacement, reserveBuildingFootprint, buildingFootprintForId, buildingAllowedTerrainForId } from "../src/engine/placement.ts";
+import { resolveFootprintPlacement, reserveBuildingFootprint, legacyBuildingFootprintForId, buildingAllowedTerrainForId } from "../src/engine/placement.ts";
 import { createInitialLogistics } from "../src/engine/logistics.ts";
 import { CAMPFIRE, createSimulation } from "../src/engine/simulation.ts";
 import { selectDemoMap, activeMap, LEGACY_MAP } from "../src/maps/active-map.ts";
@@ -25,7 +25,7 @@ test("map 01 has nonoverlapping legal starting buildings, aligned logistics and 
  const centers={};
  for(const [id,key] of ids){
   const pos=MAP_ONE.start[key],t=worldToCell(g,pos);
-  const p=resolveFootprintPlacement(g,t.col,t.row,buildingFootprintForId(id));
+  const p=resolveFootprintPlacement(g,t.col,t.row,legacyBuildingFootprintForId(id));
   assert.ok(p,"missing placement: "+id);assert.ok(reserveBuildingFootprint(g,{id},p));centers[id]=p.center;
  }
  for(const s of createInitialLogistics().storages)assert.deepEqual({x:s.x,y:s.y},centers[s.id]);

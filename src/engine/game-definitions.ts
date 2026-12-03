@@ -3,7 +3,7 @@ import { SPECIAL_BUILDINGS,type SpecialBuildingSpec } from "./special-buildings.
 import { RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,STAGE4_BUILD_COSTS,PRODUCTION_VARIANTS,type ResourceId,type ProductionType,type StorageType } from "./economy-rules.ts";
 import {TOWN_BUILD_COSTS,WATCHTOWER_COST,WATCHTOWER_HEALTH} from "./town-rules.ts";
 import {FORTIFICATION_COSTS,FORTIFICATION_HEALTH} from "./fortifications.ts";
-import {buildingFootprintForId} from "./placement.ts";
+import {buildingPlacementSpec} from "./placement.ts";
 import {STORAGE_MODULE_COST} from "./logistics.ts";
 import {BUILD_CATEGORIES} from "./build-catalog.ts";
 export const MATCH_MAP = {id:"frontier",name:"Zamek graniczny",size:200} as const;
@@ -20,7 +20,7 @@ export interface NetBuildingRule {
 const catalog=BUILD_CATEGORIES.flatMap(c=>c.items.map(i=>({...i,category:c.id})));
 const build=(id:string,cost:{wood:number;stone?:number;gold:number},hp=100,extra:Partial<NetBuildingRule>={}):NetBuildingRule=>{
  const item=catalog.find(i=>i.id===(id==="mercenary-camp"?"mercenary-post":id==="good"?"good-things":id==="bad"?"bad-things":id));
- const fp=buildingFootprintForId(id);
+ const fp=buildingPlacementSpec(id);
  return {name:item?.name??id,glyph:item?.glyph??"▣",wood:cost.wood,stone:cost.stone??0,gold:cost.gold,hp,size:Math.max(fp.width,fp.height),...fp,category:item?.category??"castle",...extra};
 };
 // All recipes and construction costs come from the same modules as single player.

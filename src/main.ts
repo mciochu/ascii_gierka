@@ -1,3 +1,4 @@
+import {referenceLocalCells} from "./engine/building-reference.ts";
 import {DEFAULT_INPUT_SETTINGS,INPUT_SETTINGS_KEY,INPUT_THRESHOLDS,TouchGesture,isDoubleTap,keyboardActions,normalizeInputSettings,pointDistance,remapKey,type InputPoint,type InputSettings} from "./ui/game-input";
 import {buildingNotices,type BuildingNotice} from "./ui/building-status";
 import {buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
@@ -319,9 +320,10 @@ function buildPreviewFootprint(itemId:string,point:{x:number;y:number}):Footprin
  const tile=worldToCell(world.grid,point);if(!tile)return null;
  const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],size=rule??buildingFootprintForId(itemId),width=size.width,height=size.height;
  const col=tile.col-Math.floor((width-1)/2),row=tile.row-Math.floor((height-1)/2),cells=[];
- for(let y=row;y<row+height;y++)for(let x=col;x<col+width;x++)if(worldPositionForCell(world.grid,x,y))cells.push({col:x,row:y});
+ const mask=size.referenceId?referenceLocalCells(size.referenceId):Array.from({length:width*height},(_,i)=>({x:i%width,y:Math.floor(i/width)}));
+ for(const c of mask)if(worldPositionForCell(world.grid,col+c.x,row+c.y))cells.push({col:col+c.x,row:row+c.y});
  if(!cells.length)return null;
- return {col,row,width,height,cells,center:{x:point.x+(width%2===0?world.grid.tileWidth/2:0),y:point.y+(height%2===0?world.grid.tileHeight/2:0)}};
+ return {col,row,width,height,cells,referenceId:size.referenceId,center:{x:point.x+(width%2===0?world.grid.tileWidth/2:0),y:point.y+(height%2===0?world.grid.tileHeight/2:0)}};
 }
 
 function updateBuildPreview(clientX: number, clientY: number): void {

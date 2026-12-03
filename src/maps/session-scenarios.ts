@@ -16,7 +16,7 @@ export function validateScenario(config:ScenarioConfig):void{
  if(!Number.isInteger(count)||count<1||count>4||(count!==2&&config.id!=="frontier-balanced")||!SCENARIO_CATALOG.some(s=>s.id===config.id)||!MAP_SIDE_OPTIONS.some(n=>n===config.size)||(config.id==="imported-map-one"&&config.size!==200))throw new RangeError("Nieobsługiwana mapa sesji.");
 }
 const patches:readonly {dx:number;dy:number;rx:number;ry:number;terrain:TerrainKind}[]=[
- {dx:150,dy:150,rx:110,ry:110,terrain:"oasis"},
+ {dx:325,dy:300,rx:245,ry:230,terrain:"oasis"},
  {dx:-390,dy:200,rx:105,ry:90,terrain:"forest"},
  {dx:425,dy:-75,rx:100,ry:95,terrain:"stone"},
  {dx:-420,dy:-50,rx:100,ry:95,terrain:"iron"},

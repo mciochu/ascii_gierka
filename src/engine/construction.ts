@@ -2,7 +2,7 @@
 import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType">;
 import {isDiggableTerrain,tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
-import {buildingAllowedTerrainForId,buildingFootprintForId,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
+import {buildingAllowedTerrainForId,buildingPlacementSpec,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
 import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,getAvailableResourceTotal,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,type SimulationState} from "./simulation.ts";
 import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,canonicalBuildingId,type Stock} from "./game-definitions.ts";
@@ -116,7 +116,7 @@ export function resolveProductionPlacement(grid:WorldGrid,entities:readonly Enti
   )) return null;
 
   const footprint = resolveFootprintPlacement(
-    grid, tile.col, tile.row, buildingFootprintForId(itemId), allowedTerrain
+    grid, tile.col, tile.row, buildingPlacementSpec(itemId), allowedTerrain
   );
   if (!footprint || unitInsideFootprint(grid,entities,footprint)) return null;
   if(itemId==="ox-tether"&&!simulation.worksites.some(site=>site.productionType==="quarry"&&Math.hypot(site.x-footprint.center.x,site.y-footprint.center.y)<=150))return null;

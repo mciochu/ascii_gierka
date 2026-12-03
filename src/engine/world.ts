@@ -438,7 +438,7 @@ export interface FootprintOutlineOptions {
 export function drawFootprintOutline(
   parent: Container,
   grid: WorldGrid,
-  placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height">,
+  placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height"> & Partial<Pick<FootprintPlacement,"cells"|"referenceId">>,
   options: FootprintOutlineOptions = {}
 ): Graphics[] {
   const origin = options.origin ?? { x: 0, y: 0 };
@@ -447,7 +447,15 @@ export function drawFootprintOutline(
   const width = placement.width * grid.tileWidth;
   const height = placement.height * grid.tileHeight;
   const outline = new Graphics();
-  outline.rect(left + 0.5, top + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+  if(placement.referenceId&&placement.cells?.length){
+    const present=new Set(placement.cells.map(c=>`${c.col},${c.row}`));
+    for(const c of placement.cells){const x=c.col*grid.tileWidth-origin.x,y=c.row*grid.tileHeight-origin.y,X=x+grid.tileWidth,Y=y+grid.tileHeight;
+      if(!present.has(`${c.col-1},${c.row}`))outline.moveTo(x,y).lineTo(x,Y);
+      if(!present.has(`${c.col+1},${c.row}`))outline.moveTo(X,y).lineTo(X,Y);
+      if(!present.has(`${c.col},${c.row-1}`))outline.moveTo(x,y).lineTo(X,y);
+      if(!present.has(`${c.col},${c.row+1}`))outline.moveTo(x,Y).lineTo(X,Y);
+    }
+  }else outline.rect(left + 0.5, top + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
   outline.stroke({
     color: options.color ?? "#cbb98e",
     alpha: Math.max(0, Math.min(1, options.alpha ?? 0.32)),
@@ -480,7 +488,7 @@ export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:n
 export function addBuildingFootprintOutline(
   target: GameEntity,
   grid: WorldGrid,
-  placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height">
+  placement: Pick<FootprintPlacement, "col" | "row" | "width" | "height"> & Partial<Pick<FootprintPlacement,"cells"|"referenceId">>
 ): void {
   applyArchitecturalVisual(target,placement.width,placement.height);
   const outlineLabel = "footprint-outline:" + target.id;

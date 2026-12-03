@@ -149,10 +149,10 @@ export function createGameSession(players,now=0,options={}){
  for(const {side} of sides){
   const {x,y,dir}=scenarioStarts(scenario)[side];
   const keep=buildingAt("keep",side,x,y,true);
-  const barracks=buildingAt("barracks",side,x-dir*175,y-125,true);
+  const barracks=buildingAt("barracks",side,x-dir*275,y-275,true);
   if(!keep||!barracks)throw Error("Starting castle placement failed");
   buildingAt("hovel",side,x-dir*150,y+125,true);
-  buildingAt("apple-orchard",side,x+dir*150,y+150,true);
+  buildingAt("apple-orchard",side,x+dir*325,y+275,true);
   buildingAt("woodcutter",side,x-dir*240,y+200,true);
   buildingAt("stockpile",side,x-dir*250,y-230,true);
   buildingAt("granary",side,x+dir*230,y-230,true);

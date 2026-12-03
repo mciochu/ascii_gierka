@@ -49,9 +49,18 @@ function buildingStem(id: string): string {
 
 /** Central Stronghold-style footprints, measured in 25-unit map cells. */
 export function buildingFootprintForId(id: string): BuildingFootprint {
-  const reference=activeBuildingLayout(id);if(reference)return reference;
+  const reference=activeBuildingLayout(id);if(reference)return {width:reference.width,height:reference.height};
+  return legacyBuildingFootprintForId(id);
+}
+export function buildingPlacementSpec(id:string):BuildingFootprint {
+  return activeBuildingLayout(id)??legacyBuildingFootprintForId(id);
+}
+/** Frozen legacy rectangular dimensions, for old fixed-map templates. */
+export function legacyBuildingFootprintForId(id:string):BuildingFootprint {
   const spec = specialSpec(id);
-  if (spec) return {width:spec.width,height:spec.height};
+  const old:Record<string,number>={"towers":2,"tower-defense":3,"tower-square":4,"tower-round":5,"barracks":4,"engineer-guild":3,"diggers-guild":3,"stables":4,"dog-kennel":2,"oil-cauldron":2,"apothecary":3,"well":2,"water-pot":1};
+  const key=id.replace(/^special-/,"").replace(/-\d+$/,"");
+  if (spec) return {width:old[key]??spec.width,height:old[key]??spec.height};
   const stem = buildingStem(id);
   if (stem === "keep" || stem === "enemy-keep") return { ...KEEP_FOOTPRINT };
   if (["crenellations","wall-high","wall-low","gate-small","gate-large","moat-plan","moat","bridge","drawbridge"].includes(stem)) return { width: 1, height: 1 };

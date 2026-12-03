@@ -18,8 +18,8 @@ function planCastle(view,keep,buildings,units,stock,threat,submit){
  const gate=gates.sort((a,b)=>distance(a,front)-distance(b,front))[0];
  if(!gate){
   const type=stock.stone>=75?"gate-large":"gate-small";
-  for(const shift of [0,-1,1,-2,2]){
-   if(submit({type:"build",building:type,...offset(front,shift*CELL*y,shift*CELL*x)}))return true;
+  for(const forward of [0,1,-1,2,-2,3,-3,4,-4])for(const shift of [0,-1,1,-2,2,-3,3]){
+   if(submit({type:"build",building:type,...offset(front,shift*CELL*y+forward*CELL*x,shift*CELL*x+forward*CELL*y)}))return true;
   }
  }
  if(gate&&walls.length<4){

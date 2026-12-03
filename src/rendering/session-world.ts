@@ -6,15 +6,17 @@ import {worldToCell,type WorldGrid} from "../engine/grid";
 import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "../engine/game-definitions";
 import {setDepthDescriptor} from "../engine/depth-order";
 import {addGlyph,setGlyphTreeTerrainLift,type GlyphDisplay} from "../engine/glyph";
+import {crenellationVisualVariant} from "../engine/building-models";
 
 export class SessionWorld {
  readonly records=new Map<string,MatchEntity>();
  private views=new Map<string,GameEntity>();
  private goals=new Map<string,{x:number;y:number}>();
  private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number;z:number}>();
+ private crenellationVariants=new Map<string,number>();
  constructor(private world:WorldState){}
  find(id:string):GameEntity|undefined{return this.views.get(id);}
- private create(record:MatchEntity,self:number):GameEntity|undefined{
+ private create(record:MatchEntity,self:number,crenellationVariant=0):GameEntity|undefined{
   const {id,x,y,type}=record,team=record.side===self?"player":"enemy",parent=this.world.layers.structures;
   const index=Number(id.slice(1));let e:GameEntity|null;
   const rule=MATCH_BUILDINGS[type];
@@ -43,13 +45,13 @@ export class SessionWorld {
    if(type==="keep"&&record.campfire)reserveKeepCampfire(g,e,Math.round(record.campfire.y/g.tileHeight)-1-row-height);
    addBuildingFootprintOutline(e,g,placement);
   }
-  if(e.fortificationKind)applyArchitecturalVisual(e,1,1);
+  if(e.fortificationKind)applyArchitecturalVisual(e,1,1,crenellationVariant);
   this.world.updateEntityVisualElevation(e);return e;
  }
  reset(grid?:WorldGrid):void{
   for(const e of this.views.values())e.group.destroy({children:true});
   for(const shot of this.shots.values())shot.glyph.destroy({children:true});this.shots.clear();
-  this.views.clear();this.records.clear();this.goals.clear();this.world.entities.splice(0);
+  this.views.clear();this.records.clear();this.goals.clear();this.crenellationVariants.clear();this.world.entities.splice(0);
   if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
@@ -57,20 +59,27 @@ export class SessionWorld {
   for(const [id,p] of this.shots)if(!incoming.has(id)){p.glyph.destroy({children:true});this.shots.delete(id);}
   for(const p of snapshot.projectiles??[]){let shot=this.shots.get(p.id);if(!shot){const glyph=addGlyph(this.world.layers.structures,{char:p.incendiary?"✶":"➶",x:p.x,y:p.y,size:14,color:p.incendiary?"#ff9454":"#e8dcc0",material:"vfx"});shot={glyph,x:p.x,y:p.y,z:p.heightZ??0};this.shots.set(p.id,shot);}shot.x=p.x;shot.y=p.y;shot.z=p.heightZ??0;shot.glyph.rotation=p.angle;}
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
+  const occupiedCells=new Set<string>();
+  for(const record of snapshot.entities)if(["wall-high","wall-low","crenellations","gate-small","gate-large"].includes(record.type)){const cell=worldToCell(this.world.grid,record);if(cell)occupiedCells.add(`${cell.col},${cell.row}`);}
+  const visualVariant=(record:MatchEntity)=>{const cell=worldToCell(this.world.grid,record);return record.type==="crenellations"&&cell?crenellationVisualVariant(cell.col,cell.row,occupiedCells):0;} ;
   for(const [id,e] of this.views)if(!next.has(id)){
    if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
-   e.group.destroy({children:true});this.views.delete(id);this.records.delete(id);this.goals.delete(id);changed=true;
+   e.group.destroy({children:true});this.views.delete(id);this.records.delete(id);this.goals.delete(id);this.crenellationVariants.delete(id);changed=true;
   }
   for(const record of [...snapshot.entities].sort((a,b)=>Number(["bridge","drawbridge"].includes(a.type))-Number(["bridge","drawbridge"].includes(b.type)))){
    let view=this.views.get(record.id);
    if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);view=undefined;changed=true;}
-   if(!view){view=this.create(record,snapshot.self);if(!view)continue;this.views.set(record.id,view);changed=true;}
+   if(!view){const variant=visualVariant(record);view=this.create(record,snapshot.self,variant);if(!view)continue;this.views.set(record.id,view);if(record.type==="crenellations")this.crenellationVariants.set(record.id,variant);changed=true;}
    // Door transfers change platform in a single authoritative tick. Never
    // interpolate XY across a wall while already showing the new height.
    if(view.kind==="unit"&&view.platformId!==record.platformId&&(view.platformId||record.platformId)){view.x=record.x;view.y=record.y;}
    view.health=record.hp;view.maxHealth=record.maxHp;view.garrisonId=record.garrisonId;view.platformId=record.platformId;view.heightZ=record.heightZ;view.crenellated=record.crenellated;view.specialStock=record.specialStock;view.workProgress=record.workProgress;view.siegeBuildRemaining=record.siegeBuildRemaining;view.siegeJobId=record.siegeJobId;view.group.alpha=record.siegeBuildRemaining?0.55:1;
    if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);applyArchitecturalVisual(view,1,1);this.world.updateEntityVisualElevation(view);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
+  }
+  for(const record of snapshot.entities)if(record.type==="crenellations"){
+   const variant=visualVariant(record),view=this.views.get(record.id);
+   if(view&&this.crenellationVariants.get(record.id)!==variant){applyArchitecturalVisual(view,1,1,variant);this.crenellationVariants.set(record.id,variant);this.world.updateEntityVisualElevation(view);changed=true;}
   }
   if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());
   return changed;

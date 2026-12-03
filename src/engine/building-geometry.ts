@@ -41,6 +41,10 @@ export interface BuildingGeometrySpec {
   readonly platforms: readonly BuildingPlatformSpec[];
 }
 
+const radiusCache=new WeakMap<BuildingGeometrySpec,number>();
+export function buildingVisualRadius(spec:BuildingGeometrySpec):number{
+ let r=radiusCache.get(spec);if(r===undefined){r=spec.surfaces.reduce((m,s)=>Math.max(m,...s.vertices.map(v=>Math.abs(v.x)+Math.abs(v.y))),Math.max(spec.width,spec.depth)/2);radiusCache.set(spec,r);}return r;
+}
 const boundsCache=new WeakMap<BuildingGeometrySpec,number>();
 export function buildingVisualHeight(spec:BuildingGeometrySpec):number{
  let h=boundsCache.get(spec);if(h===undefined){h=spec.surfaces.reduce((z,s)=>Math.max(z,...s.vertices.map(v=>v.z)),spec.height);boundsCache.set(spec,h);}return h;

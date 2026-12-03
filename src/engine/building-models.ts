@@ -83,8 +83,8 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    for(const a of [x,X-.04])fx(y,Y,a,u*.06,u*.10,W,"detail");
  };
  const circle=(cx:number,cy:number,rx:number,ry:number,z:number,c:number,n=12,kind:BuildingSurfaceKind="detail")=>poly(kind,Array.from({length:n},(_,i)=>[cx+rx*Math.cos(i*2*Math.PI/n),cy+ry*Math.sin(i*2*Math.PI/n),z] as const),c,true);
- const cylinder=(cx:number,cy:number,rx:number,ry:number,z:number,Z:number,c:number,n=12)=>{
-   for(let i=0;i<n;i++){const a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n;
+ const cylinder=(cx:number,cy:number,rx:number,ry:number,z:number,Z:number,c:number,n=12,phase=0)=>{
+   for(let i=0;i<n;i++){const a=i*2*Math.PI/n+phase,b=(i+1)*2*Math.PI/n+phase;
      poly("wall",[[cx+rx*Math.cos(a),cy+ry*Math.sin(a),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),Z],[cx+rx*Math.cos(a),cy+ry*Math.sin(a),Z]],shade(c,Math.round(20*Math.sin((a+b)/2)-14)),false,E,.55,{x:Math.cos((a+b)/2)/(rx*width),y:Math.sin((a+b)/2)/(ry*depth)});}
    circle(cx,cy,rx,ry,Z,shade(c,22),n);
  };
@@ -116,7 +116,9 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    top(mx-dx,my-dy,mx+dx,my+dy,Z,shade(c,10),"roof");
  };
  const tower=(round=false,h=42,x=.05,y=.05,X=.95,Y=.95)=>{
-   if(round){cylinder(.5,.5,.44,.44,0,h,S);circle(.5,.5,.34,.34,h,0xd4c19b,24,"roof");floor=(x,y)=>(x-.5)**2+(y-.5)**2<=.30**2;
+   if(round){cylinder(.5,.5,.44,.44,0,h,S,12,Math.PI/12);
+     // A real south-facing door on the flat facet of the round tower.
+     door(.442,.558,.5+.44*Math.cos(Math.PI/12)+.0001,Math.min(18,h*.35));circle(.5,.5,.34,.34,h,0xd4c19b,24,"roof");floor=(x,y)=>(x-.5)**2+(y-.5)**2<=.30**2;
      for(let i=0;i<10;i++){const a=i*Math.PI/5;const xx=.5+.36*Math.cos(a),yy=.5+.36*Math.sin(a);front=Math.cos(a)+Math.sin(a)>0;coping(xx-.045,yy-.045,xx+.045,yy+.045,h,h+5,S);}front=false;
    }else{floor=rectangle(x+.10,y+.10,X-.10,Y-.10);stone(x,y,X,Y,h);door(.43,.57,Y,Math.min(14,h*.55));top(x,y,X,Y,h,0xd4c19b,"roof");
      for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;coping(a,y,a+.12,y+.10,h,h+5,S);coping(x,b,x+.10,b+.12,h,h+5,S);}
@@ -151,7 +153,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  case "towers":tower(false,u*.93,.12,.12,.88,.88);slit(.50,.88,u*.15,u*.57);break;
  case "tower-defense":tower(false,u*.90,.08,.08,.92,.92);slit(.50,.92,u*.18,u*.54);break;
  case "tower-square":{
-   const h=u*.72;floor=rectangle(.09,.09,.91,.91);stone(.04,.04,.96,.96,u*.11);stone(.095,.095,.905,.905,h-u*.11,u*.11);door(.43,.57,.905,Math.min(18,h*.3));
+   const h=u*.72;floor=rectangle(.09,.09,.91,.91);stone(.04,.04,.96,.96,u*.11);stone(.095,.095,.905,.905,h-u*.11,u*.11);door(.43,.57,.905,Math.min(18,h*.3),u*.11);
    box(.055,.055,.945,.945,h-u*.075,h,S);top(.09,.09,.91,.91,h+.1,0xa99a7c,"roof");
    rim(.045,.045,.955,.955,h,u*.04);deck=h;break;}
  case "tower-round":tower(true,u*.72);break;

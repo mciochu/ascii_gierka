@@ -4,6 +4,7 @@ import {WATCHTOWER_HEALTH} from "./town-rules.ts";
 import { TerrainSurface } from "./terrain-surface";
 import { Container, Graphics } from "pixi.js";
 import { drawVectorKeep, drawVectorGeometry, hasVectorGeometry, replaceVectorGeometry, vectorGeometryHeight, setVectorKeepProjection } from "./vector-keep";
+import {keepGeometry,type BuildingGeometrySpec} from "./building-geometry.ts";
 import {architecturalGeometry} from "./building-models.ts";
 import { addGlyph, addWord, applyGlyphClipBounds, setGlyphTreeTerrainLift, GlyphDisplay } from "./glyph";
 import { drawTeutonicAsset, type TeutonicAssetKind } from "./teutonic-art";
@@ -74,6 +75,8 @@ export interface GameEntity {
   footprintLayout?:string;
   /** Renderer-only roof height used by picking and selection overlays. */
   visualGarrisonHeight?:number;
+  /** Exact client-side geometry, including decorative compound parts and variants. */
+  visualGeometry?:BuildingGeometrySpec;
   footprintHeight?: number;
   gateOpen?: boolean;
   gateAutoClose?: boolean;
@@ -481,6 +484,7 @@ export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:n
     model={...model,surfaces:[...surfaces,...model.surfaces]};
   }
   if(!model)return;
+  target.visualGeometry=model;
   if(hasVectorGeometry(target.group)){replaceVectorGeometry(target.group,model);return;}
   for(const child of [...target.group.children])if(!child.label?.startsWith("footprint-outline:"))child.destroy({children:true});
   drawVectorGeometry(target.group,model,target.id);
@@ -588,7 +592,8 @@ export function createKeepEntity(parent:Container,id:string,x:number,y:number,te
   parent.addChild(group);
   drawVectorKeep(group,team==="enemy",columns,rows,id);
   group.position.set(x,y);
-  return entity(group,id,"Donżon","building","Główna siedziba władcy.","TWIERDZA · CENTRUM WŁADZY",x,y,100,undefined,team);
+  const keep=entity(group,id,"Donżon","building","Główna siedziba władcy.","TWIERDZA · CENTRUM WŁADZY",x,y,100,undefined,team);
+  keep.visualGeometry=keepGeometry(columns,rows,team==="enemy");return keep;
 }
 
 export function createWatchtower(

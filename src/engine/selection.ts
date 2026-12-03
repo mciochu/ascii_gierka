@@ -2,11 +2,11 @@ import {canGarrisonClass} from "./special-buildings.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {architecturalGeometry} from "./building-models.ts";
 import { worldToViewport, viewportToWorld, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
-import {buildingVisualHeight,cameraBuildingSurfaces,spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
+import {buildingVisualRadius,buildingVisualHeight,cameraBuildingSurfaces,spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
 import {depthSortKey,barrierKey,type DepthDescriptor} from "./depth-order.ts";
 import type { GameEntity } from "./world.ts";
 
-export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId"|"heightZ"|"platformId"|"structureType"|"visualGarrisonHeight"|"fortificationKind"|"gateOpen"|"crenellated">;
+export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId"|"heightZ"|"platformId"|"structureType"|"visualGarrisonHeight"|"fortificationKind"|"gateOpen"|"crenellated"|"visualGeometry">;
 
 export function unitScreenCenter(entity: WorldPoint & {garrisonId?:string;heightZ?:number;visualGarrisonHeight?:number}, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
   const p = worldToViewport(entity,camera);
@@ -55,6 +55,7 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
 
 function platformModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy",!!entity.gateOpen,!!entity.crenellated)!;}
 function visualModel(entity:Selectable){
+ if(entity.visualGeometry)return entity.visualGeometry;
  const type=entity.structureType??entity.fortificationKind;
  if(!type)return undefined;
  return spatialBuildingGeometry(type,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy",!!entity.gateOpen,!!entity.crenellated)??architecturalGeometry(type,entity.footprintWidth??1,entity.footprintHeight??1,!!entity.gateOpen,!!entity.crenellated);
@@ -72,7 +73,7 @@ function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
 function spatialSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint){
  const model=visualModel(e),rise=baseRise(e,grid);if(!model)return undefined;
  // A cheap screen-space bound keeps selection from projecting every face of every remote building.
- const center=projectSpatialPoint({x:e.x,y:e.y,z:rise},camera),half=(model.width+model.depth)*camera.zoom;
+ const center=projectSpatialPoint({x:e.x,y:e.y,z:rise},camera),half=buildingVisualRadius(model)*camera.zoom;
  const maxZ=buildingVisualHeight(model)*camera.zoom;
  if(Math.abs(p.x-center.x)>half||p.y<center.y-half-maxZ||p.y>center.y+half)return undefined;
  const surfaces=cameraBuildingSurfaces(model,!!camera.flat,camera.quarter);

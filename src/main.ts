@@ -34,7 +34,7 @@ import {
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {fitBuildingProjection,spatialBuildingGeometry} from "./engine/building-geometry";
 import { SelectionOverlay } from "./ui/selection-overlay";
-import { pickVisibleUnit, pickKeepSurface, pickFortificationSurface, canTargetPlatform, keepRoofPoint, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
+import { pickVisibleUnit, pickKeepSurface, pickFortificationSurface, canTargetPlatform, keepRoofPoint, roofOrderAt, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import {
   createWorld, drawFootprintOutline,
@@ -846,6 +846,10 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
   }
   if(mode==="move"||mode==="attack"){
     if(behavior==="pick")return;
+    if(mode==="move"){
+      const units=selectedUnits(),roof=roofOrderAt(inputBuildings.filter(e=>e.group.visible),units,world.grid,selectionCamera(),screen);
+      if(roof){issueGarrison(units,roof.building,roof.point);setMode("select");return;}
+    }
     if(mode==="move"&&worldToCell(world.grid,point)?.walkable){issueFormationOrder(point.x,point.y,additive);setMode("select");}
     else if(mode==="attack"&&entity?.team==="enemy"){issueAttackOrder(entity);setMode("select");}
     else setStatus(mode==="move"?"Wskaż dostępny teren.":"Wskaż przeciwnika.");
@@ -864,6 +868,16 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
   }
 
   const units = selectedUnits();
+  // Roof orders take precedence over ground projection and the large unit hit radius.
+  // Modern LMB remains selection; RMB, classic LMB and touch issue the exact order.
+  if(behavior!=="pick"&&!toggle&&!paused){
+    const roof=roofOrderAt(inputBuildings.filter(e=>e.group.visible),units,world.grid,selectionCamera(),screen);
+    if(roof){
+      const otherUnit=entity?.kind==="unit"&&!selectedIds.has(entity.id)&&entity.team==="player";
+      const directHit=otherUnit&&pointDistance(screen,unitScreenCenter(entity,world.grid,selectionCamera(),flatProjection))<=Math.max(3,5*zoom);
+      if(behavior==="order"||!directHit){issueGarrison(units,roof.building,roof.point);return;}
+    }
+  }
   if(behavior==="touch"&&entity&&!(lastClick?.id===entity.id&&lastClick.device==="touch")&&
     showTouchTargetChoices(screen,client,entity,toggle))return;
   if(behavior!=="order"&&(behavior==="pick"||entity?.team==="player"&&(entity.kind==="unit"||toggle))){
@@ -883,7 +897,12 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
       issueMoatWork(units, entity, "fill");
       return;
     }
-    if(entity?.team==="player"&&entity.kind==="building"&&canTargetPlatform(units,entity)&&issueGarrison(units,entity,keepRoofPoint(entity,world.grid,selectionCamera(),{x:clientX-bounds.left,y:clientY-bounds.top})))return;
+    if(entity?.team==="player"&&entity.kind==="building"&&canTargetPlatform(units,entity)){
+      const roofPoint=keepRoofPoint(entity,world.grid,selectionCamera(),screen);
+      // Do not turn a non-walkable parapet/wall click into an automatic repositioning of an occupant.
+      if(roofPoint||units.some(u=>u.garrisonId!==entity.id)){issueGarrison(units,entity,roofPoint);return;}
+      if(units.some(u=>u.platformId===entity.id+":roof")){setStatus("Wskaż wolne miejsce na dachu.");return;}
+    }
     if (entity?.team === "enemy") {
       if(additive&&["wall-high","wall-low"].includes(entity.fortificationKind??"")&&issueGarrison(units,entity))return;
       issueAttackOrder(entity);
@@ -1212,7 +1231,10 @@ function refreshContextCursor(point:InputPoint):void{
   const units=selectedUnits();
   if(!units.length){canvas.style.cursor="default";return;}
   const target=screenToWorld(point.x,point.y),bounds=canvas.getBoundingClientRect();
-  const entity=findEntityAt(target.x,target.y,{x:point.x-bounds.left,y:point.y-bounds.top});
+  const screen={x:point.x-bounds.left,y:point.y-bounds.top};
+  const roof=roofOrderAt(inputBuildings.filter(e=>e.group.visible),units,world.grid,selectionCamera(),screen);
+  if(roof){canvas.style.cursor=contextCursors[units.some(u=>u.platformId===roof.building.id+":roof")?"move":"enter"];return;}
+  const entity=findEntityAt(target.x,target.y,screen);
   const kind=(entity?.fortificationKind==="moat"||entity?.fortificationKind==="moat-plan"&&entity.team==="player")&&units.some(u=>canWorkMoat(u.unitClass))?"special":
     entity?.team==="enemy"?"attack":
     entity?.kind==="building"&&canTargetPlatform(units,entity)?"enter":

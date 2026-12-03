@@ -214,3 +214,29 @@ test("roof order waits for a crossing soldier instead of redirecting the request
  for(let i=0;i<100;i++)s.advance(t+=100,["a","b"]);
  const moved=own(s,"lord")[0];assert.deepEqual([moved.x,moved.y],[goal.x,goal.y]);assert.equal(moved.platformTravel,undefined);
 });
+
+test("click-to-roof preserves exact position under every camera rotation and zoom, including occupants",async()=>{
+ const {roofOrderAt}=await import("../src/engine/selection.ts");
+ const s=fresh(),keep=own(s,"keep")[0],lord=own(s,"lord")[0],grid=createScenarioGrid(scenario);
+ const goal={x:keep.x+43,y:keep.y-56};
+ const rise=Math.max(0,worldToCell(grid,keep).elevation)*grid.heightStep;
+ for(const flat of [false,true])for(const quarter of [0,1,2,3])for(const zoom of [.5,1,2]){
+  const camera={position:{x:400,y:300},pivot:{x:keep.x,y:keep.y},zoom,flat,quarter};
+  const screen=projectSpatialPoint({...goal,z:rise+KEEP_HEIGHT},camera);
+  const target=roofOrderAt([keep],[lord],grid,camera,screen);
+  assert.equal(target?.building.id,keep.id);
+  assert.ok(Math.hypot(target.point.x-goal.x,target.point.y-goal.y)<1e-8);
+ }
+ const camera={position:{x:400,y:300},pivot:{x:keep.x,y:keep.y},zoom:1,flat:false};
+ const hit=roofOrderAt([keep],[lord],grid,camera,projectSpatialPoint({...goal,z:rise+KEEP_HEIGHT},camera));
+ s.command(0,{type:"garrison",ids:[lord.id],building:hit.building.id,point:hit.point});
+ for(let i=1;i<=100;i++)s.advance(i*100,["a","b"]);
+ const moved=own(s,"lord")[0];assert.ok(Math.hypot(moved.x-goal.x,moved.y-goal.y)<1e-8);assert.equal(moved.platformId,keep.id+":roof");
+});
+test("ground archer enters and walks to precise roof destination instead of a default slot",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],goal={x:keep.x+43,y:keep.y-56};
+ s.command(0,{type:"garrison",ids:[archer.id],building:keep.id,point:goal});
+ assert.deepEqual(own(s,"archers")[0].platformTravel.destination,{...goal,z:75});
+ for(let i=1;i<=350;i++){s.advance(i*100,["a","b"]);const u=own(s,"archers")[0];if(u.platformId&&!u.platformTravel)break;}
+ const moved=own(s,"archers")[0];assert.equal(moved.platformId,keep.id+":roof");assert.ok(Math.hypot(moved.x-goal.x,moved.y-goal.y)<1e-8);
+});

@@ -143,6 +143,9 @@ export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:Ga
     // Reserve only destination cells while queuing. Each door transfer reserves
     // its actual path when granted the shared entrance lock.
     const candidates=[...targets].sort((a,b)=>desired?dist(a,desired)-dist(b,desired):dist(b,platform.landing)-dist(a,platform.landing));
+    const precise=desired&&{...desired,z:platform.height};
+    // A ground soldier ordered to a free roof cell must also arrive at the exact clicked point.
+    if(precise&&targets.some(p=>key(p)===key(precise)))candidates.unshift(precise);
     const destination=candidates.find(p=>platformRoute(platform,platform.landing,p,unavailable)!==null);
     if(!destination)continue;
     const waiting=waitingRoute(grid,platform,unit,entities);if(!waiting)continue;

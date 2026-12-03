@@ -8,13 +8,12 @@ import {specialBuildingType,canGarrisonClass} from "./special-buildings.ts";
 import {garrisonCapacity,resetCombatTarget,structureType} from "./battle.ts";
 import {canWorkMoat} from "./warfare.ts";
 import {removeFortificationFromTile} from "./fortifications.ts";
-export function leaveGarrisonCore(grid:WorldGrid,entities:GameEntity[],unit:GameEntity,onMove?:(unit:GameEntity,building?:GameEntity)=>void):void {
+export function leaveGarrisonCore(grid:WorldGrid,_entities:GameEntity[],unit:GameEntity,onMove?:(unit:GameEntity,building?:GameEntity)=>void):void {
   unit.garrisonTargetId=undefined;unit.crownRoute=undefined;unit.crownCrossing=undefined;unit.crownDestination=undefined;
   unit.garrisonEntryPoint=undefined;unit.garrisonExit=undefined;
   if(!unit.garrisonId)return;
   unit.garrisonId=undefined;unit.garrisonType=undefined;unit.holdPosition=false;resetCombatTarget(unit);
-  const reserved=new Set(entities.filter(e=>e!==unit&&e.kind==="unit"&&e.health>0&&!e.garrisonId).map(e=>{const t=worldToCell(grid,e);return t?t.col+":"+t.row:"";}));
-  repairInvalidPosition(grid,unit,reserved);onMove?.(unit);
+  repairInvalidPosition(grid,unit);onMove?.(unit);
 }
 export function releaseGarrisonCore(grid:WorldGrid,entities:GameEntity[],building:GameEntity,onMove?:(unit:GameEntity,building?:GameEntity)=>void):void {
   if(platformSpec(building)){destroyPlatform(grid,entities,building);return;}
@@ -22,9 +21,7 @@ export function releaseGarrisonCore(grid:WorldGrid,entities:GameEntity[],buildin
 }
 export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:GameEntity[],building:GameEntity,desired?:WorldPoint):string {
   if(platformSpec(building)){const count=issuePlatformOrder(grid,entities,units,building,desired);return count?"Rozkaz platformy: "+count:"Brak wolnej drogi lub miejsca na platformie.";}
-  const capacity=garrisonCapacity(building);
-  let free=capacity-crownOccupants(entities,building.id).length;
-  if(free<=0)return "Załoga jest pełna.";
+  if(!garrisonCapacity(building))return "Niedostępna fortyfikacja.";
   const wall=!!building.fortificationKind;
   const team=units[0]?.team,hostile=team!==building.team;
   if(hostile&&!wall)return "Wspinanie jest możliwe tylko na mur wroga.";
@@ -33,14 +30,13 @@ export function issueGarrisonCore(grid:WorldGrid,entities:GameEntity[],units:Gam
   if(wall&&!stair&&!ladder&&!units.some(u=>u.unitClass==="assassins"||u.garrisonId))return "Potrzebujesz schodów przy murze, drabiniarza lub wieży oblężniczej.";
   let assigned=0;
   for(const unit of units){
-    if(free<=0)break;
     if((wall&&!stair&&!ladder&&unit.unitClass!=="assassins"&&!unit.garrisonId)||unit.team!==team||!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs"||unit.garrisonExit||unit.garrisonEntryPoint||unit.garrisonId===building.id||unit.garrisonTargetId===building.id)continue;
-    if(unit.garrisonId&&isCrown(building)){const route=crownPath(grid,entities,unit,building);if(route){cancelCrownTravel(entities,unit);clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.miningTargetId=undefined;unit.miningProgress=undefined;unit.miningTunnel=undefined;unit.crownRoute=route;unit.garrisonTargetId=building.id;free--;assigned++;continue;}}
+    if(unit.garrisonId&&isCrown(building)){const route=crownPath(grid,entities,unit,building);if(route){cancelCrownTravel(entities,unit);clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.miningTargetId=undefined;unit.miningProgress=undefined;unit.miningTunnel=undefined;unit.crownRoute=route;unit.garrisonTargetId=building.id;assigned++;continue;}}
     if(unit.garrisonId)continue; // do not silently teleport off a wall to try a different path
     const dest=stair??building;
     const route=planMovementRoute(grid,unit,dest);if(!route)continue;
     clearMovementOrder(unit);resetCombatTarget(unit);unit.attackMoveTarget=undefined;unit.stanceReturnTarget=undefined;unit.moatWorkTargetId=undefined;unit.moatWorkMode=undefined;unit.miningTargetId=undefined;unit.miningProgress=undefined;unit.miningTunnel=undefined;
-    unit.garrisonTargetId=building.id;installRoute(unit,route);free--;assigned++;
+    unit.garrisonTargetId=building.id;installRoute(unit,route);assigned++;
   }
   return assigned?"Jednostki wchodzą na fortyfikację: "+assigned:"Brak dostępnej drogi lub odpowiednich jednostek.";
 }
@@ -53,7 +49,7 @@ export function advanceGarrisons(grid:WorldGrid,entities:GameEntity[],onMove?:(u
     const accessible=building&&(!isWall(building)||unit.unitClass==="assassins"||entities.some(e=>e.health>0&&e.team===unit.team&&
       ((building.team===unit.team&&specialBuildingType(structureType(e))==="stairs"&&distance(e,building)<=grid.tileWidth*1.1)||
       (["laddermen","siege-tower"].includes(e.unitClass??"")&&!e.siegeBuildRemaining&&distance(e,building)<=grid.tileWidth*2))));
-    if(!building||!accessible||unit.health<=0||!crownFree(entities,unit,building)||
+    if(!building||!accessible||unit.health<=0||
       distance(unit,building)>grid.tileWidth*(Math.max(building.footprintWidth??1,building.footprintHeight??1)/2+2)){
       if(unit.garrisonEntryPoint)repairInvalidPosition(grid,unit);
       unit.garrisonTargetId=undefined;unit.garrisonEntryPoint=undefined;
@@ -189,15 +185,13 @@ function crownPortal(grid:WorldGrid,a:GameEntity,b:GameEntity):{x:number;y:numbe
 function crownOccupants(entities:GameEntity[],id:string,except?:GameEntity):GameEntity[]{
  return entities.filter(e=>e!==except&&e.kind==="unit"&&e.health>0&&(e.garrisonId===id||e.garrisonTargetId===id||e.crownRoute?.includes(id)));
 }
-function crownFree(entities:GameEntity[],unit:GameEntity,building:GameEntity):boolean{
- return crownOccupants(entities,building.id,unit).length<garrisonCapacity(building);
-}
 function crownSlot(entities:GameEntity[],unit:GameEntity,building:GameEntity){
  if(isWall(building))return {x:building.x,y:building.y};
  const occupied=crownOccupants(entities,building.id,unit);
  const capacity=garrisonCapacity(building);
  const columns=Math.ceil(Math.sqrt(capacity)),rows=Math.ceil(capacity/columns);
- return Array.from({length:capacity},(_,i)=>({x:building.x+(i%columns-(columns-1)/2)*8,y:building.y+(Math.floor(i/columns)-(rows-1)/2)*8})).find(p=>!occupied.some(o=>(o.garrisonId===building.id&&distance(o,p)<4)||(o.crownRoute?.[0]===building.id&&o.crownDestination&&distance(o.crownDestination,p)<4)||(o.garrisonTargetId===building.id&&o.garrisonEntryPoint&&distance(o.garrisonEntryPoint,p)<4)));
+ const slots=Array.from({length:capacity},(_,i)=>({x:building.x+(i%columns-(columns-1)/2)*8,y:building.y+(Math.floor(i/columns)-(rows-1)/2)*8}));
+ return slots.find(p=>!occupied.some(o=>(o.garrisonId===building.id&&distance(o,p)<4)||(o.crownRoute?.[0]===building.id&&o.crownDestination&&distance(o.crownDestination,p)<4)||(o.garrisonTargetId===building.id&&o.garrisonEntryPoint&&distance(o.garrisonEntryPoint,p)<4)))??slots[0];
 }
 export function crownPath(grid:WorldGrid,entities:GameEntity[],unit:GameEntity,target:GameEntity):string[]|null{
  const start=entities.find(e=>e.id===unit.garrisonId&&isCrown(e));
@@ -205,7 +199,7 @@ export function crownPath(grid:WorldGrid,entities:GameEntity[],unit:GameEntity,t
  const structures=entities.filter(e=>isCrown(e)&&e.team===start.team&&(isWall(e)||e.team===unit.team)),seen=new Set([start.id]),queue:[GameEntity,string[]][]=[[start,[]]];
  for(let i=0;i<queue.length;i++){
   const [node,path]=queue[i]!;
-  for(const next of structures)if(!seen.has(next.id)&&crownPortal(grid,node,next)&&crownFree(entities,unit,next)){
+  for(const next of structures)if(!seen.has(next.id)&&crownPortal(grid,node,next)){
    const route=[...path,next.id];if(next===target)return route;
    seen.add(next.id);queue.push([next,route]);
   }
@@ -224,7 +218,7 @@ export function advanceCrownTravel(grid:WorldGrid,entities:GameEntity[],delta:nu
   const from=byId.get(unit.garrisonId??""),next=byId.get(unit.crownRoute[0]!);
   if(!from||!isCrown(from)){leaveGarrisonCore(grid,entities,unit,onMove);continue;}
   const portal=next&&isCrown(next)&&from.team===next.team?crownPortal(grid,from,next):null;
-  if(!next||!portal||!crownFree(entities,unit,next)){cancelCrownTravel(entities,unit);continue;}
+  if(!next||!portal){cancelCrownTravel(entities,unit);continue;}
   unit.crownDestination??=crownSlot(entities,unit,next);
   if(!unit.crownDestination){cancelCrownTravel(entities,unit);continue;}
   let budget=(unit.moveSpeed??76)*0.65*Math.max(0,delta);

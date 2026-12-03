@@ -24,11 +24,13 @@ test("a soldier ascends via a stair then traverses four connected crowns without
  for(let i=0;i<80;i++)advance(.1);assert.equal(u.garrisonId,"w3");assert.equal(u.crownRoute,undefined);
  for(const w of walls)assert.equal(worldToCell(g,w).walkable,false);
 });
-test("crown routes refuse occupied cells and gaps; destruction cancels without dropping the soldier from a surviving wall",()=>{
+test("crown routes permit occupied cells but not gaps; destruction cancels without dropping the soldier",()=>{
  const g=grid(),a=wall(g,"a",40,30),b=wall(g,"b",41,30),c=wall(g,"c",42,30),d=wall(g,"d",44,30),u=unit(g,"u",40,30),block=unit(g,"block",41,30);
  u.garrisonId=a.id;block.garrisonId=b.id;const es=[a,b,c,d,u,block];
- issueGarrisonCore(g,es,[u],c);assert.equal(u.crownRoute,undefined);
- block.health=0;issueGarrisonCore(g,es,[u],d);assert.equal(u.crownRoute,undefined);
+ issueGarrisonCore(g,es,[u],d);assert.equal(u.crownRoute,undefined);
+ issueGarrisonCore(g,es,[u],b);assert.deepEqual(u.crownRoute,["b"]);
+ for(let i=0;i<20;i++)advanceCrownTravel(g,es,.1);assert.equal(u.garrisonId,b.id);assert.equal(u.x,block.x);assert.equal(u.y,block.y);
+ issueGarrisonCore(g,es,[u],a);for(let i=0;i<20;i++)advanceCrownTravel(g,es,.1);assert.equal(u.garrisonId,a.id);
  issueGarrisonCore(g,es,[u],c);assert.deepEqual(u.crownRoute,["b","c"]);
  advanceCrownTravel(g,es,.1);b.health=0;releaseGarrisonCore(g,es,b);assert.equal(u.garrisonId,"a");assert.equal(u.crownRoute,undefined);assert.equal(u.x,a.x);
 });

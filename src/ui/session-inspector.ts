@@ -60,7 +60,7 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  const health=document.createElement("span");health.dataset.sessionHealth="";health.textContent=qty(e.health)+"/"+qty(e.maxHealth)+" HP";label.replaceChildren(createActionIcon(record.type,rule.category),health);
  detail("Wytrzymałość",qty(e.health)+"/"+qty(e.maxHealth)+" HP","ui:health");details[0]!.querySelector("b")!.dataset.sessionHealth="";detail("Rozmiar",(record.width??record.size)+" × "+(record.height??record.size),"ui:footprint");
  if(rule.housing)detail("Miejsca mieszkalne","+"+rule.housing,"ui:housing");
- if(capacity)detail("Załoga",snapshot.entities.filter(u=>u.garrisonId===e.id).length+"/"+capacity,"ui:population");
+ if(capacity)detail("Załoga",String(snapshot.entities.filter(u=>u.garrisonId===e.id).length),"ui:population");
  if(record.crenellated)detail("Blanki","Wzmocnione");if(record.gateOpen!==undefined)detail("Brama",record.gateOpen?"Otwarta":"Zamknięta",record.gateOpen?"ui:gate-open":"ui:gate-close");
  if(record.storageParentId)detail("Rozbudowa","+"+STORAGE_MODULE_CAPACITY+" pól");
  if(spec?.range)detail("Zasięg",Math.round(spec.range/25)+" pól","ui:range");

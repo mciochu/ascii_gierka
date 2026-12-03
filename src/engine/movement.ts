@@ -167,27 +167,43 @@ export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,
   return status;
 }
 
-/** Use distinct reachable slots aligned to the direction of travel. Match
- * soldiers by their position in the formation, not by arbitrary entity IDs. */
+/** Grid-aligned compact formation. Slots are destinations, never collision
+ * reservations. One cell per soldier whenever sufficient terrain is available.
+ * A single soldier retains the exact (sub-cell) click. */
 export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units:readonly T[],target:WorldPoint):{unit:T;point:WorldPoint}[]{
-  if(!units.length)return [];
-  const center={x:units.reduce((s,u)=>s+u.x,0)/units.length,y:units.reduce((s,u)=>s+u.y,0)/units.length};
-  const angle=Math.atan2(target.y-center.y,target.x-center.x);
-  const forward={x:Math.cos(angle),y:Math.sin(angle)},side={x:-forward.y,y:forward.x};
-  const cols=Math.ceil(Math.sqrt(units.length)),rows=Math.ceil(units.length/cols);
-  const spacing=Math.max(grid.tileWidth,grid.tileHeight)*1.12;
-  const sorted=[...units].sort((a,b)=>(b.x-a.x)*forward.x+(b.y-a.y)*forward.y);
-  const reserved=new Set<string>(),result:{unit:T;point:WorldPoint}[]=[];
-  for(let r=0;r<rows;r++){
-    const line=sorted.slice(r*cols,(r+1)*cols).sort((a,b)=>(a.x-b.x)*side.x+(a.y-b.y)*side.y);
-    line.forEach((unit,i)=>{
-      const lateral=(i-(line.length-1)/2)*spacing,depth=((rows-1)/2-r)*spacing;
-      const desired={x:target.x+side.x*lateral+forward.x*depth,y:target.y+side.y*lateral+forward.y*depth};
-      const point=destinationCandidates(grid,desired,4,reserved)[0]??destinationCandidates(grid,desired,8,reserved)[0];
-      if(point){reserved.add(pointKey(grid,point));result.push({unit,point});}
-    });
+ if(!units.length||!Number.isFinite(target.x)||!Number.isFinite(target.y)||!grid.columns||!grid.rows)return [];
+ if(units.length===1){const point=destinationCandidates(grid,target,8)[0];return point?[{unit:units[0]!,point}]:[];}
+ const n=units.length,cols=Math.min(grid.columns,Math.ceil(Math.sqrt(n))),rows=Math.min(grid.rows,Math.ceil(n/cols));
+ const col=clamp(Math.floor(target.x/grid.tileWidth),0,grid.columns-1),row=clamp(Math.floor(target.y/grid.tileHeight),0,grid.rows-1);
+ const left=clamp(col-Math.floor((cols-1)/2),0,grid.columns-cols),top=clamp(row-Math.floor((rows-1)/2),0,grid.rows-rows);
+ const cx=left+(cols-1)/2,cy=top+(rows-1)/2;
+ const slots:WorldPoint[]=[];
+ // Expand the rectangle only when terrain or map edges require extra cells.
+ // Visit each cell at most once; deterministic tie-breaks are independent of input order.
+ const maxRing=Math.max(left,top,grid.columns-left-cols,grid.rows-top-rows);
+ for(let ring=0;ring<=maxRing&&slots.length<n;ring++){
+  const candidates:{col:number;row:number}[]=[];
+  const x0=Math.max(0,left-ring),x1=Math.min(grid.columns-1,left+cols-1+ring),y0=Math.max(0,top-ring),y1=Math.min(grid.rows-1,top+rows-1+ring);
+  const add=(x:number,y:number)=>{if(tileAt(grid,x,y)?.walkable)candidates.push({col:x,row:y});};
+  if(ring===0){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)add(x,y);}
+  else{
+   const north=top-ring,south=top+rows-1+ring,west=left-ring,east=left+cols-1+ring;
+   if(north>=0)for(let x=x0;x<=x1;x++)add(x,north);
+   if(south<grid.rows)for(let x=x0;x<=x1;x++)add(x,south);
+   for(let y=Math.max(y0,north+1);y<=Math.min(y1,south-1);y++){if(west>=0)add(west,y);if(east<grid.columns)add(east,y);}
   }
-  return result;
+  candidates.sort((a,b)=>(a.col-cx)**2+(a.row-cy)**2-((b.col-cx)**2+(b.row-cy)**2)||a.row-b.row||a.col-b.col);
+  for(const p of candidates){slots.push(worldPositionForCell(grid,p.col,p.row)!);if(slots.length===n)break;}
+ }
+ if(!slots.length)return [];
+ // Ground and elevated surfaces use the same assignment. Sort by rows then
+ // columns to preserve spatial order, with stable IDs for coincident soldiers.
+ const stable=(u:T)=>String((u as T&{id?:string}).id??"");
+ const ordered=[...units].sort((a,b)=>a.y-b.y||a.x-b.x||(stable(a)<stable(b)?-1:stable(a)>stable(b)?1:0));
+ const points=[...slots].sort((a,b)=>a.y-b.y||a.x-b.x);
+ // If a platform is smaller than the army, share cells only for the overflow.
+ // No soldier is permanently rejected solely due to the size of a formation.
+ return ordered.map((unit,i)=>({unit,point:{...points[i%points.length]!}}));
 }
 
 /** Only moving soldiers are gently separated; this is soft avoidance, not a

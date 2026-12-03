@@ -28,7 +28,7 @@ test("shared session admits three archers, transfers instantly through the door,
   if(a.every(e=>e.heightZ===75&&!e.platformTravel))break;
  }
  assert.equal(arrivals.size,3);assert.ok(restored);
- const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));assert.ok(a.every(e=>e.heightZ===75&&!e.platformTravel));assert.equal(new Set(a.map(e=>e.x+":"+e.y)).size,1);
+ const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));assert.ok(a.every(e=>e.heightZ===75&&!e.platformTravel));assert.equal(new Set(a.map(e=>e.x+":"+e.y)).size,3);
  const goal={x:keep.x+37.5,y:keep.y+12.5};
  s.command(0,{type:"garrison",ids:[lord.id],building:keep.id,point:goal});
  for(let i=0;i<100;i++)s.advance(t+=100,["a","b"]);
@@ -241,7 +241,7 @@ test("ground archer enters and walks to precise roof destination instead of a de
  const moved=own(s,"archers")[0];assert.equal(moved.platformId,keep.id+":roof");assert.ok(Math.hypot(moved.x-goal.x,moved.y-goal.y)<1e-8);
 });
 
-test("whole group approaches the same door directly and overlaps at its exact roof target",()=>{
+test("whole group approaches the same door directly and forms a square on the roof",()=>{
  const s=fresh(),keep=own(s,"keep")[0],cp=s.checkpoint(),p=buildingPlatform(keep);
  const soldiers=cp.entities.filter(e=>e.side===0&&e.kind==="unit"&&e.type!=="lord").slice(0,12);
  const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
@@ -253,7 +253,8 @@ test("whole group approaches the same door directly and overlaps at its exact ro
  for(let i=1;i<=1000;i++){s.advance(i*100,["a","b"]);if(s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id)).every(u=>u.platformId===p.id&&!u.platformTravel))break;}
  const arrived=s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id));
  assert.ok(arrived.every(u=>u.platformId===p.id&&!u.platformTravel),JSON.stringify(arrived.map(u=>[u.id,u.platformTravel?.phase,u.x,u.y])));
- assert.ok(arrived.every(u=>u.x===keep.x+43&&u.y===keep.y-56));
+ assert.equal(new Set(arrived.map(u=>Math.floor(u.x/25)+":"+Math.floor(u.y/25))).size,soldiers.length);
+ assert.equal(new Set(arrived.map(u=>u.x)).size,3);assert.equal(new Set(arrived.map(u=>u.y)).size,3);
 });
 
 test("entry and exit may use the same doorway at the same time without unit blockers",()=>{
@@ -263,5 +264,5 @@ test("entry and exit may use the same doorway at the same time without unit bloc
  s.command(0,{type:"move",ids:[lord.id],x:keep.x+12.5,y:keep.y+212.5});
  for(let i=1;i<=200;i++)s.advance(i*100,["a","b"]);
  assert.equal(own(s,"lord")[0].platformId,undefined);
- assert.ok(own(s,"archers").every(u=>u.platformId===p.id&&!u.platformTravel&&u.x===goal.x&&u.y===goal.y));
+ const a=own(s,"archers");assert.ok(a.every(u=>u.platformId===p.id&&!u.platformTravel));assert.equal(new Set(a.map(u=>u.x+":"+u.y)).size,a.length);
 });

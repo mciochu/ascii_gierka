@@ -3,7 +3,7 @@
 import type {GameEntity} from "./world.ts";
 import {spatialBuildingGeometry,type Point3D,type BuildingPlatformSpec} from "./building-geometry.ts";
 import {TILE_WIDTH,TILE_HEIGHT,worldToCell,type WorldPoint,type WorldGrid} from "./grid.ts";
-import {advanceUnitRoute,unitMovementBudget,clearMovementOrder,installRoute,routeToExact,repairInvalidPosition} from "./movement.ts";
+import {advanceUnitRoute,unitMovementBudget,clearMovementOrder,installRoute,routeToExact,repairInvalidPosition,formationDestinations} from "./movement.ts";
 import {canGarrisonClass} from "./special-buildings.ts";
 import {resetCombatTarget} from "./battle.ts";
 
@@ -85,9 +85,12 @@ export function issuePlatformOrder(grid:WorldGrid,_entities:GameEntity[],units:G
  const precise=desired&&{...desired,z:platform.height};
  const target=precise&&platform.cells.some(p=>key(p)===key(precise))?precise:nearest(platform.cells,desired??building);
  if(!target)return 0;
+ const eligible=units.filter(unit=>unit.team===building.team&&unit.health>0&&canGarrisonClass(unit.unitClass)&&unit.unitClass!=="dogs"&&(unit.platformId===platform.id?!!desired:!unit.garrisonId&&!unit.garrisonExit&&(!unit.garrisonTargetId||!!unit.platformTravel)));
+ const surface=roofGrid(platform,NO_UNIT_BLOCKERS);
+ const localUnits=eligible.map(unit=>({...surface.local(unit),id:unit.id,unit}));
+ const assigned=eligible.length>1?formationDestinations(surface.grid,localUnits,surface.local(target)).map(s=>({unit:s.unit.unit,target:surface.absolute(s.point)})):eligible.map(unit=>({unit,target}));
  let accepted=0;
- for(const unit of units){
-  if(unit.team!==building.team||unit.health<=0||!canGarrisonClass(unit.unitClass)||unit.unitClass==="dogs")continue;
+ for(const {unit,target} of assigned){
   if(unit.platformId===platform.id){
    if(!desired)continue;
    const route=platformRoute(platform,unit,target,NO_UNIT_BLOCKERS);if(!route)continue;

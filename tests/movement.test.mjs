@@ -108,3 +108,33 @@ test("loading resets and repopulates the existing shared renderer and entity arr
  assert.match(renderer,/this.world.entities.splice\(0\)/);assert.match(renderer,/this.world.entities.splice\(0,this.world.entities.length,\.\.\.this.views.values\(\)\)/);
  assert.match(renderer,/this.world.updateEntityVisualElevation\(e\)/);
  });
+
+test("group formations occupy exact consecutive map cells in a compact square",()=>{
+ const g=flat(64);
+ for(const n of [2,3,4,5,9,16,25,100,500]){
+  const army=Array.from({length:n},(_,i)=>unit("u"+i,center(g,3+i%20,3+Math.floor(i/20))));
+  const slots=formationDestinations(g,army,point(801,803));
+  assert.equal(slots.length,n);
+  const cells=slots.map(({point:p})=>worldToCell(g,p));
+  assert.equal(new Set(cells.map(c=>c.col+":"+c.row)).size,n);
+  assert.ok(slots.every(({point:p})=>p.x%25===12.5&&p.y%25===12.5));
+  assert.equal(Math.max(...cells.map(c=>c.col))-Math.min(...cells.map(c=>c.col))+1,Math.ceil(Math.sqrt(n)));
+  assert.equal(Math.max(...cells.map(c=>c.row))-Math.min(...cells.map(c=>c.row))+1,Math.ceil(n/Math.ceil(Math.sqrt(n))));
+  assert.deepEqual(formationDestinations(g,[...army].reverse(),point(801,803)).map(s=>[s.unit.id,s.point]),slots.map(s=>[s.unit.id,s.point]));
+ }
+});
+test("formation shifts in bounds at map edges and expands around blocked terrain",()=>{
+ const g=flat(32),army=Array.from({length:25},(_,i)=>unit("u"+i,center(g,15,15)));
+ let slots=formationDestinations(g,army,point(1,1));
+ assert.equal(new Set(slots.map(s=>s.point.x+":"+s.point.y)).size,25);
+ assert.ok(slots.every(s=>worldToCell(g,s.point).col<5&&worldToCell(g,s.point).row<5));
+ for(let y=0;y<5;y++)for(let x=0;x<5;x++)tileAt(g,x,y).walkable=false;
+ slots=formationDestinations(g,army,point(1,1));
+ assert.equal(new Set(slots.map(s=>s.point.x+":"+s.point.y)).size,25);assert.ok(slots.every(s=>worldToCell(g,s.point).walkable));
+});
+test("insufficient walkable space uses every cell before sharing overflow",()=>{
+ const g=flat(4);for(const t of g.tiles)t.walkable=false;tileAt(g,1,1).walkable=true;tileAt(g,2,1).walkable=true;
+ const army=Array.from({length:8},(_,i)=>unit("u"+i,center(g,1,1)));
+ const slots=formationDestinations(g,army,center(g,1,1));
+ assert.equal(slots.length,8);assert.equal(new Set(slots.map(s=>s.point.x+":"+s.point.y)).size,2);assert.ok(slots.every(s=>worldToCell(g,s.point).walkable));
+});

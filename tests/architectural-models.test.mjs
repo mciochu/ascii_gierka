@@ -46,7 +46,7 @@ test("blanki use sparse alternating merlons and adapt to the connected wall dire
   assert.ok(Math.abs(raisedRoofs[0].vertices[0].z-raisedRoofs[1].vertices[0].z)>1e-6);
  }
  assert.ok(new Set(variants.map(m=>JSON.stringify(m.surfaces))).size>=4);
- const none=new Set(),horizontal=new Set(["2,3"]),vertical=new Set(["3,2"]),corner=new Set(["2,3","3,2"]);
+ const none=new Set(),horizontal=new Set(["2,3","3,3"]),vertical=new Set(["3,2"]),corner=new Set(["2,3","3,2"]);
  assert.equal(crenellationVisualVariant(3,3,none),0);
  assert.equal(crenellationVisualVariant(3,3,horizontal),2);
  assert.equal(crenellationVisualVariant(3,3,vertical),4);

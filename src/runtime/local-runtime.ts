@@ -2,12 +2,12 @@ import {createLocalSession,type SessionParticipant} from "../engine/local-sessio
 import {initRustEngine} from "../engine/rust-engine.ts";
 import type {GameRuntime} from "./game-runtime.ts";
 import type {MatchSnapshot} from "../engine/game-definitions.ts";
-import {createAIControllers,type ScenarioConfig} from "../maps/session-scenarios.ts";
+import {createAIControllers,isObserverScenario,type ScenarioConfig} from "../maps/session-scenarios.ts";
 
 export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<GameRuntime>{
  await initRustEngine();
- const observer=scenario.id==="battle-ai";
- const participants:SessionParticipant[]=observer?createAIControllers(2):[{id:"local",nick:"Ty"},...createAIControllers((scenario.participants??2)-1)];
+ const observer=isObserverScenario(scenario.id);
+ const participants:SessionParticipant[]=observer?createAIControllers(scenario.participants??2):[{id:"local",nick:"Ty"},...createAIControllers((scenario.participants??2)-1)];
  let session=createLocalSession(participants,{scenario}),clock=0,wall=performance.now(),paused=false,closed=false,rate=40;
  const key="dominium.session.v1."+scenario.id+"."+scenario.size+((scenario.participants??2)!==2?"."+scenario.participants:"");
  const view=():MatchSnapshot=>({...session.snapshot(),paused});

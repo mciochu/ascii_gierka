@@ -51,6 +51,7 @@ export function orderAttackMove(unit:GameEntity,point:WorldPoint,leaveGarrison:(
     if (unit.stance === "stand-ground") unit.stance = "defensive";
     unit.stanceReturnTarget = undefined;
     unit.attackMoveTarget = point;
+    if(unit.combatRouteAttempts)unit.combatRouteAttempts=undefined;
     unit.pathRetryCooldown = 0;
 }
 export function orderStop(unit:GameEntity):void{

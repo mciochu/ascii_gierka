@@ -66,10 +66,10 @@ export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:str
 export interface ProjectileView {id:string;x:number;y:number;heightZ?:number;angle:number;incendiary:boolean}
 export interface MatchSnapshot {scenario?:import("../maps/session-scenarios.ts").ScenarioConfig;tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];projectiles?:ProjectileView[];fires?:import("./fire-system.ts").FireCellSave[]}
 export type MatchCommand =
- | {type:"move";ids:string[];x:number;y:number;queued?:boolean}
+ | {type:"move";ids:string[];x:number;y:number;queued?:boolean;formation?:import("./movement.ts").Formation}
  | {type:"attack";ids:string[];target:string}
  | {type:"stop";ids:string[]}
- | {type:"attack-move"|"patrol";ids:string[];x:number;y:number}
+ | {type:"attack-move"|"patrol";ids:string[];x:number;y:number;formation?:import("./movement.ts").Formation}
  | {type:"stance";ids:string[];stance:"stand-ground"|"defensive"|"aggressive"}
  | {type:"build";building:string;x:number;y:number}
  | {type:"build-line";building:"wall-high"|"wall-low"|"crenellations"|"moat-plan";start:{x:number;y:number};end:{x:number;y:number};atomic?:boolean}

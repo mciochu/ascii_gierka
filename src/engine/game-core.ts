@@ -1,7 +1,7 @@
 import {advancePlatforms} from "./building-platforms.ts";
 /** One military-world update, independent of graphical or network runtime. */
 import type {GameEntity} from "./world.ts";
-import {advanceBattle,advanceCombatMovement,type BattleContext} from "./battle.ts";
+import {advanceBattle,advanceCombatMovement,fairUnitOrder,type BattleContext} from "./battle.ts";
 import {MovementCrowd} from "./movement.ts";
 import {advanceGarrisons,advanceMoatWork,advanceCrownTravel,advanceGarrisonExits,advanceMining} from "./fortress-work.ts";
 
@@ -16,7 +16,7 @@ export interface WorldStepHooks {
 export function advanceWorldFrame(context:BattleContext,delta:number,cursor:number,hooks:WorldStepHooks):number{
  const defeated=advanceBattle(context,delta);
  hooks.removeDefeated(defeated);
- const units=context.entities.filter(e=>e.kind==="unit"&&e.health>0);
+ const units=fairUnitOrder(context.entities.filter(e=>e.kind==="unit"&&e.health>0),context.tick??cursor);
  const crowd=new MovementCrowd<GameEntity>([]);let plans=4;
  for(let i=0;i<units.length;i++){
   const unit=units[(cursor+i)%units.length]!,before={x:unit.x,y:unit.y};

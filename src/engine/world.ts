@@ -37,6 +37,7 @@ export interface GameEntity {
   maxHealth: number;
   team: Faction;
   unitClass?: string;
+  combatOrder?: number;
   siegeBuildRemaining?:number;
   siegeEngineerId?:string;
   siegeEngineerIds?:string[];
@@ -52,6 +53,7 @@ export interface GameEntity {
   automaticAttack?: boolean;
   combatThinkCooldown?: number;
   combatRouteCooldown?: number;
+  combatRouteAttempts?: number;
   combatBlockedTargetId?: string;
   combatBlockedCooldown?: number;
   combatRouteGoal?: { x: number; y: number };

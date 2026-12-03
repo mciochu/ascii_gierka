@@ -3,7 +3,7 @@ import "./style.css";
 import "./menu.css";
 import "./multiplayer/menu.css";
 import { installMultiplayerMenu } from "./multiplayer/menu";
-import {configureScenario,SCENARIO_CATALOG,type ScenarioId} from "./maps/session-scenarios";
+import {configureScenario,isObserverScenario,SCENARIO_CATALOG,type ScenarioId} from "./maps/session-scenarios";
 import {launchGameRuntime} from "./runtime/game-runtime";
 import {removeRetiredSaves} from "./runtime/retired-saves";
 
@@ -47,9 +47,9 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!menu.hidde
 for(const button of buttons)button.addEventListener("click",async()=>{
   if(loading)return;
   const id=button.dataset.scenario as ScenarioId;
-  const battle=id==="battle-ai",remote=!battle&&mode.value==="remote",humans=battle?0:remote?2:1;
-  const size=battle?800:id==="imported-map-one"?200:Number(sizeControl.value);
-  const aiCount=battle?2:id==="frontier-balanced"?Math.min(4-humans,Number(aiControl.value)):2-humans;
+  const observer=isObserverScenario(id),remote=!observer&&mode.value==="remote",humans=observer?0:remote?2:1;
+  const size=["battle-ai","ai-campaign","ai-stress"].includes(id)?800:id==="imported-map-one"?200:Number(sizeControl.value);
+  const aiCount=id==="ai-economy"||id==="ai-castle"?1:id==="ai-stress"?4:id==="ai-campaign"?Math.max(2,Number(aiControl.value)):id==="battle-ai"?2:id==="frontier-balanced"?Math.min(4-humans,Number(aiControl.value)):2-humans;
   const scenario=configureScenario(id,size,humans,aiCount);
   if(remote){maps.hidden=true;lobby.openWithScenario(scenario);return;}
   loading=true;for(const b of buttons)b.disabled=true;

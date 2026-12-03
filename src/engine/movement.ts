@@ -175,20 +175,37 @@ export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,
 /** Grid-aligned compact formation. Slots are destinations, never collision
  * reservations. One cell per soldier whenever sufficient terrain is available.
  * A single soldier retains the exact (sub-cell) click. */
-export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units:readonly T[],target:WorldPoint):{unit:T;point:WorldPoint}[]{
+export interface Formation {
+ shape:"square"|"line"|"column"|"dispersed"|"defensive";
+ face:WorldPoint;
+}
+
+export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units:readonly T[],target:WorldPoint,formation?:Formation,role:(unit:T)=>number=()=>0):{unit:T;point:WorldPoint}[]{
  if(!units.length||!Number.isFinite(target.x)||!Number.isFinite(target.y)||!grid.columns||!grid.rows)return [];
  if(units.length===1){const point=destinationCandidates(grid,target,8)[0];return point?[{unit:units[0]!,point}]:[];}
- const n=units.length,cols=Math.min(grid.columns,Math.ceil(Math.sqrt(n))),rows=Math.min(grid.rows,Math.ceil(n/cols));
+ const n=units.length,span=Math.ceil(Math.sqrt(n));
+ const dx=(formation?.face.x??target.x)-target.x,dy=(formation?.face.y??target.y)-target.y;
+ const horizontal=Math.abs(dx)>=Math.abs(dy);
+ const depth=formation?.shape==="defensive"?Math.max(2,Math.ceil(span*.65)):formation?.shape==="line"?Math.max(2,Math.ceil(span*.45)):formation?.shape==="column"?span*2:span;
+ const width=formation?.shape==="line"||formation?.shape==="column"||formation?.shape==="defensive"?(horizontal?depth:Math.ceil(n/depth)):span;
+ const cols=Math.min(grid.columns,width),rows=Math.min(grid.rows,Math.ceil(n/cols));
+ const spread=formation?.shape==="dispersed"?2:1;
+ const wanted=Math.min(grid.columns*grid.rows,spread===1?n:n*4);
+ const extentX=Math.min(grid.columns,cols*spread),extentY=Math.min(grid.rows,rows*spread);
  const col=clamp(Math.floor(target.x/grid.tileWidth),0,grid.columns-1),row=clamp(Math.floor(target.y/grid.tileHeight),0,grid.rows-1);
- const left=clamp(col-Math.floor((cols-1)/2),0,grid.columns-cols),top=clamp(row-Math.floor((rows-1)/2),0,grid.rows-rows);
- const cx=left+(cols-1)/2,cy=top+(rows-1)/2;
+ const align=(coordinate:number,tile:number,extent:number,at:number,direction:number)=>formation
+  ?Math.floor(coordinate/tile-extent/2+.5-(direction<0?1e-8:0))
+  :at-Math.floor((extent-1)/2);
+ const left=clamp(align(target.x,grid.tileWidth,extentX,col,dx),0,grid.columns-extentX);
+ const top=clamp(align(target.y,grid.tileHeight,extentY,row,dy),0,grid.rows-extentY);
+ const cx=left+(extentX-1)/2,cy=top+(extentY-1)/2;
  // Start on the clicked cell, or its nearest walkable neighbour. A compact
  // connected flood fills the rectangle first, then expands around obstacles.
  // Thus a formation never assigns a destination on the opposite side of a
  // sealed wall just because it falls inside the desired square.
  type Cell={col:number;row:number};
  let seed:Cell|undefined;
- for(let r=0;r<Math.max(grid.columns,grid.rows)&&!seed;r++){
+ for(let r=0;r<(formation?Math.min(16,Math.max(grid.columns,grid.rows)):Math.max(grid.columns,grid.rows))&&!seed;r++){
   const candidates:Cell[]=[];
   const add=(x:number,y:number)=>{if(tileAt(grid,x,y)?.walkable)candidates.push({col:x,row:y});};
   if(!r)add(col,row);
@@ -200,7 +217,7 @@ export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units
   seed=candidates[0];
  }
  if(!seed)return [];
- const ring=(p:Cell)=>Math.max(0,left-p.col,p.col-(left+cols-1),top-p.row,p.row-(top+rows-1));
+ const ring=(p:Cell)=>Math.max(0,left-p.col,p.col-(left+extentX-1),top-p.row,p.row-(top+extentY-1));
  const compare=(a:Cell,b:Cell)=>ring(a)-ring(b)||((a.col-cx)**2+(a.row-cy)**2)-((b.col-cx)**2+(b.row-cy)**2)||a.row-b.row||a.col-b.col;
  const heap:Cell[]=[],seen=new Set<number>(),slots:WorldPoint[]=[];
  const push=(p:Cell)=>{
@@ -210,7 +227,7 @@ export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units
  };
  const pop=()=>{const first=heap[0]!,last=heap.pop()!;if(heap.length){let i=0;while(i*2+1<heap.length){let child=i*2+1;if(child+1<heap.length&&compare(heap[child+1]!,heap[child]!)<0)child++;if(compare(last,heap[child]!)<=0)break;heap[i]=heap[child]!;i=child;}heap[i]=last;}return first;};
  push(seed);
- while(heap.length&&slots.length<n){
+ while(heap.length&&slots.length<wanted){
   const p=pop();slots.push(worldPositionForCell(grid,p.col,p.row)!);
   for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){const x=p.col+dx,y=p.row+dy;if(x>=0&&y>=0&&x<grid.columns&&y<grid.rows)push({col:x,row:y});}
  }
@@ -218,8 +235,14 @@ export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units
  // Ground and elevated surfaces use the same assignment. Sort by rows then
  // columns to preserve spatial order, with stable IDs for coincident soldiers.
  const stable=(u:T)=>String((u as T&{id?:string}).id??"");
- const ordered=[...units].sort((a,b)=>a.y-b.y||a.x-b.x||(stable(a)<stable(b)?-1:stable(a)>stable(b)?1:0));
- const points=[...slots].sort((a,b)=>a.y-b.y||a.x-b.x);
+ const origin=(u:T)=>(u as T&{combatOrder?:number}).combatOrder??0;
+ const front=(p:WorldPoint)=>dx*p.x+dy*p.y;
+ const spatial=(a:WorldPoint,b:WorldPoint)=>a.y-b.y||a.x-b.x;
+ const preferred=spread===1?slots:slots.filter(p=>(Math.floor(p.x/grid.tileWidth)-col)%2===0&&(Math.floor(p.y/grid.tileHeight)-row)%2===0);
+ const preferredSet=new Set(preferred);
+ const selected=preferred.length>=n?preferred.slice(0,n):[...preferred,...slots.filter(p=>!preferredSet.has(p))].slice(0,n);
+ const ordered=[...units].sort((a,b)=>(formation?role(a)-role(b)||front(b)-front(a):0)||spatial(a,b)||(formation?origin(a)-origin(b):0)||(stable(a)<stable(b)?-1:stable(a)>stable(b)?1:0));
+ const points=selected.sort((a,b)=>(formation?front(b)-front(a):0)||spatial(a,b));
  // If a platform is smaller than the army, share cells only for the overflow.
  // No soldier is permanently rejected solely due to the size of a formation.
  return ordered.map((unit,i)=>({unit,point:{...points[i%points.length]!}}));

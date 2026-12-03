@@ -1,23 +1,32 @@
 import {createWorldGrid,MAP_SIDE_OPTIONS,type WorldGrid,type TerrainKind} from "../engine/grid.ts";
 import {LEGACY_MAP} from "./active-map.ts";
 import {MAP_ONE,createMapOneGrid} from "./map-01.ts";
-export type ScenarioId="frontier-balanced"|"frontier-legacy"|"imported-map-one"|"battle-ai";
+export type ScenarioId="frontier-balanced"|"frontier-legacy"|"imported-map-one"|"battle-ai"|"ai-economy"|"ai-castle"|"ai-campaign"|"ai-stress";
 export interface ScenarioConfig {id:ScenarioId;size:number;participants?:number;terrainVersion?:1|2}
 export const BATTLE_ARMY=[["spearmen",80],["pikemen",60],["swordsmen",50],["macemen",30],["archers",70],["crossbowmen",50],["knights",30],["horse-archers",20],["slingers",10]] as const;
 export const BATTLE_CENTER={x:10000,y:10000};
 export const DEFAULT_SCENARIO:ScenarioConfig={id:"frontier-balanced",size:200};
-export const SCENARIO_CATALOG=[{id:"frontier-balanced",name:"Zamek graniczny — symetryczne zasoby"},{id:"frontier-legacy",name:LEGACY_MAP.name},{id:"imported-map-one",name:MAP_ONE.name},{id:"battle-ai",name:"Pole bitwy — AI kontra AI"}] as const;
+export const SCENARIO_CATALOG=[{id:"frontier-balanced",name:"Zamek graniczny — symetryczne zasoby"},{id:"frontier-legacy",name:LEGACY_MAP.name},{id:"imported-map-one",name:MAP_ONE.name},{id:"battle-ai",name:"Pole bitwy — AI kontra AI"},{id:"ai-economy",name:"Symulacja gospodarki"},{id:"ai-castle",name:"Budowa twierdzy"},{id:"ai-campaign",name:"Rozgrywka AI kontra AI"},{id:"ai-stress",name:"Test przeciążeniowy AI"}] as const;
+export const isObserverScenario=(id:ScenarioId)=>id==="battle-ai"||id.startsWith("ai-");
 export const STARTS=[{x:1050,y:900,dir:1},{x:2400,y:900,dir:-1}] as const;
 export function scenarioStarts(config:ScenarioConfig){
  const count=config.participants??2;
  if(config.id==="battle-ai")return [{x:8200,y:10000,dir:1},{x:11800,y:10000,dir:-1}];
+ if(config.id==="ai-campaign"||config.id==="ai-stress"){
+  const center=config.size*12.5;
+  return [{x:center-1200,y:center-650,dir:1},{x:center+1200,y:center-650,dir:-1},
+   {x:center-1200,y:center+1250,dir:1},{x:center+1200,y:center+1250,dir:-1}].slice(0,count);
+ }
+ if(config.id==="ai-economy"||config.id==="ai-castle")return [{...STARTS[0]}];
  if(config.id==="imported-map-one")return [{...MAP_ONE.start.keep,dir:1},{...MAP_ONE.start.enemyKeep,dir:-1}];
  return [...STARTS.slice(0,count),...(count>2?[{x:1050,y:3200,dir:1},{x:2400,y:3200,dir:-1}].slice(0,count-2):[])];
 }
 export function validateScenario(config:ScenarioConfig):void{
  const count=config.participants??2;
  if(config.id==="battle-ai"&&(count!==2||config.size!==800))throw new RangeError("Symulacja wymaga mapy 800×800 i dwóch stron.");
- if(!Number.isInteger(count)||count<1||count>4||(count!==2&&config.id!=="frontier-balanced")||!SCENARIO_CATALOG.some(s=>s.id===config.id)||!MAP_SIDE_OPTIONS.some(n=>n===config.size)||(config.id==="imported-map-one"&&config.size!==200))throw new RangeError("Nieobsługiwana mapa sesji.");
+ if((config.id==="ai-economy"||config.id==="ai-castle")&&count!==1)throw new RangeError("Scenariusz wymaga jednego lorda AI.");
+ if((config.id==="ai-campaign"||config.id==="ai-stress")&&(config.size!==800||count<2))throw new RangeError("Scenariusz wymaga co najmniej dwóch lordów AI i mapy 800×800.");
+ if(!Number.isInteger(count)||count<1||count>4||(count!==2&&!isObserverScenario(config.id)&&config.id!=="frontier-balanced")||!SCENARIO_CATALOG.some(s=>s.id===config.id)||!MAP_SIDE_OPTIONS.some(n=>n===config.size)||(config.id==="imported-map-one"&&config.size!==200))throw new RangeError("Nieobsługiwana mapa sesji.");
 }
 const patches:readonly {dx:number;dy:number;rx:number;ry:number;terrain:TerrainKind}[]=[
  {dx:325,dy:300,rx:245,ry:230,terrain:"oasis"},
@@ -44,7 +53,7 @@ export function createScenarioGrid(config:ScenarioConfig=DEFAULT_SCENARIO):World
   for(let dy=-26;dy<=26;dy++)for(let dx=-26;dx<=26;dx++){
    const col=centerCol+dx*start.dir,row=centerRow+dy;
    const tile=grid.tiles[row*grid.columns+col];if(!tile)continue;
-   const patch=(config.terrainVersion===1?legacyPatches:patches).find(p=>((dx*grid.tileWidth-p.dx)/p.rx)**2+((dy*grid.tileHeight-p.dy)/p.ry)**2<=1);
+   const patch=(config.id==="frontier-balanced"&&config.terrainVersion===1?legacyPatches:patches).find(p=>((dx*grid.tileWidth-p.dx)/p.rx)**2+((dy*grid.tileHeight-p.dy)/p.ry)**2<=1);
    const terrain=patch?.terrain??"sand";
    const buildable=terrain==="sand"||terrain==="oasis";
    Object.assign(tile,{terrain,elevation:0,walkable:true,buildable,naturalWalkable:true,naturalBuildable:buildable});
@@ -59,10 +68,14 @@ export function scenarioHunting(config:ScenarioConfig){
 /** Both local setup and lobby use the same validated participant configuration. */
 export function configureScenario(id:ScenarioId,size:number,humans:number,aiCount:number):ScenarioConfig{
  if(id==="battle-ai"){if(humans!==0||aiCount!==2||size!==800)throw new RangeError("Tryb tylko dla dwóch AI.");return {id,size,participants:2};}
+ if(isObserverScenario(id)){
+  if(humans!==0)throw new RangeError("Scenariusz tylko dla AI.");
+  const scenario={id,size,participants:aiCount};validateScenario(scenario);return scenario;
+ }
  if(!Number.isInteger(humans)||humans<1||humans>4||!Number.isInteger(aiCount)||aiCount<0)throw new RangeError("Nieprawidłowi uczestnicy.");
  const scenario={id,size,participants:humans+aiCount};validateScenario(scenario);return scenario;
 }
 export function createAIControllers(count:number):{id:string;nick:string;controller:"ai"}[]{
- if(!Number.isInteger(count)||count<0||count>3)throw new RangeError("Nieprawidłowa liczba lordów AI.");
+ if(!Number.isInteger(count)||count<0||count>4)throw new RangeError("Nieprawidłowa liczba lordów AI.");
  return Array.from({length:count},(_,i)=>({id:"ai-"+i,nick:"Lord AI "+(i+1),controller:"ai"}));
 }

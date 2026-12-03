@@ -37,15 +37,16 @@ test("plain walls stay clean and freestanding crenellations have a solid body wi
  assert.notEqual(plain,crenellations);
  assert.ok(crenellations.height>plain.height);
 });
-test("blanki use sparse alternating merlons and adapt to the connected wall direction",()=>{
+test("blanki use even stone merlons and adapt to the connected wall direction",()=>{
  const base=architecturalGeometry("wall-high",1,1);
  const variants=Array.from({length:8},(_,i)=>architecturalGeometry("crenellations",1,1,false,false,i));
  for(const model of variants){
   const raisedRoofs=model.surfaces.filter(s=>s.kind==="roof"&&Math.max(...s.vertices.map(v=>v.z))>base.height+1e-6);
-  assert.equal(raisedRoofs.length,2);
-  assert.ok(Math.abs(raisedRoofs[0].vertices[0].z-raisedRoofs[1].vertices[0].z)>1e-6);
+  assert.equal(raisedRoofs.length,1);
+  assert.equal(raisedRoofs[0].vertices[0].z,model.height);
  }
- assert.ok(new Set(variants.map(m=>JSON.stringify(m.surfaces))).size>=4);
+ assert.deepEqual(variants[2].surfaces,variants[3].surfaces);
+ assert.notDeepEqual(variants[2].surfaces,variants[4].surfaces);
  const none=new Set(),horizontal=new Set(["2,3","3,3"]),vertical=new Set(["3,2"]),corner=new Set(["2,3","3,2"]);
  assert.equal(crenellationVisualVariant(3,3,none),0);
  assert.equal(crenellationVisualVariant(3,3,horizontal),2);

@@ -361,20 +361,11 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    break;
  }
  case "crenellations":{
-   // Two widely spaced merlons, with alternating heights across neighboring tiles.
-   const h=u,shape=(variant>>1)&3,highFirst=(variant&1)===0;
-   stone(0,0,1,1,h);
-   const pairs:readonly (readonly [number,number])[][]=[
-     [[.34,.50],[.66,.50]],
-     [[.20,.50],[.80,.50]],
-     [[.50,.20],[.50,.80]],
-     [[.28,.28],[.72,.72]]
-   ];
-   const merlons=pairs[shape]!;
-   merlons.forEach(([cx,cy],i)=>{
-     const lift=(i===0)===highFirst?u*.19:u*.10;
-     box(cx-.09,cy-.22,cx+.09,cy+.22,h,h+lift,S);
-   });
+   // One equal-height stone merlon per tile leaves a regular gap between teeth.
+   const base=u*.52,merlon=u*.52,vertical=((variant>>1)&3)===2;
+   stone(0,0,1,1,base);
+   if(vertical)stone(0,.25,1,.75,merlon,base);
+   else stone(.25,0,.75,1,merlon,base);
    break;
  }
  case "gate-small":case "gate-large":{

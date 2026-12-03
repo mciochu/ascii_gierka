@@ -44,8 +44,9 @@ function defend(w,available,profile){
  for(const u of earlier)if(!troops.includes(u))movement(w,"move",85,[u],old.home??keep,"square",keep);
  if(troops.length){
   const ranged=troops.filter(isRangedUnit),melee=troops.filter(u=>!isRangedUnit(u));
-  const perch=offset(target,keep,Math.min(distance(target,keep),Math.max(85,(ranged[0]?.attackRange??220)*.65)));
-  const intercept=offset(target,keep,Math.min(45,distance(target,keep)));
+  const anchor=threat.level===5?lord:keep;
+  const perch=offset(target,anchor,Math.min(distance(target,anchor),Math.max(85,(ranged[0]?.attackRange??220)*.65)));
+  const intercept=offset(target,anchor,Math.min(45,distance(target,anchor)));
   const changed=!old||old.target!==target.id||distance(target,old.point)>85;
   const refresh=(group,type,point,shape)=>movement(w,type,95,group.filter(u=>changed||!old.ids.includes(u.id)||idle(u)&&distance(u,point)>85),point,shape,target);
   refresh(melee,"attack-move",intercept,"defensive");

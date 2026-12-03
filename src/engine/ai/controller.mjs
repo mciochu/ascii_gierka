@@ -1,5 +1,6 @@
 import {buildingCost,repairCost,recruitCost,shortageMessage,siegeCost} from "../action-costs.ts";
 import {MATCH_BUILDINGS} from "../game-definitions.ts";
+import {marketQuote} from "../economy-rules.ts";
 import {storageBuildCost} from "../logistics.ts";
 import {analyzeEconomy,analyzeThreat,analyzeWorld} from "./analysis.mjs";
 import {placementCandidates,expansionCandidates,planCastle,preservesRoutes} from "./construction.mjs";
@@ -10,6 +11,7 @@ import {difficulties,profiles} from "./profiles.mjs";
 const diagnostics=new WeakMap();
 const actionKey=c=>[c.type,c.building,c.unit,c.resource,c.enabled,c.tax,c.ration].join(":");
 const taskCost=(w,c)=>{
+ if(c.type==="trade")return c.direction==="buy"?{gold:marketQuote(c.resource,c.quantity,"buy")}:{[c.resource]:c.quantity};
  if(c.type==="build")return buildingCost(c.building);
  if(c.type==="recruit")return recruitCost(c.unit);
  if(c.type==="construct-siege")return siegeCost(c.machine);
@@ -55,8 +57,8 @@ function updateRunningTasks(world){
 function runTasks(world,settings,log){
  const {state,tick}=world;
  let built=false,recruited=false,attempted=0;
- const active=state.tasks.filter(t=>["queued","blocked"].includes(t.status)&&t.ready<=tick);
- active.sort((a,b)=>b.priority-a.priority||a.id-b.id);
+ const active=state.tasks.filter(t=>["queued","blocked"].includes(t.status)&&!t.deferred&&t.ready<=tick);
+ active.sort((a,b)=>b.priority-a.priority||b.benefit-a.benefit||a.id-b.id);
  for(const task of active){
   if(attempted>=settings.attempts)break;
   const c=task.command,construction=["build","expand-storage"].includes(c.type);
@@ -104,7 +106,10 @@ function collectTasks(world,settings,lanes,collect){
   const last=proposed.get(key);
   if(last&&last.priority>=priority)return;
   const cost=options.cost??taskCost(world,command)??{};
-  proposed.set(key,{command,priority,lane,key,cost,resources:Object.keys(cost).filter(resource=>cost[resource]>0),
+  // Prefer the action that ties up less of the current stock at equal urgency.
+  const burden=Object.entries(cost).reduce((sum,[id,n])=>sum+n/Math.max(1,world.stock[id]??0),0);
+  const benefit=priority/(1+burden);
+  proposed.set(key,{command,priority,benefit,lane,key,cost,resources:Object.keys(cost).filter(resource=>cost[resource]>0),
    depends:options.depends??[],workers:options.workers??0,
    startWhen:"affordable-and-valid",finishWhen:command.type==="construct-siege"?"siege-ready":command.type==="moat"?"terrain-changed":"order-accepted",
    selection:options.reason??{kind:lane==="castle"?"fortification":command.type,category:MATCH_BUILDINGS[command.building]?.category,goal:state.goal}});
@@ -112,19 +117,26 @@ function collectTasks(world,settings,lanes,collect){
  collect(offer);
  const prior=new Map(state.tasks.map(t=>[t.key,t]));
  const tasks=state.tasks.filter(t=>t.status==="running"||!lanes.includes(t.lane)||!proposed.has(t.key)&&tick-t.updated<280&&["done","failed"].includes(t.status));
+ // Retain blocked proposals through transient changes in demand. Revalidate
+ // them with their originating planner before issuing an order.
+ for(const task of state.tasks){
+  if(lanes.includes(task.lane)&&!proposed.has(task.key)&&["queued","blocked"].includes(task.status)&&tick-task.updated<280){
+   tasks.push({...task,deferred:true});
+  }
+ }
  const newTasks=[...proposed.values()].sort((a,b)=>b.priority-a.priority).slice(0,56);
  for(const current of newTasks){
   const old=prior.get(current.key);
   if(old?.status==="running")continue;
   if(old&&["queued","blocked"].includes(old.status)){
-   tasks.push({...old,...current,benefit:current.priority});
+   tasks.push({...old,...current,deferred:false});
   }else if(old?.status==="failed"&&tick-old.updated<settings.economy*old.maxAttempts*2){
    tasks.push(old);
   }else{
-   tasks.push({id:++state.sequence,...current,benefit:current.priority,maxAttempts:settings.attempts,status:"queued",attempts:0,ready:tick,updated:tick});
+   tasks.push({id:++state.sequence,...current,deferred:false,maxAttempts:settings.attempts,status:"queued",attempts:0,ready:tick,updated:tick});
   }
  }
- state.tasks=tasks.sort((a,b)=>Number(["done","failed"].includes(a.status))-Number(["done","failed"].includes(b.status))||b.priority-a.priority||b.updated-a.updated).slice(0,72);
+ state.tasks=tasks.sort((a,b)=>Number(["done","failed"].includes(a.status))-Number(["done","failed"].includes(b.status))||Number(!!a.deferred)-Number(!!b.deferred)||b.priority-a.priority||b.updated-a.updated).slice(0,72);
 }
 
 function strategicGoal(w,profile){

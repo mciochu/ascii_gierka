@@ -24,14 +24,28 @@ export function analyzeWorld(ctx,state){
 export function analyzeThreat(world){
  const {keep,lord,spatial,visible,buildings}=world;
  if(!keep||!lord)return {level:0,foes:[]};
- const outer=425,near=spatial.unitsNear(keep,outer).filter(e=>e.type!=="lord"&&visible(e)&&distance(e,keep)<=outer);
- near.sort(byDistance(lord));
+ const outer=425,candidates=new Set();
+ const collect=(anchor,radius)=>{
+  for(const unit of spatial.unitsNear(anchor,radius)){
+   if(distance(unit,anchor)<=radius&&visible(unit))candidates.add(unit);
+  }
+ };
+ collect(keep,outer);
+ if(distance(keep,lord)>outer-110)collect(lord,110);
+ const producers=buildings.filter(b=>MATCH_BUILDINGS[b.type]?.production);
+ for(const site of producers)if(distance(site,keep)>outer-120)collect(site,120);
+ // Ranged attackers can target assets from outside their proximity zones.
+ for(const unit of world.allUnits){
+  const victim=unit.attackTargetId&&world.byId.get(unit.attackTargetId);
+  if((victim===lord||victim?.kind==="building"&&victim.side===world.side.side)&&visible(unit))candidates.add(unit);
+ }
+ const near=[...candidates].sort(byDistance(lord));
  let level=0,target;
  for(const foe of near){
   const victim=world.byId.get(foe.attackTargetId);
   let rating=1;
   if(victim?.side===world.side.side&&victim.kind==="building")rating=isFort(victim)?3:2;
-  if(buildings.some(b=>MATCH_BUILDINGS[b.type]?.production&&distance(foe,b)<120))rating=Math.max(rating,2);
+  if(producers.some(b=>distance(foe,b)<120))rating=Math.max(rating,2);
   if(distance(foe,keep)<180)rating=Math.max(rating,4);
   if(victim===lord||distance(foe,lord)<110)rating=5;
   if(rating>level){level=rating;target=foe;}

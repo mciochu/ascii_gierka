@@ -23,7 +23,7 @@ function terrainAround(grid,keep){
   const t=tileAt(grid,anchor.col+x,anchor.row+y);
   if(!t)continue;
   const p=worldPositionForCell(grid,t.col,t.row);
-  if(distance(p,keep)<=BUILD_TERRITORY)points.push({...p,col:t.col,row:t.row,terrain:t.terrain});
+  if(distance(p,keep)<=BUILD_TERRITORY)points.push({...p,col:t.col,row:t.row});
  }
  cache.set(key,points);
  return points;
@@ -136,7 +136,7 @@ export function placementCandidates(world,type,limit){
  }
  const hunting=deer?world.hunting.filter(p=>world.sourceAvailable("deer",p)):[];
  const input=recipe?.input&&side.economy.logistics.storages.filter(s=>s.type===RESOURCE_DEFINITIONS[recipe.input.resource]?.storage);
- const forests=forest?points.filter(p=>p.terrain==="forest"&&world.sourceAvailable("forest",p)).filter((_,i)=>i%4===0):[];
+ const forests=forest?points.filter(p=>tileAt(grid,p.col,p.row)?.terrain==="forest"&&world.sourceAvailable("forest",p)).filter((_,i)=>i%4===0):[];
  const origins=type==="ox-tether"?buildings.filter(b=>b.type==="quarry"&&!side.economy.worksites.some(s=>s.oxTetherFor===b.id)):null;
  const protectedTiles=new Set(buildings.flatMap(b=>accesses(grid,b)));
  const camp=keep.campfire??keep,face=enemy??{x:keep.x+200,y:keep.y};

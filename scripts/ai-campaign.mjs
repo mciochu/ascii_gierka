@@ -17,7 +17,8 @@ assert.ok(Number.isInteger(aiCount)&&aiCount>=0&&aiCount<=participants);
 const scenario={id:scenarioId,size,participants};
 if(scenario.id==="imported-map-one")await initializeMapOne();
 const players=Array.from({length:participants},(_,i)=>({id:"p"+i,nick:"Lord "+i,controller:i<aiCount?"ai":"human",ai:{difficulty}}));
-let session=createGameSession(players,0,{scenario,aiDiagnostics});const ids=players.map(p=>p.id),start=session.snapshot(0),startTime=performance.now();
+let session=createGameSession(players,0,{scenario,aiDiagnostics});const ids=players.map(p=>p.id),startTime=performance.now();
+const initialBuildings=new Map(),developed=new Set();
 let peakRss=0,peakJobs=0,reloads=0;
 const times=[],countPaths=measurePathSearches();
 function inspect(t){
@@ -26,7 +27,10 @@ function inspect(t){
  if(t===0||milestones.has(t))memory.push({seconds:t,rssMiB:Math.round(process.memoryUsage().rss/1048576),heapMiB:Math.round(process.memoryUsage().heapUsed/1048576)});
  peakRss=Math.max(peakRss,process.memoryUsage().rss);
  for(const side of cp.sides){
-  const econ=side.economy;assert.ok(Number.isFinite(econ.gold)&&econ.gold>=0);
+  const buildings=cp.entities.filter(e=>e.side===side.side&&e.kind==="building");
+  if(t===0)initialBuildings.set(side.side,new Set(buildings.map(b=>b.id)));
+  else if(side.ai&&buildings.some(b=>!initialBuildings.get(side.side).has(b.id)))developed.add(side.side);
+  const econ=side.economy;assert.ok(Number.isFinite(econ.gold)&&econ.gold>=0,`Invalid gold ${econ.gold} for lord ${side.side} at ${t}s`);
   const known=new Set(econ.villagers.map(v=>v.id)),sites=new Set(econ.worksites.map(w=>w.id)),assigned=new Set();
   for(const w of econ.worksites){assert.ok(cp.entities.some(e=>e.id===w.id&&e.side===side.side));for(const id of w.workerIds){assert.ok(known.has(id));assert.ok(!assigned.has(id));assigned.add(id);}}
   for(const v of econ.villagers)if(v.worksiteId)assert.ok(sites.has(v.worksiteId));
@@ -55,6 +59,12 @@ for(let tick=1;tick<=seconds*10&&session.phase==="playing";tick++){
  const startTick=performance.now();
  session.advance(tick*100,ids);
  times.push(performance.now()-startTick);
+ if(scenarioId!=="battle-ai"&&tick%100===0&&developed.size<aiCount){
+  for(let side=0;side<aiCount;side++){
+   if(developed.has(side))continue;
+   if(session.snapshot(side).entities.some(e=>e.side===side&&e.kind==="building"&&!initialBuildings.get(side).has(e.id)))developed.add(side);
+  }
+ }
  if(soak?milestones.has(tick/10):tick%600===0){
   const cp=inspect(tick/10);
   if(aiDiagnostics)console.log(JSON.stringify({tick,ai:cp.sides.filter(s=>s.ai).map(s=>session.inspectAI(s.side))}));
@@ -66,7 +76,9 @@ for(let tick=1;tick<=seconds*10&&session.phase==="playing";tick++){
 }
 const final=inspect(session.snapshot(0).elapsed);
 assert.ok(final.tick>0);
-if(aiCount&&scenarioId!=="battle-ai")assert.ok(final.entities.filter(e=>e.kind==="building").length>start.entities.filter(e=>e.kind==="building").length||final.phase==="finished","AI never developed its settlement");
+if(scenarioId!=="battle-ai"){
+ for(const side of final.sides.filter(s=>s.ai))assert.ok(developed.has(side.side),"No construction observed by AI lord "+side.side);
+}
 times.sort((a,b)=>a-b);
 console.log(JSON.stringify({ok:true,requestedSeconds:seconds,elapsed:final.elapsed,completedRequestedDuration:final.tick===seconds*10,
  winner:final.winner,reason:final.reason,scenario,aiCount,difficulty,reloads,peakJobs,memory,pathSearches:countPaths(),p95TickMs:times[Math.floor(times.length*.95)],maxTickMs:times.at(-1),peakRssMiB:Math.round(peakRss/1048576),runtimeSeconds:(performance.now()-startTime)/1000}));

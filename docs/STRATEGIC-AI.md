@@ -17,7 +17,7 @@
 
 `controller.mjs` uruchamia analizę według ticków symulacji. `analysis.mjs` tworzy widok dostępnych informacji, oblicza poziom zagrożenia 0–5 i mierzy przepływy w gospodarce. Poziom strategiczny wybiera rozwój, fortyfikowanie, obronę, przygotowanie ataku, oblężenie, atak lub przegrupowanie. `economy.mjs`, `construction.mjs` i `military.mjs` przekładają cel i dostępne zasoby na zadania i zwykłe komendy sesji.
 
-Kolejka sortuje działania według bieżącej ważności. Zagrożenie lorda, odbudowa spichlerza i dostęp do żywności mają pierwszeństwo. Wydatki sprawdzane są na bieżącym stanie zasobów pomniejszonym o rezerwacje. Komenda ponownie sprawdza koszty, własność, kolizje i teren. Braki wstrzymują działanie. Nietrafiona próba daje powód i termin ponowienia. Żołnierze w zgrupowaniach zachowują osobne rozkazy i pozycje.
+Kolejka sortuje działania według bieżącej ważności. Przy równym priorytecie wyżej ocenia zadanie, które zużyje mniejszą część dostępnych zapasów. Gdy zapotrzebowanie chwilowo znika, oczekujące zadanie można wznowić z zachowanym identyfikatorem i licznikiem prób przez 280 ticków od ostatniej aktualizacji. Zagrożenie lorda, odbudowa spichlerza i dostęp do żywności mają pierwszeństwo. Wydatki sprawdzane są na bieżącym stanie zasobów pomniejszonym o rezerwacje. Komenda ponownie sprawdza koszty, własność, kolizje i teren. Braki wstrzymują działanie. Nietrafiona próba daje powód i termin ponowienia. Żołnierze w zgrupowaniach zachowują osobne rozkazy i pozycje.
 
 ## Gospodarka i przestrzeń
 
@@ -29,7 +29,7 @@ Scenariusz budowy korzysta z osobnego ustawienia początkowego i limitu 80 budow
 
 ## Wojsko
 
-Garnizon zajmuje wolne punkty na krawędziach obsługiwanych platform. W razie zagrożenia może zmienić platformę lub zejść na ziemię. Ograniczony liczebnie oddział obronny reaguje na zagrożenie i wraca do własnych pozycji. Wyprawa gromadzi żołnierzy, zostawia rezerwę, maszeruje i reaguje na aktualne siły przeciwnika. Jednostki dystansowe wykorzystują rzeczywisty zasięg, piechota tworzy linię, a kawaleria szuka dojścia skrzydłem. Machiny dostają cele budowlane, drabiniarze umożliwiają szturm na mury, a kopacze korzystają ze wspólnych zasad podkopu. Odwrót uwzględnia straty, wsparcie i dostępne drogi. Długotrwałe zablokowanie uruchamia próbę zmiany podejścia lub ponowne zaplanowanie wyprawy.
+Garnizon zajmuje wolne punkty na krawędziach obsługiwanych platform. W razie zagrożenia może zmienić platformę lub zejść na ziemię. Analiza obejmuje otoczenie donżonu, aktualną pozycję lorda, oddalone zakłady produkcyjne i widocznych napastników celujących w chronione obiekty. Ograniczony liczebnie oddział obronny reaguje na zagrożenie i wraca do własnych pozycji. Wyprawa gromadzi żołnierzy, zostawia rezerwę, maszeruje i reaguje na aktualne siły przeciwnika. Jednostki dystansowe wykorzystują rzeczywisty zasięg, piechota tworzy linię, a kawaleria szuka dojścia skrzydłem. Machiny dostają cele budowlane, drabiniarze umożliwiają szturm na mury, a kopacze korzystają ze wspólnych zasad podkopu. Odwrót uwzględnia straty, wsparcie i dostępne drogi. Długotrwałe zablokowanie uruchamia próbę zmiany podejścia lub ponowne zaplanowanie wyprawy.
 
 ## Profil, trudność i wersjonowanie
 

@@ -245,7 +245,7 @@ export function createGameSession(players,now=0,options={}){
   }
  }
  function debit(s,cost){
-  for(const [id,n] of Object.entries(cost)){if(!n)continue;if(id==="gold")s.economy.gold-=n;else if(id==="horse"){let remaining=n;for(const b of owned(s.side,"building").filter(b=>b.type==="stables")){const used=Math.min(remaining,b.specialStock??0);b.specialStock-=used;remaining-=used;if(!remaining)break;}}else if(!spendStoredResource(s.economy,id,n))throw Error("Validated inventory spend failed");}
+  for(const [id,n] of Object.entries(cost)){if(!n)continue;if(id==="gold")s.economy.gold=Math.max(0,s.economy.gold-n);else if(id==="horse"){let remaining=n;for(const b of owned(s.side,"building").filter(b=>b.type==="stables")){const used=Math.min(remaining,b.specialStock??0);b.specialStock-=used;remaining-=used;if(!remaining)break;}}else if(!spendStoredResource(s.economy,id,n))throw Error("Validated inventory spend failed");}
   refreshEconomy(s);
  }
  function availableStock(s){

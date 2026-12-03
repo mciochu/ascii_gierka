@@ -162,3 +162,24 @@ test("AI constructs a paid siege machine with real engineers facing an enemy wal
  assert.ok(end.entities.some(e=>e.side===0&&e.type==="catapult"&&!e.siegeBuildRemaining));
  assert.ok(game.inspectAI(0).diagnostics.recent.some(c=>c.type==="construct-siege"&&c.ok));
 });
+
+test("the guard intercepts an attack beside a lord far from the keep",async()=>{
+ const {analyzeThreat}=await import("../src/engine/ai/analysis.mjs");
+ const grid=createWorldGrid(100),point=(x,y)=>worldPositionForCell(grid,x,y);
+ for(const tile of grid.tiles)tile.walkable=true;
+ const keep={id:"keep",type:"keep",...point(10,20)},lord={id:"lord",type:"lord",side:0,...point(50,20)};
+ const guard={id:"guard",type:"spearmen",unitClass:"spearmen",kind:"unit",health:80,attackDamage:8,side:0,...point(45,20)};
+ const foe={...guard,id:"foe",side:1,attackTargetId:lord.id,...point(51,20)};
+ const byId=new Map([keep,lord,guard,foe].map(e=>[e.id,e])),commands=[];
+ const w={grid,keep,lord,side:{side:0},visible:u=>u.side===1,allUnits:[guard,foe,lord],byId,
+  buildings:[keep],units:[guard],own:[keep,lord,guard],state:{goal:"defend",operations:{}},tick:3,
+  spatial:{unitsNear:(p,r)=>[guard,foe,lord].filter(u=>Math.hypot(u.x-p.x,u.y-p.y)<=r)},
+  submit:c=>{commands.push(c);return true;}};
+ w.threat=analyzeThreat(w);
+ assert.equal(w.threat.level,5);
+ assert.deepEqual(w.threat.foes,[foe]);
+ planMilitary(w,profiles["balanced-v1"]);
+ const order=commands.find(c=>c.type==="attack-move"&&c.ids.includes(guard.id));
+ assert.ok(order);
+ assert.ok(Math.hypot(order.x-lord.x,order.y-lord.y)<=grid.tileWidth);
+});

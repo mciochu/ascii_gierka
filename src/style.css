@@ -430,7 +430,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .minimap {
   position: relative; flex: 1; min-height: 0; width: 100%;
   background: #070a07; border: 1px solid #695536; overflow: hidden;
-  cursor: crosshair; touch-action: none; box-shadow: inset 0 0 12px #000;
+  cursor: default; touch-action: none; box-shadow: inset 0 0 12px #000;
 }
 .minimap-grid {
   position: absolute; inset: 0; display: grid;

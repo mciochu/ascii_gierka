@@ -72,22 +72,6 @@ const RATION_OPTIONS: [number, string][] = [
   [0, "Brak racji · −8"], [0.5, "Połowa · −4"], [1, "Normalne · 0"],
   [1.5, "Dodatkowe · +4"], [2, "Podwójne · +8"]
 ];
-const cursorPaths={
-  attack:'M4 20 18 6m-2-2 4 4 2-6zM3 16l5 5',
-  special:'M12 2v20M3 8l9 8 9-8',
-  enter:'M4 21V4h12v17M9 10l5 4-5 4',
-  build:'M3 21V8l9-5 9 5v13zM10 21v-6h4v6',
-  demolish:'M4 20 17 7m-6-3 3-3 8 8-3 3z',
-  select:'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5',
-  move:'M12 2v20M2 12h20M8 6l4-4 4 4m-8 12 4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4',
-  blocked:'M5 5l14 14m0-14L5 19'
-};
-const contextCursors=Object.fromEntries(Object.entries(cursorPaths).map(([name,d])=>{
-  const color=name==="attack"||name==="blocked"?"#ef8772":"#e4cb93";
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="'+d+'" fill="none" stroke="#131510" stroke-width="4"/><path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="2"/></svg>';
-  return [name,'url("data:image/svg+xml,'+encodeURIComponent(svg)+'") 12 12, crosshair'];
-})) as Record<keyof typeof cursorPaths,string>;
-
 const MIN_CAMERA_ZOOM = 0.15;
 const MAX_CAMERA_ZOOM = 2.0;
 type CameraState = { x: number; y: number; zoom: number; rotation: number; center?:{x:number;y:number} };
@@ -246,7 +230,6 @@ let holdTimer=0;
 let touchBuild:{start:InputPoint;point:InputPoint;line:boolean;worldStart:InputPoint;worldPoint:InputPoint}|null=null;
 let touchLineHandle:"start"|"end"|null=null;
 let pendingBuildPreview:InputPoint|null=null;
-let pendingCursor:InputPoint|null=null;
 let mobileAddMode=false;
 let mobileQueueMode=false;
 let lastTouchInput=false;
@@ -340,13 +323,11 @@ function updateBuildPreview(clientX: number, clientY: number): void {
   const point = tile ? worldPositionForCell(world.grid, tile.col, tile.row) : null;
   if (!point) {
     buildPreviewLayer.visible = false;
-    if(!lastTouchInput)canvas.style.cursor=contextCursors.blocked;
     return;
   }
 
   placementCount=1;
   const validation=previewValidation(selectedBuildItemId,point),valid=validation.ok;
-  if(!lastTouchInput)canvas.style.cursor=valid?contextCursors.build:contextCursors.blocked;
   placementReason=validation.ok?"Można budować.":validation.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();
   const item = findBuildItem(selectedBuildItemId);
   const glyph = item?.glyph ?? "◇";
@@ -414,9 +395,6 @@ function setMode(next: ToolMode): void {
   };
   modeLabel.textContent = labels[mode] ?? labels.select;
   mapHint.textContent = lastTouchInput&&mode==="select"?"DOTKNIJ: WYBIERZ / ROZKAŻ · PRZESUŃ: KAMERA · PRZYTRZYMAJ: ZAZNACZ OBSZAR":hints[mode];
-  canvas.style.cursor=mode==="build"?contextCursors.build:mode==="demolish"?contextCursors.demolish:
-    mode==="attack-move"||mode==="attack"?contextCursors.attack:
-    mode==="patrol"||mode==="move"?contextCursors.move:"default";
 }
 
 function renderBuildCategory(): void {
@@ -1034,13 +1012,11 @@ function cancelInput(): void {
   touchIds.clear();
   window.clearTimeout(holdTimer);
   edgePointer = null;
-  pendingCursor=null;
   lastClick=null;
   keysDown.clear();
   hideSelectionRectangle();
   gestureMenu.hidden = true;
   gestureMenu.dataset.direction="";
-  if (mode === "select") canvas.style.cursor = "default";
   for(const id of captured)if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
 }
 
@@ -1086,7 +1062,6 @@ canvas.addEventListener("pointerdown", (event) => {
   pointerSession = session;
   canvas.setPointerCapture(event.pointerId);
   if (kind === "context") holdTimer=window.setTimeout(()=>showContextGesture(session),INPUT_THRESHOLDS.contextHold);
-  if (kind === "pan") canvas.style.cursor = "grabbing";
   event.preventDefault();
 });
 
@@ -1112,7 +1087,6 @@ canvas.addEventListener("pointermove", (event) => {
   if (!pointerSession) {
     if(document.elementFromPoint(point.x,point.y)===canvas)edgePointer=point;
     if(mode === "build"){clearTouchBuild();queueBuildPreview(point);}
-    if(mode === "select")pendingCursor=point;
     return;
   }
   const session=pointerSession;
@@ -1161,7 +1135,7 @@ function finishPointer(event: PointerEvent): void {
   window.clearTimeout(holdTimer);
   hideSelectionRectangle();
   gestureMenu.hidden = true;
-  if (session.kind === "pan") {canvas.style.cursor="default";return;}
+  if (session.kind === "pan") return;
   if (session.kind === "context") {
     if(session.direction||event.timeStamp-session.startedAt>=INPUT_THRESHOLDS.contextHold||
       pointDistance(point,start)>=INPUT_THRESHOLDS.contextDirection)return;
@@ -1225,21 +1199,6 @@ function rotateCamera(quarters:number,client?:InputPoint):void{
   const projected=worldToViewport(focus,{...selectionCamera(),position:{x:0,y:0}});
   worldRoot.position.set(anchor.x-projected.x,anchor.y-projected.y);
   clampCamera();renderMinimap();
-}
-
-function refreshContextCursor(point:InputPoint):void{
-  const units=selectedUnits();
-  if(!units.length){canvas.style.cursor="default";return;}
-  const target=screenToWorld(point.x,point.y),bounds=canvas.getBoundingClientRect();
-  const screen={x:point.x-bounds.left,y:point.y-bounds.top};
-  const roof=roofOrderAt(inputBuildings.filter(e=>e.group.visible),units,world.grid,selectionCamera(),screen);
-  if(roof){canvas.style.cursor=contextCursors[units.some(u=>u.platformId===roof.building.id+":roof")?"move":"enter"];return;}
-  const entity=findEntityAt(target.x,target.y,screen);
-  const kind=(entity?.fortificationKind==="moat"||entity?.fortificationKind==="moat-plan"&&entity.team==="player")&&units.some(u=>canWorkMoat(u.unitClass))?"special":
-    entity?.team==="enemy"?"attack":
-    entity?.kind==="building"&&canTargetPlatform(units,entity)?"enter":
-    entity?"select":worldToCell(world.grid,target)?.walkable?"move":"blocked";
-  canvas.style.cursor=contextCursors[kind];
 }
 
 function preserveCameraCenter(nextCenter: { x: number; y: number }): void {
@@ -2077,7 +2036,6 @@ app.ticker.add((ticker) => {
     rotateCamera(1,{x:context.startX,y:context.startY});context.nextRotate=performance.now()+700;
   }
   if(pendingBuildPreview){const point=pendingBuildPreview;pendingBuildPreview=null;updateBuildPreview(point.x,point.y);}
-  if(pendingCursor){const point=pendingCursor;pendingCursor=null;refreshContextCursor(point);}
   minimapRefresh += ticker.deltaMS / 1000;
   if (minimapRefresh >= 0.15) {
     minimapRefresh = 0;

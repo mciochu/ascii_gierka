@@ -273,7 +273,7 @@ function selectedUnits(): GameEntity[] {
 }
 let selectedStorageParentId:string|null=null;
 function placementPrice(id:string){return selectedStorageParentId?storageExpansionCost:buildingCost(id)??{};}
-function placementSize(id:string){const root=selectedStorageParentId&&replicatedWorld.find(selectedStorageParentId),rule=MATCH_BUILDINGS[sessionBuildingId(id)];return root?{width:root.footprintWidth??rule.width,height:root.footprintHeight??rule.height}:rule??buildingFootprintForId(id);}
+function placementSize(id:string):{width:number;height:number;referenceId?:string}{const root=selectedStorageParentId&&replicatedWorld.find(selectedStorageParentId),rule=MATCH_BUILDINGS[sessionBuildingId(id)];return root?{width:root.footprintWidth??rule.width,height:root.footprintHeight??rule.height}:rule??buildingFootprintForId(id);}
 function placementCommand(point:{x:number;y:number}):MatchCommand{return selectedStorageParentId?{type:"expand-storage",building:selectedStorageParentId,...point}:{type:"build",building:sessionBuildingId(selectedBuildItemId!),...point};}
 function previewValidation(itemId:string,point:{x:number;y:number}){
  const p=sessionState.players[sessionState.self]!;

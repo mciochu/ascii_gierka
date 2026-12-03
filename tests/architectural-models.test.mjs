@@ -42,6 +42,7 @@ test("blanki use even stone merlons and adapt to the connected wall direction",(
  const variants=Array.from({length:8},(_,i)=>architecturalGeometry("crenellations",1,1,false,false,i));
  for(const model of variants){
   const raisedRoofs=model.surfaces.filter(s=>s.kind==="roof"&&Math.max(...s.vertices.map(v=>v.z))>base.height+1e-6);
+  assert.ok(model.surfaces.some(s=>s.kind==="roof"&&s.vertices.every(v=>v.z===base.height)));
   assert.equal(raisedRoofs.length,1);
   assert.equal(raisedRoofs[0].vertices[0].z,model.height);
  }

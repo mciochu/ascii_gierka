@@ -362,7 +362,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  }
  case "crenellations":{
    // One equal-height stone merlon per tile leaves a regular gap between teeth.
-   const base=u*.52,merlon=u*.52,vertical=((variant>>1)&3)===2;
+   const base=u,merlon=u*.52,vertical=((variant>>1)&3)===2;
    stone(0,0,1,1,base);
    if(vertical)stone(0,.25,1,.75,merlon,base);
    else stone(.25,0,.75,1,merlon,base);

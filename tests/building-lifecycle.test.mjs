@@ -11,7 +11,8 @@ const players=[{id:"a",nick:"A"},{id:"b",nick:"B"}],scenario={id:"frontier-balan
 const base=createGameSession(players,0,{scenario}).checkpoint();
 for(const side of base.sides){
  side.economy.gold=side.stock.gold=5000;
- for(const store of side.economy.logistics.storages){store.capacitySlots=1000;for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS))if(r.storage===store.type){store.inventory[id]=id==="wood"||id==="stone"?2000:20;side.stock[id]=store.inventory[id];}}
+ for(const store of side.economy.logistics.storages){// The lifecycle fixture intentionally grants an oversized legacy warehouse; real v2 capacities are tested separately.
+ store.capacitySlots=1000;delete store.layoutVersion;delete store.modules;delete store.slotOrder;for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS))if(r.storage===store.type){store.inventory[id]=id==="wood"||id==="stone"?2000:20;side.stock[id]=store.inventory[id];}}
 }
 const hunting=scenarioHunting(scenario);
 function fresh(){return restoreGameSession(base,0);}

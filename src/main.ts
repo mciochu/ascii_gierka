@@ -957,8 +957,8 @@ function showClientBox(start: InputPoint, point: InputPoint): void {
 
 function queueBuildPreview(point: InputPoint): void { pendingBuildPreview = point; }
 
-function lineType(id: string | null): "wall-high" | "wall-low" | "moat-plan" | undefined {
-  return id === "wall-high" || id === "wall-low" || id === "moat-plan" ? id : undefined;
+function lineType(id: string | null): "wall-high" | "wall-low" | "crenellations" | "moat-plan" | undefined {
+  return id === "wall-high" || id === "wall-low" || id === "crenellations" || id === "moat-plan" ? id : undefined;
 }
 
 function confirmBuildLine(building: NonNullable<ReturnType<typeof lineType>>, start: InputPoint, end: InputPoint, repeat = false): void {

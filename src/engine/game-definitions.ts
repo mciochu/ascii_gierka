@@ -72,7 +72,7 @@ export type MatchCommand =
  | {type:"attack-move"|"patrol";ids:string[];x:number;y:number}
  | {type:"stance";ids:string[];stance:"stand-ground"|"defensive"|"aggressive"}
  | {type:"build";building:string;x:number;y:number}
- | {type:"build-line";building:"wall-high"|"wall-low"|"moat-plan";start:{x:number;y:number};end:{x:number;y:number};atomic?:boolean}
+ | {type:"build-line";building:"wall-high"|"wall-low"|"crenellations"|"moat-plan";start:{x:number;y:number};end:{x:number;y:number};atomic?:boolean}
  | {type:"recruit";unit:string;building:string;quantity?:number}
  | {type:"output";building:string;resource:Resource}
  | {type:"demolish";building:string}

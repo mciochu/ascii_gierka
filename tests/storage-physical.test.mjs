@@ -65,3 +65,19 @@ test("stockpile goods remain within their bay, with cut timber ends and subtle s
   }
  }
 });
+
+test("legacy imported-map stock is rendered in separate bays, never across the walkway",async()=>{
+ const {initializeMapOne}=await import("../src/maps/map-01.ts");
+ const {architecturalGeometry}=await import("../src/engine/building-models.ts");
+ const {stockpileBayCenter}=await import("../src/engine/storage-layout.ts");
+ await initializeMapOne();
+ const s=createGameSession([{id:"a",nick:"A"},{id:"b",nick:"B"}],0,{scenario:{id:"imported-map-one",size:200,participants:2}});
+ const view=s.snapshot(0),root=view.entities.find(e=>e.side===0&&e.type==="stockpile"),store=view.players[0].economy.storages.find(w=>w.id===root.id);
+ const stacks=store.stacks.filter(x=>x.moduleId===root.id);
+ const m=storageVisual("stockpile",root.width,root.height,root,stacks);
+ const base=architecturalGeometry("stockpile",root.width,root.height);
+ const bayHalf=Math.floor((root.width-1)/2)*12.5;
+ const centers=Array.from({length:4},(_,i)=>stockpileBayCenter(root.width,root.height,i));
+ assert.ok(m.surfaces.slice(base.surfaces.length).every(s=>s.vertices.every(v=>centers.some(c=>Math.abs(v.x-c.x)<=bayHalf+.01&&Math.abs(v.y-c.y)<=bayHalf+.01))));
+ assert.equal(view.players[0].stock.wood,340);assert.equal(view.players[0].stock.stone,210);
+});

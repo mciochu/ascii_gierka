@@ -14,3 +14,5 @@ Live stockpile goods use world-local vector geometry and four cached camera orie
 
 ## Remaining fidelity limits
 The original game's precise engine masks, stack allocation rules, full granary/armoury limits, pitch stack size and fire behavior were not independently measured. The implementation uses the prior research assumptions (4/250/50) and retains DOMINIUM production rates and starting balances. Food/weapon bays are visual aggregations, not every individual weapon mesh; multi-stack deliveries use separate physical legs. Stockpile corner bays remain blocked even when empty. Granary and armoury interiors are not military platforms. No enemy inventory is leaked through the renderer.
+
+Visual refinement: muted sandstone paving, flush bay markings, rounded individual timbers and smaller masonry blocks share the castle's architectural palette. Older aggregated stockpile positions are remapped into the visible bays at render time only; their capacities and saved inventories are unchanged. The architectural rotation screenshot gallery includes a filled stockpile.

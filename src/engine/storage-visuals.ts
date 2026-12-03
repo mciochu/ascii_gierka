@@ -1,4 +1,4 @@
-import {stockpileBaySize} from "./storage-layout.ts";
+import {stockpileBaySize,stockpileBayCenter} from "./storage-layout.ts";
 /** Shared world-local vector geometry for physical goods. The inventory is
  * never inferred from graphics. All camera quarters use the usual renderer. */
 import {architecturalGeometry} from "./building-models.ts";
@@ -52,11 +52,22 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
   box(0,-D*.43,W*.89,3,1,5,0xb7a180);
   for(const x of [-W*.29,W*.29])box(x,D*.43,W*.28,3,1,5,0xb7a180);
  }
- for(const s of stacks){
+ // Older saves and cramped imported maps still use aggregated resource
+ // addresses. Fit those groups entirely inside marked bays for display only.
+ // Never move inventory or alter their historical capacity.
+ const legacyStockpile=type==="stockpile"&&width>=3&&height>=3&&stacks.some(s=>{
+  if(s.slot>3)return true;const p=stockpileBayCenter(width,height,s.slot);
+  return Math.hypot(s.x-origin.x-p.x,s.y-origin.y-p.y)>.01;
+ });
+ const visualStacks=legacyStockpile?stacks.filter(s=>s.amount>0).map((s,i,all)=>{
+  const split=Math.ceil(all.length/4),slot=Math.floor(i/split),p=stockpileBayCenter(width,height,slot),bay=stockpileBaySize(width,height);
+  return {...s,x:origin.x+p.x+(i%split-(split-1)/2)*bay.width*25/split,y:origin.y+p.y,scale:1/split};
+ }):stacks.map(s=>({...s,scale:1}));
+ for(const s of visualStacks){
   if(!(s.amount>0))continue;
   const x=s.x-origin.x,y=s.y-origin.y,color=colors[s.resource],max=Math.max(1,s.maximum),fraction=Math.min(1,s.amount/max),n=Math.max(1,Math.ceil(fraction*4));
   const bay=stockpileBaySize(width,height);
-  const size=type==="stockpile"?Math.min(bay.width,bay.height)*25*.88:Math.min(24,W*.24,D*.24);
+  const size=type==="stockpile"?Math.min(bay.width,bay.height)*25*.88*s.scale:Math.min(24,W*.24,D*.24);
   const a=size/2,z=floorZ,r=s.resource;
   if(r==="wood"){
    // Broad, low piles of individual round timbers, not solid tall cuboids.

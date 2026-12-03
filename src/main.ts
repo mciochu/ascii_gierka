@@ -36,7 +36,7 @@ import {
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {fitBuildingProjection,spatialBuildingGeometry} from "./engine/building-geometry";
 import { SelectionOverlay } from "./ui/selection-overlay";
-import { pickVisibleUnit, pickKeepSurface, keepRoofPoint, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
+import { pickVisibleUnit, pickKeepSurface, pickFortificationSurface, canTargetPlatform, keepRoofPoint, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import {
   createWorld, drawFootprintOutline,
@@ -694,6 +694,8 @@ function findEntityAt(x:number,y:number,screen?:InputPoint,touch=false):GameEnti
   if(unit)return unit;
   const keep=screen?pickKeepSurface(buildings,world.grid,camera,point):null;
   if(keep)return keep;
+  const fortification=screen?pickFortificationSurface(buildings,world.grid,camera,point):null;
+  if(fortification)return fortification;
   const tile=worldToCell(world.grid,{x,y});
   for(const id of [tile?.campfireOwner,tile?.structureId,tile?.fortificationId]){
     const e=id&&replicatedWorld.find(id);
@@ -2019,9 +2021,6 @@ function syncFireVisuals(): void {
   }
 }
 
-function canTargetPlatform(units:GameEntity[],building:GameEntity):boolean{
-  return garrisonCapacity(building)>0&&units.some(u=>canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&u.garrisonId!==building.id);
-}
 function issueGarrison(units:GameEntity[],building:GameEntity,point?:{x:number;y:number}):boolean{
  void sendCommand({type:"garrison",ids:units.map(u=>u.id),building:building.id,...(point?{point}:{})});return true;
 }

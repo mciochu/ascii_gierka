@@ -72,6 +72,8 @@ export interface GameEntity {
   footprintRow?: number;
   footprintWidth?: number;
   footprintLayout?:string;
+  /** Renderer-only roof height used by picking and selection overlays. */
+  visualGarrisonHeight?:number;
   footprintHeight?: number;
   gateOpen?: boolean;
   gateAutoClose?: boolean;
@@ -552,7 +554,8 @@ export function createWorld(root: Container, grid:WorldGrid, hunting:readonly {x
     const terrainRise=Math.max(0,tile?.elevation??0)*grid.heightStep;
     const garrison=target.garrisonId?entities.find(e=>e.id===target.garrisonId):undefined;
     const roofHeight=garrison?vectorGeometryHeight(garrison.group):undefined;
-    const visualHeight=target.heightZ??roofHeight??(target.garrisonId?22:0);
+    target.visualGarrisonHeight=target.garrisonId?roofHeight??22:undefined;
+    const visualHeight=target.heightZ??target.visualGarrisonHeight??0;
     const rise=terrainRise+visualHeight;
     target.group.position.set(target.x, target.y);
     if(hasVectorGeometry(target.group))setVectorKeepProjection(target.group,isFlattened,terrainRise,cameraQuarter);

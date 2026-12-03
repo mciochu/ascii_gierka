@@ -1,13 +1,16 @@
+import {canGarrisonClass} from "./special-buildings.ts";
+import {garrisonCapacity} from "./battle.ts";
+import {architecturalGeometry} from "./building-models.ts";
 import { worldToViewport, viewportToWorld, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
 import {cameraBuildingSurfaces,spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
 import {depthSortKey,barrierKey,type DepthDescriptor} from "./depth-order.ts";
 import type { GameEntity } from "./world.ts";
 
-export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId"|"heightZ"|"platformId"|"structureType">;
+export type Selectable = Pick<GameEntity,"id"|"kind"|"team"|"health"|"x"|"y"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"gridCol"|"gridRow"|"garrisonId"|"heightZ"|"platformId"|"structureType"|"visualGarrisonHeight"|"fortificationKind"|"gateOpen"|"crenellated">;
 
-export function unitScreenCenter(entity: WorldPoint & {garrisonId?:string;heightZ?:number}, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
+export function unitScreenCenter(entity: WorldPoint & {garrisonId?:string;heightZ?:number;visualGarrisonHeight?:number}, grid: WorldGrid, camera: MapCameraTransform, flattened: boolean): WorldPoint {
   const p = worldToViewport(entity,camera);
-  const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep+(entity.heightZ??(entity.garrisonId?22:0));
+  const rise = flattened ? 0 : Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep+(entity.heightZ??entity.visualGarrisonHeight??(entity.garrisonId?22:0));
   return camera.flat?p:{x:p.x,y:p.y-(rise+5)*camera.zoom};
 }
 
@@ -89,4 +92,26 @@ function obscuredByKeep(e:Selectable,entities:readonly Selectable[],grid:WorldGr
   if(key<barrierKey(barrier,camera.quarter)+(face.foreground?.25:0))return true;
  }
  return false;
+}
+
+/** A soldier already on a spatial roof must still be able to target it.
+ * Ordinary crown garrisons retain their original entry/transfer behavior. */
+export function canTargetPlatform(units:readonly GameEntity[],building:GameEntity):boolean{
+ const roof=!!spatialBuildingGeometry(building.structureType,building.footprintWidth,building.footprintHeight)?.platforms.length;
+ return garrisonCapacity(building)>0&&units.some(u=>canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(u.garrisonId!==building.id||roof&&u.platformId===building.id+":roof"));
+}
+/** Pick the visible roof/wall of ordinary vector fortifications, not just
+ * their ground footprint. Keep's exact roof hit test remains independent. */
+export function pickFortificationSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
+ const candidates=entities.filter(e=>e.kind==="building"&&e.health>0&&["watchtower","towers","tower-defense","tower-square","tower-round","wall-high","wall-low","crenellations","gate-small","gate-large"].includes(e.structureType??e.fortificationKind??"")).sort((a,b)=>barrierKey(b,camera.quarter)-barrierKey(a,camera.quarter));
+ for(const e of candidates){
+  const model=architecturalGeometry(e.structureType??e.fortificationKind!,e.footprintWidth??1,e.footprintHeight??1,!!e.gateOpen,!!e.crenellated);
+  if(!model)continue;
+  const rise=baseRise(e,grid);
+  for(const face of cameraBuildingSurfaces(model,!!camera.flat,camera.quarter)){
+   if(face.kind==="foundation"||face.kind==="detail")continue;
+   if(insidePolygon(p,face.vertices.map(v=>projectSpatialPoint({x:e.x+v.x,y:e.y+v.y,z:rise+v.z},camera))))return e;
+  }
+ }
+ return null;
 }

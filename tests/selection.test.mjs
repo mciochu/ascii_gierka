@@ -39,3 +39,20 @@ test("selection overlay uses a single noninteractive canvas and skips unchanged 
  assert.match(read("src/ui/selection-overlay.ts"),/if\(key===this.key\)return/);
  assert.match(read("src/ui/selection-overlay.ts"),/if\(!this.selected.length\)/);
 });
+
+test("existing rooftop soldier can issue a new roof order, crown soldiers retain normal targeting",async()=>{
+ const {canTargetPlatform}=await import("../src/engine/selection.ts");
+ const keep={id:"keep",kind:"building",structureType:"keep",health:100,footprintWidth:8,footprintHeight:8,team:"player"};
+ const archer={id:"archer",kind:"unit",unitClass:"archers",team:"player",health:100,garrisonId:"keep",platformId:"keep:roof"};
+ assert.equal(canTargetPlatform([archer],keep),true);
+ assert.equal(canTargetPlatform([{...archer,unitClass:"dogs"}],keep),false);
+ const tower={...keep,id:"tower",structureType:"tower-square",footprintWidth:6,footprintHeight:6};
+ assert.equal(canTargetPlatform([{...archer,garrisonId:"tower",platformId:undefined}],tower),false);
+ assert.equal(canTargetPlatform([{...archer,garrisonId:undefined,platformId:undefined}],tower),true);
+});
+test("garrison hit center uses rendered tower deck elevation and clears on ground",()=>{
+ const grid=createWorldGrid(32),u={x:112.5,y:112.5,garrisonId:"tower",visualGarrisonHeight:108};
+ const a=unitScreenCenter(u,grid,camera,false),b=unitScreenCenter({...u,visualGarrisonHeight:22},grid,camera,false);
+ assert.equal(b.y-a.y,86*camera.zoom);
+ assert.deepEqual(unitScreenCenter(u,grid,{...camera,flat:true},true),unitScreenCenter({...u,visualGarrisonHeight:0},grid,{...camera,flat:true},true));
+});

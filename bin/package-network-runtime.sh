@@ -4,7 +4,7 @@ set -Eeuo pipefail
 source_root="$1"
 release_root="$2"
 mkdir -p "$release_root/src/networking" "$release_root/node_modules" "$release_root/src/engine" "$release_root/src/multiplayer" "$release_root/src/ui" "$release_root/src/maps" "$release_root/bin"
-cp "$source_root/src/engine/"{grid,placement,building-reference,building-geometry,building-models,building-platforms,special-buildings,warfare,economy-rules,town-rules,fortifications,movement,unit-ai,simulation,logistics,civilian-world,rust-engine,battle,fire-system,projectiles,orders,construction,action-costs,fortress-work,special-actions,game-core,game-definitions,build-catalog,siege,resource-nodes}.ts "$release_root/src/engine/"
+cp "$source_root/src/engine/"{grid,placement,building-reference,building-geometry,building-models,building-platforms,special-buildings,warfare,economy-rules,town-rules,fortifications,movement,unit-ai,simulation,logistics,storage-layout,civilian-world,rust-engine,battle,fire-system,projectiles,orders,construction,action-costs,fortress-work,special-actions,game-core,game-definitions,build-catalog,siege,resource-nodes}.ts "$release_root/src/engine/"
 cp "$source_root/src/engine/"{game-session,session-ai}.mjs "$release_root/src/engine/"
 cp "$source_root/src/multiplayer/rules.ts" "$release_root/src/multiplayer/"
 cp "$source_root/src/ui/catalog.ts" "$release_root/src/ui/"

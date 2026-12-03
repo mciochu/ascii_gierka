@@ -457,10 +457,10 @@ export function drawFootprintOutline(
 }
 
 /** Swap only scene art; the authoritative footprint, costs and entity state stay intact. */
-export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number):void{
+export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number,variant=0):void{
   const type=target.structureType??target.fortificationKind;
   if(!type||type==="keep")return;
-  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen));
+  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated),variant);
   if(!model)return;
   if(hasVectorGeometry(target.group)){replaceVectorGeometry(target.group,model);return;}
   for(const child of [...target.group.children])if(!child.label?.startsWith("footprint-outline:"))child.destroy({children:true});

@@ -9,10 +9,17 @@ const known=new Set<string>(types);
 const cache=new Map<string,BuildingGeometrySpec>();
 const shade=(c:number,n:number)=>[16,8,0].reduce((v,s)=>v|(Math.max(0,Math.min(255,((c>>s)&255)+n))<<s),0);
 
-export function architecturalGeometry(raw:string,cols:number,rows:number,open=false,crenellated=false):BuildingGeometrySpec|undefined{
+export function crenellationVisualVariant(col:number,row:number,occupiedCells:ReadonlySet<string>):number{
+ const horizontal=occupiedCells.has(`${col-1},${row}`)||occupiedCells.has(`${col+1},${row}`);
+ const vertical=occupiedCells.has(`${col},${row-1}`)||occupiedCells.has(`${col},${row+1}`);
+ const shape=horizontal&&vertical?3:horizontal?1:vertical?2:0;
+ return shape*2+((col+row)&1);
+}
+
+export function architecturalGeometry(raw:string,cols:number,rows:number,open=false,crenellated=false,variant=0):BuildingGeometrySpec|undefined{
  const type=raw.replace(/-module$/,"");
  if(!known.has(type)||!Number.isFinite(cols)||!Number.isFinite(rows)||cols<=0||rows<=0)return;
- const key=type+":"+cols+":"+rows+":"+open+":"+crenellated,old=cache.get(key);if(old)return old;
+ const key=type+":"+cols+":"+rows+":"+open+":"+crenellated+":"+variant,old=cache.get(key);if(old)return old;
  const width=cols*TILE_WIDTH,depth=rows*TILE_HEIGHT,u=Math.min(width,depth),surfaces:BuildingSurface[]=[];
  let height=0,deck:number|undefined,front=false;
  const p=(x:number,y:number,z:number):Point3D=>({x:(x-.5)*width,y:(y-.5)*depth,z});
@@ -354,14 +361,20 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    break;
  }
  case "crenellations":{
-   // A standalone one-cell battlement: solid masonry body with an open
-   // rhythm of raised merlons and evenly spaced crenels across the crown.
-   const h=u;
+   // Two widely spaced merlons, with alternating heights across neighboring tiles.
+   const h=u,shape=(variant>>1)&3,highFirst=(variant&1)===0;
    stone(0,0,1,1,h);
-   const merlonWidth=.16,gap=.09,start=.025;
-   for(let x=start;x<1-1e-6;x+=merlonWidth+gap){
-     box(x,.02,Math.min(.99,x+merlonWidth),.98,h,h+u*.19,S);
-   }
+   const pairs:readonly (readonly [number,number])[][]=[
+     [[.34,.50],[.66,.50]],
+     [[.20,.50],[.80,.50]],
+     [[.50,.20],[.50,.80]],
+     [[.28,.28],[.72,.72]]
+   ];
+   const merlons=pairs[shape]!;
+   merlons.forEach(([cx,cy],i)=>{
+     const lift=(i===0)===highFirst?u*.19:u*.10;
+     box(cx-.09,cy-.22,cx+.09,cy+.22,h,h+lift,S);
+   });
    break;
  }
  case "gate-small":case "gate-large":{

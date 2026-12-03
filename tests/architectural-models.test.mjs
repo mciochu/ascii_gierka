@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {Container} from "pixi.js";
-import {ARCHITECTURAL_TYPES,architecturalGeometry} from "../src/engine/building-models.ts";
+import {ARCHITECTURAL_TYPES,architecturalGeometry,crenellationVisualVariant} from "../src/engine/building-models.ts";
 import {drawVectorGeometry,setVectorKeepProjection,replaceVectorGeometry} from "../src/engine/vector-keep.ts";
 import {BUILD_CATEGORIES} from "../src/engine/build-catalog.ts";
 
@@ -36,6 +36,22 @@ test("plain walls stay clean and freestanding crenellations have a solid body wi
  assert.equal(plain,architecturalGeometry("wall-high",1,1,false,false));
  assert.notEqual(plain,crenellations);
  assert.ok(crenellations.height>plain.height);
+});
+test("blanki use sparse alternating merlons and adapt to the connected wall direction",()=>{
+ const base=architecturalGeometry("wall-high",1,1);
+ const variants=Array.from({length:8},(_,i)=>architecturalGeometry("crenellations",1,1,false,false,i));
+ for(const model of variants){
+  const raisedRoofs=model.surfaces.filter(s=>s.kind==="roof"&&Math.max(...s.vertices.map(v=>v.z))>base.height+1e-6);
+  assert.equal(raisedRoofs.length,2);
+  assert.ok(Math.abs(raisedRoofs[0].vertices[0].z-raisedRoofs[1].vertices[0].z)>1e-6);
+ }
+ assert.ok(new Set(variants.map(m=>JSON.stringify(m.surfaces))).size>=4);
+ const none=new Set(),horizontal=new Set(["2,3","3,3"]),vertical=new Set(["3,2"]),corner=new Set(["2,3","3,2"]);
+ assert.equal(crenellationVisualVariant(3,3,none),0);
+ assert.equal(crenellationVisualVariant(3,3,horizontal),2);
+ assert.equal(crenellationVisualVariant(3,3,vertical),4);
+ assert.equal(crenellationVisualVariant(3,3,corner),6);
+ assert.equal(crenellationVisualVariant(4,3,horizontal),3);
 });
 test("ordinary architecture switches projection; gate changes without recreating a container",()=>{
  const root=new Container(),m=architecturalGeometry("gate-large",1,1),art=drawVectorGeometry(root,m);

@@ -37,7 +37,7 @@ export function unitsInsideScreenRect<T extends Selectable>(entities:readonly T[
   return entities.filter(e=>{
     if(e.kind!=="unit"||e.team!=="player"||e.health<=0)return false;
     const p=unitScreenCenter(e,grid,camera,flattened);
-    return p.x>=left&&p.x<=right&&p.y>=top&&p.y<=bottom&&!obscuredByKeep(e,entities,grid,camera,p);
+    return p.x>=left&&p.x<=right&&p.y>=top&&p.y<=bottom&&!obscuredBySpatialBuilding(e,entities,grid,camera,p);
   });
 }
 
@@ -48,14 +48,14 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
     const e=entities[i]!;
     if(e.kind!=="unit"||e.health<=0)continue;
     const p=unitScreenCenter(e,grid,camera,flattened),d=Math.hypot(p.x-point.x,p.y-point.y);
-    if(d<best&&!obscuredByKeep(e,occluders,grid,camera,p)){best=d;nearest=e;}
+    if(d<best&&!obscuredBySpatialBuilding(e,occluders,grid,camera,p)){best=d;nearest=e;}
   }
   return nearest;
 }
 
-function keepModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy")!;}
+function platformModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy")!;}
 function baseRise(entity:Selectable,grid:WorldGrid){return Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;}
-function isKeep(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType??e.fortificationKind,e.footprintWidth,e.footprintHeight);}
+function isSpatialBuilding(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType??e.fortificationKind,e.footprintWidth,e.footprintHeight);}
 function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
  let inside=false;
  for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
@@ -64,8 +64,8 @@ function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
  }
  return inside;
 }
-function keepSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint){
- const model=keepModel(e),rise=baseRise(e,grid);
+function spatialSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint){
+ const model=platformModel(e),rise=baseRise(e,grid);
  const surfaces=cameraBuildingSurfaces(model,!!camera.flat,camera.quarter);
  for(const face of [...surfaces.filter(s=>!s.foreground),...surfaces.filter(s=>s.foreground)].reverse()){
   if(face.kind==="foundation"||face.kind==="detail")continue;
@@ -74,22 +74,22 @@ function keepSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:
  return undefined;
 }
 /** Pick the foremost actual opaque surface, not the keep's ground rectangle. */
-export function pickKeepSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
- const keeps=entities.filter(isKeep).sort((a,b)=>barrierKey(b,camera.quarter)-barrierKey(a,camera.quarter));
- return keeps.find(e=>keepSurfaceHit(e,grid,camera,p))??null;
+export function pickPlatformSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
+ const keeps=entities.filter(isSpatialBuilding).sort((a,b)=>barrierKey(b,camera.quarter)-barrierKey(a,camera.quarter));
+ return keeps.find(e=>spatialSurfaceHit(e,grid,camera,p))??null;
 }
 /** A click on a roof maps back to its physical XY position at that level. */
-export function keepRoofPoint(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):WorldPoint|undefined{
- if(!isKeep(e))return undefined;
- const model=keepModel(e),face=keepSurfaceHit(e,grid,camera,p);
+export function platformPointAt(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):WorldPoint|undefined{
+ if(!isSpatialBuilding(e))return undefined;
+ const model=platformModel(e),face=spatialSurfaceHit(e,grid,camera,p);
  if(face?.kind!=="roof"||!face.vertices.every(v=>Math.abs(v.z-model.height)<.2))return undefined;
  return viewportToWorld({x:p.x,y:p.y+(camera.flat?0:(baseRise(e,grid)+model.height)*camera.zoom)},camera);
 }
-function obscuredByKeep(e:Selectable,entities:readonly Selectable[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):boolean{
+function obscuredBySpatialBuilding(e:Selectable,entities:readonly Selectable[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):boolean{
  for(const b of entities){
-  if(!isKeep(b))continue;
-  const face=keepSurfaceHit(b,grid,camera,p);if(!face)continue;
-  const model=keepModel(b),barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
+  if(!isSpatialBuilding(b))continue;
+  const face=spatialSurfaceHit(b,grid,camera,p);if(!face)continue;
+  const model=platformModel(b),barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
   const key=depthSortKey({x:e.x,y:e.y,z:baseRise(e,grid)+(e.heightZ??0),platformZ:e.heightZ,platformId:e.platformId},[barrier],!!camera.flat,camera.quarter);
   if(key<barrierKey(barrier,camera.quarter)+(face.foreground?.25:0))return true;
  }
@@ -123,12 +123,16 @@ export function pickFortificationSurface<T extends Selectable>(entities:readonly
  * Keep the exact sub-cell position, not the building centre or nearest glyph. */
 export function roofOrderAt<T extends Selectable>(buildings:readonly T[],units:readonly GameEntity[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):{building:T;point:WorldPoint}|undefined{
  if(!units.length)return;
- const building=pickKeepSurface(buildings,grid,camera,p);
+ const building=pickPlatformSurface(buildings,grid,camera,p);
  if(!building||building.team!=="player")return;
- const point=keepRoofPoint(building,grid,camera,p);if(!point)return;
- const spec=keepModel(building).platforms[0];if(!spec)return;
+ const point=platformPointAt(building,grid,camera,p);if(!point)return;
+ const spec=platformModel(building).platforms[0];if(!spec)return;
  const col=Math.floor(point.x/grid.tileWidth),row=Math.floor(point.y/grid.tileHeight);
  if(!spec.cells.some(c=>Math.floor((building.x+c.x)/grid.tileWidth)===col&&Math.floor((building.y+c.y)/grid.tileHeight)===row))return;
  if(!units.some(u=>u.health>0&&canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"))return;
  return {building,point};
 }
+
+/** Compatibility names for existing callers; all use the same surface picker. */
+export const pickKeepSurface=pickPlatformSurface;
+export const keepRoofPoint=platformPointAt;

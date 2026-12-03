@@ -102,12 +102,15 @@ type PlatformNetwork={nodes:Map<string,Node>;edges:Map<string,Set<string>>};
 const isWall=(b:GameEntity)=>["wall-high","wall-low"].includes(b.fortificationKind??b.structureType??"");
 const isKeep=(b:GameEntity)=>b.structureType==="keep";
 const distance=(a:WorldPoint,b:WorldPoint)=>Math.hypot(a.x-b.x,a.y-b.y);
+const networkCache=new WeakMap<WorldGrid,PlatformNetwork>();
 function network(grid:WorldGrid,entities:readonly GameEntity[]):PlatformNetwork{
- const nodes=new Map<string,Node>(),edges=new Map<string,Set<string>>(),cells=new Map<string,string>();
- for(const building of entities){
-  if(building.kind!=="building")continue;
-  const platform=buildingPlatform(building);if(!platform)continue;
-  nodes.set(building.id,{building,platform});edges.set(building.id,new Set());
+ const nodes=new Map<string,Node>();
+ for(const building of entities){if(building.kind!=="building")continue;const platform=buildingPlatform(building);if(platform)nodes.set(building.id,{building,platform});}
+ const cached=networkCache.get(grid);
+ if(cached&&cached.nodes.size===nodes.size&&[...nodes].every(([id,n])=>cached.nodes.get(id)?.platform===n.platform))return cached;
+ const edges=new Map<string,Set<string>>(),cells=new Map<string,string>();
+ for(const {building} of nodes.values()){
+  edges.set(building.id,new Set());
   if(isKeep(building))continue;
   const w=building.footprintWidth??1,h=building.footprintHeight??1;
   const col=building.footprintCol??building.gridCol??Math.floor((building.x-w*grid.tileWidth/2)/grid.tileWidth+.00001);
@@ -121,7 +124,7 @@ function network(grid:WorldGrid,entities:readonly GameEntity[]):PlatformNetwork{
    edges.get(id)!.add(other);edges.get(other)!.add(id);
   }
  }
- return {nodes,edges};
+ const result={nodes,edges};networkCache.set(grid,result);return result;
 }
 function paths(net:PlatformNetwork,start:string):{id:string;links:string[]}[]{
  if(!net.nodes.has(start))return [];
@@ -131,10 +134,14 @@ function paths(net:PlatformNetwork,start:string):{id:string;links:string[]}[]{
  }
  return result;
 }
-function portal(a:BuildingPlatform,b:BuildingPlatform):{from:Point3D;to:Point3D}|undefined{
+type Portal={from:Point3D;to:Point3D};
+const portalCache=new WeakMap<BuildingPlatform,WeakMap<BuildingPlatform,Portal>>();
+function portal(a:BuildingPlatform,b:BuildingPlatform):Portal|undefined{
+ let targets=portalCache.get(a);if(!targets){targets=new WeakMap();portalCache.set(a,targets);}
+ const cached=targets.get(b);if(cached)return cached;
  let best:{from:Point3D;to:Point3D}|undefined,d=Infinity;
  for(const from of a.cells)for(const to of b.cells){const n=distance(from,to);if(n<d){best={from,to};d=n;}}
- return best;
+ if(best)targets.set(b,best);return best;
 }
 type Access={point:WorldPoint;supportId?:string};
 function accessPoints(grid:WorldGrid,entities:readonly GameEntity[],unit:GameEntity,node:Node):Access[]{
@@ -336,14 +343,16 @@ export function migrateLegacyKeepTravel(grid:WorldGrid,entities:GameEntity[]):vo
   for(const u of entities){
     if(u.kind!=="unit")continue;
     const oldBuilding=entities.find(e=>e.id===(u.garrisonId??u.garrisonTargetId)&&platformSpec(e));
-    const oldTarget=u.crownRoute?.at(-1);
+    const oldTarget=u.crownRoute?.at(-1),oldExit=u.garrisonExit,oldOrders=u.movementOrders?.map(p=>({...p})),oldPatrol=u.patrol;
     if(oldBuilding){
       const platform=buildingPlatform(oldBuilding);
       if(u.crownRoute!==undefined)u.crownRoute=undefined;if(u.crownCrossing!==undefined)u.crownCrossing=undefined;if(u.crownDestination!==undefined)u.crownDestination=undefined;if(u.garrisonEntryPoint!==undefined)u.garrisonEntryPoint=undefined;if(u.garrisonExit!==undefined)u.garrisonExit=undefined;
       if(platform&&u.garrisonId===oldBuilding.id&&!u.platformId&&!u.platformTravel){
         const target=nearest(platform.cells,u);
         if(target){u.x=target.x;u.y=target.y;resetOrders(u);occupy(u,platform,oldBuilding);
-          const destination=oldTarget&&entities.find(e=>e.id===oldTarget);if(destination)issuePlatformOrder(grid,entities,[u],destination);
+          const destination=oldTarget&&entities.find(e=>e.id===oldTarget);
+          if(oldExit){if(requestPlatformExit(grid,entities,u,oldBuilding)&&oldOrders?.length){u.movementOrders=oldOrders;u.patrol=oldPatrol;}}
+          else if(destination)issuePlatformOrder(grid,entities,[u],destination);
         }else abortApproach(grid,u);
       }else if(platform&&!u.garrisonId&&!u.platformTravel){
         u.garrisonTargetId=undefined;clearMovementOrder(u);issuePlatformOrder(grid,entities,[u],oldBuilding);

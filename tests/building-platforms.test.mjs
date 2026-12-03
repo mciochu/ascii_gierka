@@ -266,3 +266,42 @@ test("entry and exit may use the same doorway at the same time without unit bloc
  assert.equal(own(s,"lord")[0].platformId,undefined);
  const a=own(s,"archers");assert.ok(a.every(u=>u.platformId===p.id&&!u.platformTravel));assert.equal(new Set(a.map(u=>u.x+":"+u.y)).size,a.length);
 });
+
+test("every declared deck has exact point picking in all camera orientations",async()=>{
+ const {spatialBuildingGeometry,projectSpatialPoint}=await import("../src/engine/building-geometry.ts");
+ const {roofOrderAt}=await import("../src/engine/selection.ts");
+ const {createWorldGrid}=await import("../src/engine/grid.ts");
+ const grid=createWorldGrid(32);for(const t of grid.tiles)t.elevation=0;
+ for(const [type,size] of Object.entries({keep:8,watchtower:3,towers:4,"tower-defense":5,"tower-square":6,"tower-round":6,"wall-high":1,"wall-low":1,"gate-small":1,"gate-large":1})){
+  const b={id:type,kind:"building",structureType:type,team:"player",health:100,x:400+size%2*12.5,y:400+size%2*12.5,footprintWidth:size,footprintHeight:size};
+  const model=spatialBuildingGeometry(type,size,size),u={id:"u",kind:"unit",unitClass:"archers",team:"player",health:100};
+  assert.ok(model.platforms[0].cells.length,type);
+  for(const c of model.platforms[0].cells)for(const flat of [false,true])for(const quarter of [0,1,2,3])for(const zoom of [.5,1,2]){
+   const camera={position:{x:400,y:300},pivot:b,zoom,flat,quarter};
+   const point={x:b.x+c.x,y:b.y+c.y,z:c.z},screen=projectSpatialPoint(point,camera),hit=roofOrderAt([b],[u],grid,camera,screen);
+   assert.equal(hit?.building.id,b.id,type);assert.ok(Math.hypot(hit.point.x-point.x,hit.point.y-point.y)<1e-8,type);
+  }
+ }
+ for(const type of ["hovel","bakery","cathedral","mill"])assert.equal(spatialBuildingGeometry(type,4,4),undefined);
+});
+test("400 soldiers enter and occupy every legal cell of the keep and both tower shapes without queues",async()=>{
+ const {issuePlatformOrder,advancePlatforms,buildingPlatform}=await import("../src/engine/building-platforms.ts");
+ const {createWorldGrid,worldToCell}=await import("../src/engine/grid.ts");
+ const {advanceUnitRoute}=await import("../src/engine/movement.ts");
+ for(const [type,size] of [["keep",8],["tower-square",6],["tower-round",6]]){
+  const grid=createWorldGrid(40);for(const tile of grid.tiles){tile.walkable=true;tile.elevation=0;}
+  const b={id:type,kind:"building",structureType:type,team:"player",health:100,x:500,y:500,footprintWidth:size,footprintHeight:size,footprintCol:20-size/2,footprintRow:20-size/2};
+  for(let y=b.footprintRow;y<b.footprintRow+size;y++)for(let x=b.footprintCol;x<b.footprintCol+size;x++)grid.tiles[y*grid.columns+x].walkable=false;
+  const p=buildingPlatform(b),units=Array.from({length:400},(_,i)=>({id:"u"+i,kind:"unit",unitClass:"archers",team:"player",health:100,moveSpeed:100,x:p.approach.x,y:p.approach.y+25}));
+  const es=[b,...units],goal=p.cells[0];
+  assert.equal(issuePlatformOrder(grid,es,units,b,goal),400);
+  assert.ok(units.every(u=>u.platformTravel.phase==="gate"&&!u.platformTravel.waitingPoint));
+  for(let i=0;i<100&&units.some(u=>u.platformTravel);i++){for(const u of units)if(!u.platformId)advanceUnitRoute(grid,u,10);advancePlatforms(grid,es,.1);}
+  assert.ok(units.every(u=>u.platformId===p.id&&!u.platformTravel),type);
+  const counts=new Map();for(const u of units){const c=worldToCell(grid,u),k=c.col+":"+c.row;counts.set(k,(counts.get(k)??0)+1);}
+  assert.equal(counts.size,p.cells.length,type);assert.ok(Math.max(...counts.values())-Math.min(...counts.values())<=1,type);
+  assert.equal(issuePlatformOrder(grid,es,units,b,p.cells.at(-1)),400);
+  for(let i=0;i<100&&units.some(u=>u.platformTravel);i++)advancePlatforms(grid,es,.1);
+  assert.ok(units.every(u=>u.platformId===p.id&&!u.platformTravel),type);
+ }
+});

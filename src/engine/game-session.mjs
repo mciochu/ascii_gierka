@@ -496,7 +496,7 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="expand-storage"){expandWarehouse(s,find(c.building));return;}
   if(c.type==="undo-build"){const id=s.buildHistory?.at(-1);if(!id)fail("Brak budowy do cofnięcia.");demolish(s,find(id),1);return;}
   if(c.type==="build-line"){
-   if(!["wall-high","wall-low","moat-plan"].includes(c.building))fail("Niedozwolony typ ciągu budowli.");
+   if(!["wall-high","wall-low","crenellations","moat-plan"].includes(c.building))fail("Niedozwolony typ ciągu budowli.");
    const points=wallLine(grid,c.start,c.end,rules.maxOrders);if(!points.length)fail("Nieprawidłowy ciąg budowli.");
    if(c.atomic===true){
     const end=worldToCell(grid,c.end),last=worldToCell(grid,points.at(-1));

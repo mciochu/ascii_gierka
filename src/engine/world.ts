@@ -37,6 +37,7 @@ export interface GameEntity {
   maxHealth: number;
   team: Faction;
   unitClass?: string;
+  combatOrder?: number;
   siegeBuildRemaining?:number;
   siegeEngineerId?:string;
   siegeEngineerIds?:string[];

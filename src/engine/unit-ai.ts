@@ -7,7 +7,7 @@ export { walkableSegment, smoothRoute, advanceUnitRoute } from "./movement.ts";
 
 export const RANGED_CLASSES = new Set(["archers", "crossbowmen", "arab-archers", "horse-archers", "slingers", "fire-throwers","catapult","trebuchet"]);
 const NONCOMBAT_CLASSES = new Set(["villagers", "priests", "messengers", "engineers", "laddermen"]);
-export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "garrisonType" | "heightZ" | "platformId" | "siegeBuildRemaining">;
+export type CombatUnit = Pick<GameEntity, "id" | "x" | "y" | "team" | "kind" | "health" | "unitClass" | "combatOrder" | "attackRange" | "attackDamage" | "stance" | "holdPosition" | "footprintCol" | "footprintRow" | "footprintWidth" | "footprintHeight" | "fortificationKind" | "structureType" | "garrisonId" | "garrisonType" | "heightZ" | "platformId" | "siegeBuildRemaining">;
 export const isRangedUnit = (unit: Pick<GameEntity, "unitClass">): boolean => RANGED_CLASSES.has(unit.unitClass ?? "");
 export const canFight = (unit: CombatUnit): boolean => unit.kind === "unit" && unit.health > 0 && !(unit.siegeBuildRemaining&&unit.siegeBuildRemaining>0) && unit.team !== "neutral" && !NONCOMBAT_CLASSES.has(unit.unitClass ?? "") && (unit.attackDamage ?? 9) > 0;
 export const isHostile = (unit: CombatUnit, target: CombatUnit): boolean =>
@@ -104,6 +104,12 @@ export function automaticTargetValid(grid: WorldGrid, unit: CombatUnit, target: 
 }
 
 /** Spatial buckets: search only neighboring cells, never all soldiers for each soldier. */
+export function compareCombatOrder(a:CombatUnit,b:CombatUnit):number{
+ return (a.combatOrder??Math.floor(a.y/25)*2048+Math.floor(a.x/25))-
+  (b.combatOrder??Math.floor(b.y/25)*2048+Math.floor(b.x/25))||
+  (a.unitClass??a.structureType??"").localeCompare(b.unitClass??b.structureType??"")||a.y-b.y||a.x-b.x;
+}
+
 export class CombatSpatialIndex<T extends CombatUnit> {
   private buckets=new Map<string,T[]>();
   private large:T[]=[];
@@ -149,7 +155,7 @@ export class CombatSpatialIndex<T extends CombatUnit> {
       if(d>radius||!automaticTargetValid(grid,unit,target,origin))return;
       // Prefer nearby opposing soldiers over attacking a building.
       const rank=d+(target.kind==="building"?grid.tileWidth*2:0);
-      if(rank<score){score=rank;best=target;}
+      if(rank<score||rank===score&&best&&compareCombatOrder(target,best)<0){score=rank;best=target;}
     };
     for(let y=Math.floor((unit.y-radius)/this.cellSize);y<=Math.floor((unit.y+radius)/this.cellSize);y++)
       for(let x=Math.floor((unit.x-radius)/this.cellSize);x<=Math.floor((unit.x+radius)/this.cellSize);x++)

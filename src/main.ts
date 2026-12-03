@@ -8,7 +8,7 @@ import {validateBuild,validateStorageExpansion,wallLine} from "./engine/construc
 import {canWorkMoat} from "./engine/warfare";
 import {CombatSpatialIndex} from "./engine/unit-ai";
 import {takeGameRuntime,type ChatMessage} from "./runtime/game-runtime";
-import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG} from "./maps/session-scenarios";
+import {createScenarioGrid,scenarioHunting,DEFAULT_SCENARIO,SCENARIO_CATALOG,isObserverScenario} from "./maps/session-scenarios";
 import {sessionReports,sessionRanking,sessionDiplomacy} from "./ui/session-reports";
 import {createActionIcon,hydrateIcons} from "./ui/action-icons";
 import {SessionWorld} from "./rendering/session-world";
@@ -2151,11 +2151,11 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
   const counts=[0,0];for(const e of snapshot.entities)if(e.kind==="unit"&&e.type!=="lord")counts[e.side]=(counts[e.side]??0)+1;
   document.querySelector<HTMLElement>(".map-location b")!.textContent="AI 1: "+counts[0]+"/400 · AI 2: "+counts[1]+"/400 · "+Math.floor(snapshot.elapsed)+" s";
  }
- if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.scenario?.id==="battle-ai"?"WYGRYWA AI "+(Number(snapshot.winner)+1):snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
+ if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.scenario&&isObserverScenario(snapshot.scenario.id)?"WYGRYWA AI "+(Number(snapshot.winner)+1):snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>{
  if(gameRuntime.closed||paused)return;
- if(sessionState.scenario?.id==="battle-ai"){setStatus("Tryb obserwatora — rozkazy wydaje AI.");return;}
+ if(sessionState.scenario&&isObserverScenario(sessionState.scenario.id)){setStatus("Tryb obserwatora — rozkazy wydaje AI.");return;}
  if(command.type==="expand-storage"&&(command.x===undefined||command.y===undefined)){
   const parent=replicatedWorld.records.get(command.building);if(parent?.side===sessionState.self&&MATCH_BUILDINGS[parent.type]?.storage)selectBuildItem(parent.type,parent.id);return;
  }
@@ -2207,7 +2207,7 @@ function initializeSession():void{
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
  for(const id of gameRuntime.mode==="remote"?["pause-button","speed-down","speed-up"]:[]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
  applySessionSnapshot(sessionState);centerCamera();renderBuildCategory();
- setStatus(scenario.id==="battle-ai"?"OBSERWATOR · 400 vs 400 · obie armie sterowane przez AI.":gameRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":sessionState.players.length===1?"Swobodna rozbudowa · wspólny silnik lokalny.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
+ setStatus(scenario.id==="battle-ai"?"OBSERWATOR · 400 vs 400 · obie armie sterowane przez AI.":isObserverScenario(scenario.id)?"OBSERWATOR · rozkazy wydaje AI.":gameRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":sessionState.players.length===1?"Swobodna rozbudowa · wspólny silnik lokalny.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
  if(gameRuntime.subscribe){gameRuntime.subscribe(snapshot=>applySessionSnapshot(snapshot),message=>setStatus(message));return;}
  window.setInterval(async()=>{
   if(gameRuntime.closed||sessionPolling||sessionBusy||sessionFinished)return;

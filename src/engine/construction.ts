@@ -142,6 +142,10 @@ function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{t
  if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");
 
  if((FORTIFICATION_BUILDING_IDS as readonly string[]).includes(type)){
+  if(type==="crenellations"){
+   const wall=buildings.find(e=>e.fortificationKind==="wall-high"&&onTile(e));
+   if(wall)return wall.crenellated?no("Mur ma już blanki."):{ok:true,point,upgradeId:wall.id};
+  }
   const bridge=type==="bridge"||type==="drawbridge";
   if(bridge&&!live.some(e=>onTile(e)&&e.fortificationKind==="moat"))return no("Most wymaga wykopanej fosy.");
   if(!canPlaceFortification(grid,tile.col,tile.row,type as FortificationKind)||type==="moat-plan"&&!isDiggableTerrain(tile.terrain))return no("Niedostępny teren.");

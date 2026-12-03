@@ -4,17 +4,20 @@ import {initRustEngine} from "../src/engine/rust-engine.ts";
 import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
 import {storageCommittedSlots,storageUsedSlots,getResourceTotal} from "../src/engine/logistics.ts";
 import {RESOURCE_DEFINITIONS} from "../src/engine/economy-rules.ts";
+import {measurePathSearches} from "../src/engine/grid.ts";
 import {initializeMapOne} from "../src/maps/map-01.ts";
 await initRustEngine(await readFile(new URL("../public/wasm/dominium_engine.wasm",import.meta.url)));
-const seconds=Number(process.argv[2]??360),size=Number(process.argv[3]??200),participants=Number(process.argv[4]??4);
-const aiCount=Number(process.argv[5]??participants),scenarioId=process.argv[6]??"frontier-balanced";
+const args=process.argv.slice(2).filter(arg=>arg!=="--diagnostics"),aiDiagnostics=process.argv.includes("--diagnostics");
+const seconds=Number(args[0]??360),size=Number(args[1]??200),participants=Number(args[2]??4);
+const aiCount=Number(args[3]??participants),scenarioId=args[4]??"frontier-balanced",difficulty=args[5]??"normal";
 assert.ok(Number.isInteger(seconds)&&seconds>0);
 assert.ok(Number.isInteger(aiCount)&&aiCount>=0&&aiCount<=participants);
 const scenario={id:scenarioId,size,participants};
 if(scenario.id==="imported-map-one")await initializeMapOne();
-const players=Array.from({length:participants},(_,i)=>({id:"p"+i,nick:"Lord "+i,controller:i<aiCount?"ai":"human"}));
-let session=createGameSession(players,0,{scenario});const ids=players.map(p=>p.id),start=session.snapshot(0),startTime=performance.now();
+const players=Array.from({length:participants},(_,i)=>({id:"p"+i,nick:"Lord "+i,controller:i<aiCount?"ai":"human",ai:{difficulty}}));
+let session=createGameSession(players,0,{scenario,aiDiagnostics});const ids=players.map(p=>p.id),start=session.snapshot(0),startTime=performance.now();
 let peakRss=0,peakJobs=0,reloads=0;
+const times=[],countPaths=measurePathSearches();
 function inspect(t){
  const cp=session.checkpoint(),view=session.snapshot(0);
  peakRss=Math.max(peakRss,process.memoryUsage().rss);
@@ -39,10 +42,13 @@ function inspect(t){
 }
 inspect(0);
 for(let tick=1;tick<=seconds*10&&session.phase==="playing";tick++){
+ const startTick=performance.now();
  session.advance(tick*100,ids);
+ times.push(performance.now()-startTick);
  if(tick%600===0){
   const cp=inspect(tick/10);
-  const restored=restoreGameSession(JSON.parse(JSON.stringify(cp)),tick*100);
+  if(aiDiagnostics)console.log(JSON.stringify({tick,ai:cp.sides.filter(s=>s.ai).map(s=>session.inspectAI(s.side))}));
+  const restored=restoreGameSession(JSON.parse(JSON.stringify(cp)),tick*100,{aiDiagnostics});
   assert.deepEqual(JSON.parse(JSON.stringify(restored.checkpoint())),JSON.parse(JSON.stringify(cp)));
   session=restored;
   reloads++;
@@ -50,6 +56,7 @@ for(let tick=1;tick<=seconds*10&&session.phase==="playing";tick++){
 }
 const final=inspect(session.snapshot(0).elapsed);
 assert.ok(final.tick>0);
-if(aiCount)assert.ok(final.entities.filter(e=>e.kind==="building").length>start.entities.filter(e=>e.kind==="building").length||final.phase==="finished","AI never developed its settlement");
+if(aiCount&&scenarioId!=="battle-ai")assert.ok(final.entities.filter(e=>e.kind==="building").length>start.entities.filter(e=>e.kind==="building").length||final.phase==="finished","AI never developed its settlement");
+times.sort((a,b)=>a-b);
 console.log(JSON.stringify({ok:true,requestedSeconds:seconds,elapsed:final.elapsed,completedRequestedDuration:final.tick===seconds*10,
- scenario,aiCount,reloads,peakJobs,peakRssMiB:Math.round(peakRss/1048576),runtimeSeconds:(performance.now()-startTime)/1000}));
+ scenario,aiCount,difficulty,reloads,peakJobs,pathSearches:countPaths(),p95TickMs:times[Math.floor(times.length*.95)],maxTickMs:times.at(-1),peakRssMiB:Math.round(peakRss/1048576),runtimeSeconds:(performance.now()-startTime)/1000}));

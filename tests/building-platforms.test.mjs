@@ -11,7 +11,7 @@ import {canStrike} from "../src/engine/unit-ai.ts";
 const players=[{id:"a",nick:"A"},{id:"b",nick:"B"}],scenario={id:"frontier-balanced",size:200,participants:2};
 const own=(s,type)=>s.checkpoint().entities.filter(e=>e.side===0&&e.type===type);
 const fresh=()=>createGameSession(players,0,{scenario});
-test("shared session queues three archers, transfers instantly through the door, restores en route and exits",()=>{
+test("shared session admits three archers, transfers instantly through the door, restores en route and exits",()=>{
  let s=fresh(),t=0;const keep=own(s,"keep")[0],lord=own(s,"lord")[0],archers=own(s,"archers").slice(0,3);
  assert.equal(archers.length,3);assert.equal(lord.heightZ,75);assert.equal(lord.platformId,keep.id+":roof");
  s.command(0,{type:"garrison",ids:archers.map(e=>e.id),building:keep.id});
@@ -28,7 +28,7 @@ test("shared session queues three archers, transfers instantly through the door,
   if(a.every(e=>e.heightZ===75&&!e.platformTravel))break;
  }
  assert.equal(arrivals.size,3);assert.ok(restored);
- const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));assert.ok(a.every(e=>e.heightZ===75&&!e.platformTravel));assert.equal(new Set(a.map(e=>e.x+":"+e.y)).size,3);
+ const a=own(s,"archers").filter(e=>archers.some(x=>x.id===e.id));assert.ok(a.every(e=>e.heightZ===75&&!e.platformTravel));assert.equal(new Set(a.map(e=>e.x+":"+e.y)).size,1);
  const goal={x:keep.x+37.5,y:keep.y+12.5};
  s.command(0,{type:"garrison",ids:[lord.id],building:keep.id,point:goal});
  for(let i=0;i<100;i++)s.advance(t+=100,["a","b"]);
@@ -94,7 +94,7 @@ test("blocked entrance rejects entry without leaving a stale reservation",async(
  assert.equal(unit.platformTravel,undefined);assert.equal(unit.garrisonTargetId,undefined);
 });
 
-test("waiting at the door can be cancelled by a ground move; king can return after exit",()=>{
+test("direct approach to the door can be cancelled by a ground move; king can return after exit",()=>{
  const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],lord=own(s,"lord")[0];
  let t=0;
  s.command(0,{type:"garrison",ids:[archer.id],building:keep.id});
@@ -169,7 +169,7 @@ test("roof and ground use identical speed, smooth diagonal routing and exact sub
  assert.deepEqual([lord.x,lord.y],[goal.x,goal.y]);assert.equal(lord.platformTravel,undefined);
 });
 
-test("roof path smoothing respects occupied cells and diagonal corner reservations",async()=>{
+test("roof path smoothing respects explicitly blocked geometry and diagonal corners",async()=>{
  const {platformRoute}=await import("../src/engine/building-platforms.ts");
  const {visitSegmentCells}=await import("../src/engine/movement.ts");
  const keep=own(fresh(),"keep")[0],p=buildingPlatform(keep);
@@ -186,24 +186,24 @@ test("roof path smoothing respects occupied cells and diagonal corner reservatio
  assert.deepEqual(from,b);
 });
 
-test("two simultaneous roof orders reserve all swept cells, not just the endpoints",async()=>{
+test("two simultaneous roof orders can cross and share a destination",async()=>{
  const {issuePlatformOrder,advancePlatforms}=await import("../src/engine/building-platforms.ts");
  const cp=fresh().checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),lord=cp.entities.find(e=>e.side===0&&e.type==="lord"),archer=cp.entities.find(e=>e.side===0&&e.type==="archers"),p=buildingPlatform(keep);
  const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
- const a=p.cells[0],b=p.cells[5],c=p.cells[30],d=p.cells[35];
+ const a=p.cells[0],c=p.cells[35],d=p.cells[17];
  Object.assign(lord,a);
  Object.assign(archer,c,{platformId:p.id,garrisonId:keep.id,garrisonType:"keep",heightZ:75});
  assert.equal(issuePlatformOrder(grid,cp.entities,[lord],keep,d),1);
- assert.equal(issuePlatformOrder(grid,cp.entities,[archer],keep,b),1);
+ assert.equal(issuePlatformOrder(grid,cp.entities,[archer],keep,d),1);
  for(let i=0;i<100;i++){
   advancePlatforms(grid,cp.entities,.05);
-  assert.notEqual(Math.floor(lord.x/25)+":"+Math.floor(lord.y/25),Math.floor(archer.x/25)+":"+Math.floor(archer.y/25));
+  assert.ok(lord.heightZ===75&&archer.heightZ===75);
  }
- assert.deepEqual([lord.x,lord.y],[d.x,d.y]);
- assert.equal(lord.platformTravel,undefined);
+ assert.deepEqual([lord.x,lord.y],[d.x,d.y]);assert.deepEqual([archer.x,archer.y],[d.x,d.y]);
+ assert.equal(lord.platformTravel,undefined);assert.equal(archer.platformTravel,undefined);
 });
 
-test("roof order waits for a crossing soldier instead of redirecting the requested destination",()=>{
+test("roof order ignores crossing soldiers and preserves the exact destination",()=>{
  const s=fresh(),keep=own(s,"keep")[0],archer=own(s,"archers")[0],lord=own(s,"lord")[0];
  let t=0;s.command(0,{type:"garrison",ids:[archer.id],building:keep.id});
  for(let i=0;i<350;i++){s.advance(t+=100,["a","b"]);if(own(s,"archers")[0].heightZ===75)break;}
@@ -241,17 +241,27 @@ test("ground archer enters and walks to precise roof destination instead of a de
  const moved=own(s,"archers")[0];assert.equal(moved.platformId,keep.id+":roof");assert.ok(Math.hypot(moved.x-goal.x,moved.y-goal.y)<1e-8);
 });
 
-test("large entry queue uses distinct waiting cells outside entrance corridor and reaches roof",()=>{
+test("whole group approaches the same door directly and overlaps at its exact roof target",()=>{
  const s=fresh(),keep=own(s,"keep")[0],cp=s.checkpoint(),p=buildingPlatform(keep);
  const soldiers=cp.entities.filter(e=>e.side===0&&e.kind==="unit"&&e.type!=="lord").slice(0,12);
  const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
  s.command(0,{type:"garrison",ids:soldiers.map(e=>e.id),building:keep.id,point:{x:keep.x+43,y:keep.y-56}});
  const queued=s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id));
  assert.equal(queued.filter(u=>u.platformTravel).length,soldiers.length);
- assert.equal(new Set(queued.map(u=>JSON.stringify(u.platformTravel.waitingPoint))).size,soldiers.length);
- assert.ok(queued.every(u=>!worldToCell(grid,u.platformTravel.waitingPoint).keepEntranceId));
+ assert.ok(queued.every(u=>u.platformTravel.phase==='gate'&&!u.platformTravel.waitingPoint));
+ assert.ok(queued.every(u=>JSON.stringify(u.movementQueue?.at(-1)??u.moveTarget)===JSON.stringify({x:p.approach.x,y:p.approach.y})));
  for(let i=1;i<=1000;i++){s.advance(i*100,["a","b"]);if(s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id)).every(u=>u.platformId===p.id&&!u.platformTravel))break;}
  const arrived=s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id));
  assert.ok(arrived.every(u=>u.platformId===p.id&&!u.platformTravel),JSON.stringify(arrived.map(u=>[u.id,u.platformTravel?.phase,u.x,u.y])));
- assert.equal(new Set(arrived.map(u=>Math.floor(u.x/25)+":"+Math.floor(u.y/25))).size,arrived.length);
+ assert.ok(arrived.every(u=>u.x===keep.x+43&&u.y===keep.y-56));
+});
+
+test("entry and exit may use the same doorway at the same time without unit blockers",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],lord=own(s,"lord")[0],archers=own(s,"archers");
+ const p=buildingPlatform(keep),goal={x:keep.x+43,y:keep.y-56};
+ s.command(0,{type:"garrison",ids:archers.map(e=>e.id),building:keep.id,point:goal});
+ s.command(0,{type:"move",ids:[lord.id],x:keep.x+12.5,y:keep.y+212.5});
+ for(let i=1;i<=200;i++)s.advance(i*100,["a","b"]);
+ assert.equal(own(s,"lord")[0].platformId,undefined);
+ assert.ok(own(s,"archers").every(u=>u.platformId===p.id&&!u.platformTravel&&u.x===goal.x&&u.y===goal.y));
 });

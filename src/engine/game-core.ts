@@ -17,7 +17,7 @@ export function advanceWorldFrame(context:BattleContext,delta:number,cursor:numb
  const defeated=advanceBattle(context,delta);
  hooks.removeDefeated(defeated);
  const units=context.entities.filter(e=>e.kind==="unit"&&e.health>0);
- const crowd=new MovementCrowd(units.filter(u=>!u.garrisonId));let plans=4;
+ const crowd=new MovementCrowd<GameEntity>([]);let plans=4;
  for(let i=0;i<units.length;i++){
   const unit=units[(cursor+i)%units.length]!,before={x:unit.x,y:unit.y};
   advanceCombatMovement(context.grid,unit,delta,crowd,()=>{if(plans<=0)return false;plans--;return true;});

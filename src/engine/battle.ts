@@ -58,9 +58,8 @@ export function resetCombatTarget(unit: GameEntity): void {
   unit.combatRouteGoal = undefined;
 }
 
-export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeconds: number, crowd: MovementCrowd<GameEntity>, allowPlan: () => boolean): void {
+export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeconds: number, _crowd: MovementCrowd<GameEntity>, allowPlan: () => boolean): void {
   if (unit.health <= 0 || unit.garrisonId || (!unit.moveTarget && !unit.movementOrders?.length)) return;
-  const before = { x: unit.x, y: unit.y };
   const budget = unitMovementBudget(unit,deltaSeconds);
   if (unit.movementOrders?.length && !unit.attackTargetId && !unit.moatWorkTargetId && !unit.miningTargetId) {
     tickMovementOrder(grid, unit, budget, deltaSeconds, allowPlan);
@@ -74,8 +73,7 @@ export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeco
     }
     if (result === "arrived" && !unit.attackTargetId && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
   }
-  // Soft avoidance never blocks a narrow passage; stationary shooters do not drift.
-  if (!unit.attackTargetId && unit.platformTravel?.phase!=="gate") crowd.separate(grid, unit, before);
+  // Soldiers may overlap. Only terrain and structure geometry constrain movement.
 }
 export function setCombatRoute(grid:WorldGrid,unit: GameEntity, destination: { x: number; y: number }): boolean {
   const route = planMovementRoute(grid, unit, destination);

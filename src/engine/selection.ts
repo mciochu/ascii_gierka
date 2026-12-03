@@ -126,8 +126,7 @@ export function roofOrderAt<T extends Selectable>(buildings:readonly T[],units:r
  const point=keepRoofPoint(building,grid,camera,p);if(!point)return;
  const spec=keepModel(building).platforms[0];if(!spec)return;
  const col=Math.floor(point.x/grid.tileWidth),row=Math.floor(point.y/grid.tileHeight);
- const landing=spec.entrance.landing;
- if(!spec.cells.some(c=>Math.floor((building.x+c.x)/grid.tileWidth)===col&&Math.floor((building.y+c.y)/grid.tileHeight)===row&&!(c.x===landing.x&&c.y===landing.y)))return;
+ if(!spec.cells.some(c=>Math.floor((building.x+c.x)/grid.tileWidth)===col&&Math.floor((building.y+c.y)/grid.tileHeight)===row))return;
  if(!units.some(u=>u.health>0&&canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(!u.garrisonId||u.platformId===building.id+":roof")))return;
  return {building,point};
 }

@@ -34,7 +34,7 @@ import {
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {fitBuildingProjection,spatialBuildingGeometry} from "./engine/building-geometry";
 import { SelectionOverlay } from "./ui/selection-overlay";
-import { pickVisibleUnit, pickKeepSurface, pickFortificationSurface, canTargetPlatform, roofOrderAt, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
+import { pickVisibleUnit, pickArchitecturalSurface, canTargetPlatform, roofOrderAt, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import {
   createWorld, drawFootprintOutline,
@@ -667,10 +667,8 @@ function findEntityAt(x:number,y:number,screen?:InputPoint,touch=false):GameEnti
   const unit=screen ? pickVisibleUnit(inputUnitIndex.unitsNear(viewportToWorld(screen,camera),260+radius*3/zoom).filter(e=>e.group.visible),
     world.grid,camera,flatProjection,point,radius,buildings) : null;
   if(unit)return unit;
-  const keep=screen?pickKeepSurface(buildings,world.grid,camera,point):null;
-  if(keep)return keep;
-  const fortification=screen?pickFortificationSurface(buildings,world.grid,camera,point):null;
-  if(fortification)return fortification;
+  const architecture=screen?pickArchitecturalSurface(buildings,world.grid,camera,point):null;
+  if(architecture)return architecture;
   const tile=worldToCell(world.grid,{x,y});
   for(const id of [tile?.campfireOwner,tile?.structureId,tile?.fortificationId]){
     const e=id&&replicatedWorld.find(id);

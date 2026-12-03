@@ -1,0 +1,7 @@
+# Rotating architectural geometry
+
+All models are authored once in world-local XYZ. Solid boxes, stone masonry, gables and cylinders contain the complete exterior; doors and equipment remain on their authored side. The camera quarter rotates XY; Z projects vertically and never changes gameplay positions. Visible facades use outward normals; freestanding double-sided equipment is not incorrectly backface-culled. Projected overlapping convex faces are ordered by depth at their shared screen region, with stable author order for coplanar details and deterministic fallback for intersecting/cyclic geometry.
+
+Coping/merlons have a shared local anchor. Their camera-facing groups are drawn after roof occupants in dimetric mode; the flat mode draws only top-down surfaces sorted by elevation and hides the foreground pass. The model/cache is shared by rendering and selection. Buildings remain unchanged in simulation, saves, platform cells, doorway positions and multiplayer. Per-model camera surface arrays are cached for four quarters plus flat; model geometry remains cached independently.
+
+Current limitations: this is a painter-based vector renderer, not a hardware Z-buffer. Arbitrary intersecting polygons can still require explicit splitting; current authored solids use the deterministic fallback. Some small decorative equipment remains two-sided; world-level depth uses the existing building barriers. No new sprites or simulation changes.

@@ -41,6 +41,10 @@ export interface BuildingGeometrySpec {
   readonly platforms: readonly BuildingPlatformSpec[];
 }
 
+const boundsCache=new WeakMap<BuildingGeometrySpec,number>();
+export function buildingVisualHeight(spec:BuildingGeometrySpec):number{
+ let h=boundsCache.get(spec);if(h===undefined){h=spec.surfaces.reduce((z,s)=>Math.max(z,...s.vertices.map(v=>v.z)),spec.height);boundsCache.set(spec,h);}return h;
+}
 const cameraSurfaceCache=new WeakMap<BuildingGeometrySpec,Map<number,readonly BuildingSurface[]>>();
 type ProjectedFace={surface:BuildingSurface;index:number;points:WorldPoint[];depth:number[];left:number;right:number;top:number;bottom:number;mean:number;plane?:[number,number,number]};
 const cross2=(a:WorldPoint,b:WorldPoint,c:WorldPoint)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);

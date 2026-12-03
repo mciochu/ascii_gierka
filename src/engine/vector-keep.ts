@@ -16,7 +16,7 @@ function paint(art:Graphics,spec:BuildingGeometrySpec,mode:ProjectionMode,rise=0
 }
 function redraw(state:KeepVisual):void{
   paint(state.art,state.spec,state.mode,state.rise,state.front?"body":"all",state.quarter);
-  if(state.front)paint(state.front,state.spec,state.mode,state.rise,"front",state.quarter);
+  if(state.front){state.front.visible=state.mode!=="top-down";paint(state.front,state.spec,state.mode,state.rise,"front",state.quarter);}
 }
 export function drawVectorKeep(parent:Container,enemy:boolean,columns:number=KEEP_FOOTPRINT.width,rows:number=KEEP_FOOTPRINT.height,depthId?:string):Graphics{
   return drawVectorGeometry(parent,keepGeometry(columns,rows,enemy),depthId,"keep-vector-geometry");

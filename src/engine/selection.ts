@@ -2,7 +2,7 @@ import {canGarrisonClass} from "./special-buildings.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {architecturalGeometry} from "./building-models.ts";
 import { worldToViewport, viewportToWorld, worldToCell, type MapCameraTransform, type WorldGrid, type WorldPoint } from "./grid.ts";
-import {cameraBuildingSurfaces,spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
+import {buildingVisualHeight,cameraBuildingSurfaces,spatialBuildingGeometry,projectSpatialPoint} from "./building-geometry.ts";
 import {depthSortKey,barrierKey,type DepthDescriptor} from "./depth-order.ts";
 import type { GameEntity } from "./world.ts";
 
@@ -54,6 +54,11 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
 }
 
 function platformModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy",!!entity.gateOpen,!!entity.crenellated)!;}
+function visualModel(entity:Selectable){
+ const type=entity.structureType??entity.fortificationKind;
+ if(!type)return undefined;
+ return spatialBuildingGeometry(type,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy",!!entity.gateOpen,!!entity.crenellated)??architecturalGeometry(type,entity.footprintWidth??1,entity.footprintHeight??1,!!entity.gateOpen,!!entity.crenellated);
+}
 function baseRise(entity:Selectable,grid:WorldGrid){return Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;}
 function isSpatialBuilding(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType??e.fortificationKind,e.footprintWidth,e.footprintHeight);}
 function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
@@ -65,7 +70,11 @@ function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{
  return inside;
 }
 function spatialSurfaceHit(e:Selectable,grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint){
- const model=platformModel(e),rise=baseRise(e,grid);
+ const model=visualModel(e),rise=baseRise(e,grid);if(!model)return undefined;
+ // A cheap screen-space bound keeps selection from projecting every face of every remote building.
+ const center=projectSpatialPoint({x:e.x,y:e.y,z:rise},camera),half=(model.width+model.depth)*camera.zoom;
+ const maxZ=buildingVisualHeight(model)*camera.zoom;
+ if(Math.abs(p.x-center.x)>half||p.y<center.y-half-maxZ||p.y>center.y+half)return undefined;
  const surfaces=cameraBuildingSurfaces(model,!!camera.flat,camera.quarter);
  for(const face of [...surfaces.filter(s=>!s.foreground),...surfaces.filter(s=>s.foreground)].reverse()){
   if(face.kind==="foundation"||face.kind==="detail")continue;
@@ -87,9 +96,9 @@ export function platformPointAt(e:Selectable,grid:WorldGrid,camera:MapCameraTran
 }
 function obscuredBySpatialBuilding(e:Selectable,entities:readonly Selectable[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):boolean{
  for(const b of entities){
-  if(!isSpatialBuilding(b))continue;
+  if(b.kind!=="building"||b.health<=0)continue;
   const face=spatialSurfaceHit(b,grid,camera,p);if(!face)continue;
-  const model=platformModel(b),barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
+  const model=visualModel(b)!;const barrier:DepthDescriptor={x:b.x,y:b.y,z:baseRise(b,grid),id:b.id,width:model.width,depth:model.depth,height:model.height,barrier:"body"};
   const key=depthSortKey({x:e.x,y:e.y,z:baseRise(e,grid)+(e.heightZ??0),platformZ:e.heightZ,platformId:e.platformId},[barrier],!!camera.flat,camera.quarter);
   if(key<barrierKey(barrier,camera.quarter)+(face.foreground?.25:0))return true;
  }
@@ -102,28 +111,19 @@ export function canTargetPlatform(units:readonly GameEntity[],building:GameEntit
  const roof=!!spatialBuildingGeometry(building.structureType??building.fortificationKind,building.footprintWidth,building.footprintHeight)?.platforms.length;
  return garrisonCapacity(building)>0&&units.some(u=>canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(u.garrisonId!==building.id||roof&&u.platformId===building.id+":roof"));
 }
-/** Pick the visible roof/wall of ordinary vector fortifications, not just
- * their ground footprint. Keep's exact roof hit test remains independent. */
-export function pickFortificationSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
- const candidates=entities.filter(e=>e.kind==="building"&&e.health>0&&["watchtower","towers","tower-defense","tower-square","tower-round","wall-high","wall-low","crenellations","gate-small","gate-large"].includes(e.structureType??e.fortificationKind??"")).sort((a,b)=>barrierKey(b,camera.quarter)-barrierKey(a,camera.quarter));
- for(const e of candidates){
-  const model=architecturalGeometry(e.structureType??e.fortificationKind!,e.footprintWidth??1,e.footprintHeight??1,!!e.gateOpen,!!e.crenellated);
-  if(!model)continue;
-  const rise=baseRise(e,grid);
-  for(const face of cameraBuildingSurfaces(model,!!camera.flat,camera.quarter)){
-   if(face.kind==="foundation"||face.kind==="detail")continue;
-   if(insidePolygon(p,face.vertices.map(v=>projectSpatialPoint({x:e.x+v.x,y:e.y+v.y,z:rise+v.z},camera))))return e;
-  }
- }
- return null;
+/** Same camera surfaces as the renderer, for every architectural model. */
+export function pickArchitecturalSurface<T extends Selectable>(entities:readonly T[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):T|null{
+ const candidates=entities.filter(e=>e.kind==="building"&&e.health>0).sort((a,b)=>barrierKey(b,camera.quarter)-barrierKey(a,camera.quarter));
+ return candidates.find(e=>spatialSurfaceHit(e,grid,camera,p))??null;
 }
+export const pickFortificationSurface=pickArchitecturalSurface;
 
 /** Resolve a roof command before generic ground hit-testing and generous
  * soldier pick radii. Project the cursor onto the actual walkable roof plane.
  * Keep the exact sub-cell position, not the building centre or nearest glyph. */
 export function roofOrderAt<T extends Selectable>(buildings:readonly T[],units:readonly GameEntity[],grid:WorldGrid,camera:MapCameraTransform,p:WorldPoint):{building:T;point:WorldPoint}|undefined{
  if(!units.length)return;
- const building=pickPlatformSurface(buildings,grid,camera,p);
+ const building=pickArchitecturalSurface(buildings,grid,camera,p);
  if(!building||building.team!=="player")return;
  const point=platformPointAt(building,grid,camera,p);if(!point)return;
  const spec=platformModel(building).platforms[0];if(!spec)return;

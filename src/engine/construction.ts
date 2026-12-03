@@ -1,12 +1,12 @@
 /** Physical construction and registration rules shared by every game controller. */
 import type {GameEntity} from "./world.ts";
-type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType">;
+type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"storageParentId">;
 import {isDiggableTerrain,tileAt,worldToCell,worldPositionForCell,type WorldGrid,type WorldPoint} from "./grid.ts";
 import {buildingAllowedTerrainForId,buildingPlacementSpec,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
 import {PRODUCTION_RECIPES,DEFAULT_STORAGE_CAPACITY,removeStorage,withdrawResource,getAvailableResourceTotal,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,type SimulationState} from "./simulation.ts";
 import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,canonicalBuildingId,type Stock} from "./game-definitions.ts";
-import {buildingCost,costRows,shortageMessage} from "./action-costs.ts";
+import {buildingCost,costRows,shortageMessage,storageExpansionCost} from "./action-costs.ts";
 import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
 export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","crenellations","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
@@ -186,6 +186,48 @@ export function wallLine(grid:WorldGrid,start:WorldPoint,end:WorldPoint,max=64):
  let ix=0,iy=0;const points:WorldPoint[]=[];
  while(points.length<max){const p=worldPositionForCell(grid,x,y);if(!p)break;points.push(p);if(x===b.col&&y===b.row)break;
   if(ix<dx&&(iy>=dy||(1+2*ix)*dy<=(1+2*iy)*dx)){x+=sx;ix++;}else{y+=sy;iy++;}
+ }
+ return points;
+}
+
+/** Warehouse expansion uses the root's actual dimensions, including legacy roots.
+ * Only shared edges connect a complex. Corner contact alone is not sufficient. */
+export function footprintsTouch(a:{footprintCol?:number;footprintRow?:number;footprintWidth?:number;footprintHeight?:number},b:typeof a):boolean{
+ const x=a.footprintCol,y=a.footprintRow,w=a.footprintWidth,h=a.footprintHeight,X=b.footprintCol,Y=b.footprintRow,W=b.footprintWidth,H=b.footprintHeight;
+ if(x===undefined||y===undefined||w===undefined||h===undefined||X===undefined||Y===undefined||W===undefined||H===undefined)return false;
+ return (x+w===X||X+W===x)&&Math.max(y,Y)<Math.min(y+h,Y+H)||(y+h===Y||Y+H===y)&&Math.max(x,X)<Math.min(x+w,X+W);
+}
+export function validateStorageExpansion(grid:WorldGrid,entities:readonly EntityState[],own:Parameters<typeof validatePlacement>[2],parentId:string,x:number,y:number):BuildValidation{
+ const cost=costRows(storageExpansionCost,own.stock),no=(reason:string):BuildValidation=>({ok:false,reason,reasons:[reason],cost});
+ const parent=entities.find(e=>e.id===parentId&&e.kind==="building"&&e.health>0&&e.team===own.team&&!!MATCH_BUILDINGS[e.structureType??""]?.storage);
+ if(!parent)return no("Wymagany własny magazyn.");
+ if(own.paused)return no("Gra jest wstrzymana.");
+ if(!Number.isFinite(x)||!Number.isFinite(y))return no("Wskaż miejsce rozbudowy na mapie.");
+ const tile=worldToCell(grid,{x,y});if(!tile)return no("Cel poza mapą.");
+ const live=entities.filter(e=>e.health>0),buildings=live.filter(e=>e.kind==="building"&&e.team===own.team);
+ if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");
+ const keep=buildings.find(e=>e.structureType==="keep");
+ if(!keep||Math.hypot(keep.x-x,keep.y-y)>(own.territory??BUILD_TERRITORY))return no("Buduj w obrębie 26 pól od własnego donżonu.");
+ const rule=MATCH_BUILDINGS[parent.structureType!]!,width=parent.footprintWidth??rule.width,height=parent.footprintHeight??rule.height;
+ const footprint=resolveFootprintPlacement(grid,tile.col,tile.row,{width,height});
+ if(!footprint)return no("Pole zajęte lub niedostępne.");
+ const bounds={footprintCol:footprint.col,footprintRow:footprint.row,footprintWidth:width,footprintHeight:height};
+ if(!buildings.some(e=>(e.id===parentId||e.storageParentId===parentId)&&footprintsTouch(e,bounds)))return no("Dostaw magazyn do wspólnej krawędzi istniejącego modułu.");
+ if(unitInsideFootprint(grid,live,footprint))return no("Jednostka zajmuje teren budowy.");
+ const cells=new Set(footprint.cells.map(c=>c.row*grid.columns+c.col));
+ if(own.civilians?.some(v=>{const t=worldToCell(grid,v);return t&&cells.has(t.row*grid.columns+t.col);}))return no("Mieszkaniec zajmuje teren budowy.");
+ const shortage=shortageMessage(storageExpansionCost,own.stock);if(shortage)return no(shortage);
+ return {ok:true,point:{x,y},footprint,cost,reasons:[]};
+}
+/** Explicit candidate click positions for AI and automated tests, never used to
+ * silently relocate a human player's requested placement. */
+export function storageExpansionPoints(parent:{x:number;y:number;width?:number;height?:number;size:number},anchors:readonly (typeof parent)[]):WorldPoint[]{
+ const width=parent.width??parent.size,height=parent.height??parent.size,points:WorldPoint[]=[],seen=new Set<string>();
+ const add=(col:number,row:number)=>{const x=(col+Math.floor((width-1)/2)+.5)*25,y=(row+Math.floor((height-1)/2)+.5)*25,k=x+":"+y;if(!seen.has(k)){seen.add(k);points.push({x,y});}};
+ for(const a of anchors){
+  const w=a.width??a.size,h=a.height??a.size,col=Math.round(a.x/25-w/2),row=Math.round(a.y/25-h/2);
+  for(let dy=1-height;dy<h;dy++){add(col-width,row+dy);add(col+w,row+dy);}
+  for(let dx=1-width;dx<w;dx++){add(col+dx,row-height);add(col+dx,row+h);}
  }
  return points;
 }

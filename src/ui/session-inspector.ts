@@ -62,7 +62,7 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  if(rule.housing)detail("Miejsca mieszkalne","+"+rule.housing,"ui:housing");
  if(capacity)detail("Załoga",String(snapshot.entities.filter(u=>u.garrisonId===e.id).length),"ui:population");
  if(record.crenellated)detail("Blanki","Wzmocnione");if(record.gateOpen!==undefined)detail("Brama",record.gateOpen?"Otwarta":"Zamknięta",record.gateOpen?"ui:gate-open":"ui:gate-close");
- if(record.storageParentId)detail("Rozbudowa","+"+STORAGE_MODULE_CAPACITY+" pól");
+ if(record.storageParentId)detail("Rozbudowa","+"+(record.storageModuleSlots??STORAGE_MODULE_CAPACITY)+" pól");
  if(spec?.range)detail("Zasięg",Math.round(spec.range/25)+" pól","ui:range");
  if(rule.production){
   const recipe=PRODUCTION_RECIPES[rule.production],percent=Math.min(100,Math.floor(100*(worksite?.progress??0)/recipe.cycleSeconds));
@@ -87,10 +87,11 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  for(const resource of OUTPUT_VARIANTS[record.type]??[])button("res:"+resource,STOCK_LABELS[resource],()=>send({type:"output",building:e.id,resource}));
  if(record.type.startsWith("gate-")||record.type==="drawbridge")button(record.gateOpen?"ui:gate-close":"ui:gate-open",record.gateOpen?"Zamknij":"Otwórz",()=>send({type:"gate",building:e.id}));
  if(e.health<e.maxHealth){const cost=repairCost(record.type,e.health,e.maxHealth)??{},lack=shortageMessage(cost,own.stock);button("ui:repair","Napraw",()=>send({type:"repair",building:e.id}),!!lack,undefined,lack,cost);}
- if(rule.storage){
-  const storage=own.economy?.storages.find(s=>s.id===e.id);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" pól","cmd:storage");for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
+ if(rule.storage||record.storageParentId){
+  const root=record.storageParentId??e.id;
+  const storage=own.economy?.storages.find(s=>s.id===root);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" pól","cmd:storage");for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
 
-  button("ui:expand","Rozbuduj",()=>send({type:"expand-storage",building:e.id}),own.stock.wood<STORAGE_MODULE_COST.wood||own.stock.stone<STORAGE_MODULE_COST.stone,undefined,shortageMessage(storageExpansionCost,own.stock),storageExpansionCost);
+  button("ui:expand","Dostaw magazyn",()=>send({type:"expand-storage",building:root}),own.stock.wood<STORAGE_MODULE_COST.wood||own.stock.stone<STORAGE_MODULE_COST.stone,undefined,shortageMessage(storageExpansionCost,own.stock),storageExpansionCost);
  }
  if(record.type==="market"){
   const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · "+r.buyPrice+"/"+r.sellPrice;control.append(option);}control.value=ui.resource;if(!control.value)control.selectedIndex=0;control.className="session-market-resource";const marketControls=document.createElement("div");marketControls.className="session-market-controls";marketControls.append(control);panel.prepend(marketControls);controls.push(marketControls);

@@ -34,7 +34,7 @@ export class SessionWorld {
   else if(rule?.production||type==="market"||type==="ox-tether")e=createProductionBuilding(parent,type as LogisticsBuildingType,index,x,y,team);
   else if(["hovel","chapel","church","cathedral","inn","good","bad","mercenary-camp"].includes(type))e=createTownBuilding(parent,type as TownBuildingType,index,x,y,team);
   else return;
-  e.id=id;e.group.label=id;e.team=team;e.structureType=record.kind==="building"?type:undefined;e.health=record.hp;e.maxHealth=record.maxHp;
+  e.id=id;e.group.label=id;e.team=team;e.storageParentId=record.storageParentId;e.structureType=record.kind==="building"?type:undefined;e.health=record.hp;e.maxHealth=record.maxHp;
   if(record.type==="lord")e.lordSide=team;
   if(e.kind==="building"&&!e.fortificationKind){
    const width=record.width??record.size,height=record.height??record.size,g=this.world.grid;

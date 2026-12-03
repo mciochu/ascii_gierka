@@ -73,6 +73,7 @@ export interface GameEntity {
   footprintRow?: number;
   footprintWidth?: number;
   footprintLayout?:string;
+  storageParentId?:string;
   /** Renderer-only roof height used by picking and selection overlays. */
   visualGarrisonHeight?:number;
   /** Exact client-side geometry, including decorative compound parts and variants. */

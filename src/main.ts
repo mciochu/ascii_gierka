@@ -1,9 +1,9 @@
 import {referenceLocalCells} from "./engine/building-reference.ts";
 import {DEFAULT_INPUT_SETTINGS,INPUT_SETTINGS_KEY,INPUT_THRESHOLDS,TouchGesture,isDoubleTap,keyboardActions,normalizeInputSettings,pointDistance,remapKey,type InputPoint,type InputSettings} from "./ui/game-input";
 import {buildingNotices,type BuildingNotice} from "./ui/building-status";
-import {buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
+import {storageExpansionCost,buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
 import {renderCost} from "./ui/cost-display";
-import {validateBuild,wallLine} from "./engine/construction";
+import {validateBuild,validateStorageExpansion,wallLine} from "./engine/construction";
 import {canWorkMoat} from "./engine/warfare";
 import {CombatSpatialIndex} from "./engine/unit-ai";
 import {takeGameRuntime,type ChatMessage} from "./runtime/game-runtime";
@@ -271,9 +271,14 @@ function allSelected(): GameEntity[] {
 function selectedUnits(): GameEntity[] {
   return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player" && entity.unitClass!=="dogs");
 }
+let selectedStorageParentId:string|null=null;
+function placementPrice(id:string){return selectedStorageParentId?storageExpansionCost:buildingCost(id)??{};}
+function placementSize(id:string){const root=selectedStorageParentId&&replicatedWorld.find(selectedStorageParentId),rule=MATCH_BUILDINGS[sessionBuildingId(id)];return root?{width:root.footprintWidth??rule.width,height:root.footprintHeight??rule.height}:rule??buildingFootprintForId(id);}
+function placementCommand(point:{x:number;y:number}):MatchCommand{return selectedStorageParentId?{type:"expand-storage",building:selectedStorageParentId,...point}:{type:"build",building:sessionBuildingId(selectedBuildItemId!),...point};}
 function previewValidation(itemId:string,point:{x:number;y:number}){
  const p=sessionState.players[sessionState.self]!;
- return validateBuild(world.grid,entities,{team:"player",stock:p.stock,worksites:p.economy?.worksites??[],paused:sessionState.paused},scenarioHunting(scenario),sessionBuildingId(itemId),point.x,point.y);
+ const own={team:"player" as const,stock:p.stock,worksites:p.economy?.worksites??[],paused:sessionState.paused};
+ return selectedStorageParentId?validateStorageExpansion(world.grid,entities,own,selectedStorageParentId,point.x,point.y):validateBuild(world.grid,entities,own,scenarioHunting(scenario),sessionBuildingId(itemId),point.x,point.y);
 }
 
 
@@ -298,7 +303,7 @@ function syncBuildPreviewFootprint(
 
 function buildPreviewFootprint(itemId:string,point:{x:number;y:number}):FootprintPlacement|null{
  const tile=worldToCell(world.grid,point);if(!tile)return null;
- const rule=MATCH_BUILDINGS[sessionBuildingId(itemId)],size=rule??buildingFootprintForId(itemId),width=size.width,height=size.height;
+ const size=placementSize(itemId),width=size.width,height=size.height;
  const col=tile.col-Math.floor((width-1)/2),row=tile.row-Math.floor((height-1)/2),cells=[];
  const mask=size.referenceId?referenceLocalCells(size.referenceId):Array.from({length:width*height},(_,i)=>({x:i%width,y:Math.floor(i/width)}));
  for(const c of mask)if(worldPositionForCell(world.grid,col+c.x,row+c.y))cells.push({col:col+c.x,row:row+c.y});
@@ -374,7 +379,7 @@ function setMode(next: ToolMode): void {
   }
   const wasBuilding=mode==="build";mode = next;
   if(next!=="build")clearTouchBuild();
-  if(wasBuilding&&next!=="build"){selectedBuildItemId=null;placementReason="";placementCount=1;renderBuildCategory();}
+  if(wasBuilding&&next!=="build"){selectedStorageParentId=null;selectedBuildItemId=null;placementReason="";placementCount=1;renderBuildCategory();}
   buildPreviewLayer.visible = mode === "build" && (!lastTouchInput || !!touchBuild);
   if (buildPreviewLayer.visible && lastBuildPreviewClient) {
     updateBuildPreview(lastBuildPreviewClient.x, lastBuildPreviewClient.y);
@@ -458,10 +463,10 @@ function renderBuildCategory(): void {
 
 let placementReason="",placementCount=1;
 function renderPlacementPanel():void{
- const id=selectedBuildItemId;if(!id)return;const item=findBuildItem(id),rule=MATCH_BUILDINGS[sessionBuildingId(id)],price=buildingCost(id)??{};
+ const id=selectedBuildItemId;if(!id)return;const item=findBuildItem(id),rule=placementSize(id),price=placementPrice(id);
  contextContent.classList.remove("build-catalog","orders-inspector","building-inspector");contextContent.classList.add("build-placement");buildPager.hidden=true;
- contextTitle.textContent=item?.name??id;contextSubtitle.textContent="Budowanie · "+(rule?(rule.width+" × "+rule.height+" pól"):"Ulepszenie");
- const header=document.createElement("div");header.className="placement-heading";header.append(createActionIcon(id));const desc=document.createElement("span");desc.textContent=item?.note??"Wskaż pole na mapie.";header.append(desc);
+ contextTitle.textContent=(selectedStorageParentId?"Rozbudowa · ":"")+(item?.name??id);contextSubtitle.textContent="Budowanie · "+(rule?(rule.width+" × "+rule.height+" pól"):"Ulepszenie");
+ const header=document.createElement("div");header.className="placement-heading";header.append(createActionIcon(id));const desc=document.createElement("span");desc.textContent=selectedStorageParentId?"Wskaż wolne miejsce przylegające bokiem do magazynu.":item?.note??"Wskaż pole na mapie.";header.append(desc);
  const cancel=document.createElement("button");cancel.type="button";cancel.textContent="Anuluj";cancel.onclick=()=>{setMode("select");};header.append(cancel);
  lastCostKey="";const costs=document.createElement("div");costs.id="placement-cost";renderCost(costs,price,sessionState.players[sessionState.self]!.stock,true);
  const confirm=document.createElement("button");confirm.id="confirm-touch-build";confirm.type="button";confirm.hidden=!touchBuild;
@@ -472,7 +477,7 @@ let lastCostKey="";
 function refreshBuildCosts(){
  const stock=sessionState.players[sessionState.self]!.stock;
  if(contextContent.classList.contains("build-placement")&&selectedBuildItemId){
- const cost=buildingCost(selectedBuildItemId)??{},element=document.querySelector<HTMLElement>("#placement-cost"),status=document.querySelector<HTMLElement>("#placement-reason");const key=JSON.stringify([selectedBuildItemId,placementCount,stock]);
+ const cost=placementPrice(selectedBuildItemId),element=document.querySelector<HTMLElement>("#placement-cost"),status=document.querySelector<HTMLElement>("#placement-reason");const key=JSON.stringify([selectedBuildItemId,placementCount,stock]);
  if(element&&key!==lastCostKey){renderCost(element,cost,stock,true,placementCount);lastCostKey=key;}
  const message=[placementCount>1?"Plan: "+placementCount+" pól · zasoby na "+affordableCount(cost,stock,placementCount):"",shortageMessage(cost,stock,placementCount),placementReason].filter(Boolean).join(" · ")||"Wybierz pole · dostępnych: "+affordableCount(cost,stock);
  if(status&&status.textContent!==message)status.textContent=message;
@@ -480,7 +485,7 @@ function refreshBuildCosts(){
  for(const b of contextContent.querySelectorAll<HTMLButtonElement>("[data-build-id]")){const price=buildingCost(b.dataset.buildId!)??{},cost=b.querySelector<HTMLElement>(".cost-strip"),key=JSON.stringify(Object.keys(price).map(k=>stock[k as Resource]));if(cost&&b.dataset.stockKey!==key){b.dataset.stockKey=key;renderCost(cost,price,stock);const lack=shortageMessage(price,stock);b.classList.toggle("cost-blocked",!!lack);const item=findBuildItem(b.dataset.buildId!);b.title=[item?.name,costText(price),lack,item?.note].filter(Boolean).join(" · ");b.setAttribute("aria-label",b.title);}}
  }
 }
-function selectBuildItem(itemId: string): void {
+function selectBuildItem(itemId: string,storageParentId:string|null=null): void {
   if(!supportedBuild(itemId)){setStatus("Ta mechanika nie jest jeszcze dostępna we wspólnym silniku.");return;}
   const item = findBuildItem(itemId);
   if (!item) return;
@@ -489,14 +494,14 @@ function selectBuildItem(itemId: string): void {
     return;
   }
   selectedIds.clear();selectionOverlay.setSelection([]);
-  clearTouchBuild();placementReason="";placementCount=1;selectedBuildItemId = itemId;
+  clearTouchBuild();placementReason="";placementCount=1;selectedStorageParentId=storageParentId;selectedBuildItemId = itemId;
   if (!item.implemented) {
     setMode("select");
     setStatus(item.name + ": " + (item.note ?? "Mechanika nie jest jeszcze dostępna."));
     return;
   }
   setMode("build");renderPlacementPanel();
-  setStatus([item.name,costText(buildingCost(itemId)??{}),shortageMessage(buildingCost(itemId)??{},sessionState.players[sessionState.self]!.stock)||"Wybierz odpowiednie pole na mapie."].join(" · "));
+  setStatus([item.name,costText(placementPrice(itemId)),shortageMessage(placementPrice(itemId),sessionState.players[sessionState.self]!.stock)|| (storageParentId?"Dostaw do istniejącego magazynu.":"Wybierz odpowiednie pole na mapie.")].join(" · "));
 }
 
 function setResources(): void {
@@ -807,7 +812,7 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
   if(lastClick&&lastClick.id!==entity?.id)lastClick=null;
 
   if (mode === "build") {
-    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId)){const v=previewValidation(selectedBuildItemId,point);if(!v.ok){setStatus(v.reason);placementReason=v.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();return;}void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),x:point.x,y:point.y},additive);}return;
+    if(selectedBuildItemId&&supportedBuild(selectedBuildItemId)){const v=previewValidation(selectedBuildItemId,point);if(!v.ok){setStatus(v.reason);placementReason=v.reasons.filter(r=>!r.startsWith("Brakuje:")).join(" · ");refreshBuildCosts();return;}void sendCommand(placementCommand(point),additive);}return;
 }
   if (mode === "demolish") {
     demolishAt(point.x, point.y);
@@ -992,7 +997,7 @@ function commitTouchBuild(): void {
   if(!selectedBuildItemId)return;
   const validation=previewValidation(selectedBuildItemId,worldPoint);
   if(!validation.ok){setStatus(validation.reason);return;}
-  void sendCommand({type:"build",building:sessionBuildingId(selectedBuildItemId),...worldPoint});
+  void sendCommand(placementCommand(worldPoint));
 }
 
 function cancelInput(): void {
@@ -2140,8 +2145,11 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
 }
 async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>{
  if(gameRuntime.closed||paused)return;
+ if(command.type==="expand-storage"&&(command.x===undefined||command.y===undefined)){
+  const parent=replicatedWorld.records.get(command.building);if(parent?.side===sessionState.self&&MATCH_BUILDINGS[parent.type]?.storage)selectBuildItem(parent.type,parent.id);return;
+ }
  if(pendingCommands>=64){setStatus("Kolejka rozkazów jest pełna.");return;}
- const placing=command.type==="build"||command.type==="build-line";
+ const placing=command.type==="build"||command.type==="build-line"||command.type==="expand-storage";
  if(placing&&pendingPlacement)return;
  if(placing)pendingPlacement=true;
  const placementTool=selectedBuildItemId;
@@ -2155,7 +2163,7 @@ async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>
     if(command.type==="build-line"){
       const built=next.entities.filter(e=>e.side===next.self&&e.type===command.building&&!before!.has(e.id)).length;
       setStatus("Wzniesiono "+built+" pól · "+costText(Object.fromEntries(Object.entries(buildingCost(command.building)??{}).map(([k,n])=>[k,n*built]))));
-    }else if(command.type==="build")setStatus("Wzniesiono budynek.");
+    }else if(command.type==="build"||command.type==="expand-storage")setStatus(command.type==="expand-storage"?"Dostawiono pełny moduł magazynu.":"Wzniesiono budynek.");
     else if(command.type==="recruit")setStatus("Zrekrutowano: "+next.entities.filter(e=>e.side===next.self&&e.type===command.unit&&!before!.has(e.id)).length);
     else setStatus("Rozkaz przyjęty.");
     if(placing&&!repeatBuild&&mode==="build"&&selectedBuildItemId===placementTool)setMode("select");

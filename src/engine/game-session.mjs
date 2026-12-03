@@ -6,7 +6,7 @@ import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeF
 import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
-import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,findProductionSource,wallLine} from "./construction.ts";
+import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,validateStorageExpansion,footprintsTouch,findProductionSource,wallLine} from "./construction.ts";
 import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
 import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
@@ -38,12 +38,6 @@ const has=(obj,key)=>typeof key==="string"&&Object.hasOwn(obj,key);
 const isBridge=e=>e.type==="bridge"||e.type==="drawbridge";
 const sameCell=(a,b)=>a.gridCol===b.gridCol&&a.gridRow===b.gridRow;
 const publicStock=Object.fromEntries(Object.keys(createMatchStock()).map(id=>[id,0]));
-function footprintsTouch(a,b){
- const ax=a.footprintCol+a.footprintWidth,ay=a.footprintRow+a.footprintHeight;
- const bx=b.footprintCol+b.footprintWidth,by=b.footprintRow+b.footprintHeight;
- return (ax===b.footprintCol||bx===a.footprintCol)&&Math.max(a.footprintRow,b.footprintRow)<Math.min(ay,by)||
-  (ay===b.footprintRow||by===a.footprintRow)&&Math.max(a.footprintCol,b.footprintCol)<Math.min(ax,bx);
-}
 export class MatchError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 const fail=(msg,status)=>{throw new MatchError(msg,status);};
 const baseGrids=new Map();
@@ -238,8 +232,8 @@ export function createGameSession(players,now=0,options={}){
    if(storage){
     const disconnected=disconnectedModules(find(e.storageParentId),e.id);
     for(const module of disconnected){releaseBuildingFootprint(grid,module);entities.delete(module.id);}
-    const count=1+disconnected.length;
-    storage.capacitySlots=Math.max(DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-count*STORAGE_MODULE_CAPACITY);storage.moduleCount=Math.max(0,storage.moduleCount-count);
+    const count=1+disconnected.length,slots=[e,...disconnected].reduce((n,m)=>n+(m.storageModuleSlots??STORAGE_MODULE_CAPACITY),0);
+    storage.capacitySlots=Math.max(DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-slots);storage.moduleCount=Math.max(0,storage.moduleCount-count);
     // A destroyed extension loses only goods exceeding the remaining capacity.
     // Shipments remain on their carriers and will reserve space again.
     if(storageCommittedSlots(storage)>storage.capacitySlots)delete storage.reservations;
@@ -280,29 +274,17 @@ export function createGameSession(players,now=0,options={}){
  function civiliansOnTile(tile){
   return sides.some(s=>!s.eliminated&&s.economy.villagers.some(v=>worldToCell(grid,v)===tile));
  }
- function expandWarehouse(s,parent){
+ function expandWarehouse(s,parent,x,y){
   const storage=s.economy.logistics.storages.find(o=>o.id===parent?.id);
-  if(!parent||parent.side!==s.side||!storage)fail("Wymagany własny magazyn.",403);
-  if(owned(s.side,"building").length>=rules.maxBuildings)fail("Limit budynków.");
-  const shortage=shortageMessage(storageExpansionCost,availableStock(s));if(shortage)fail(shortage);
-  const anchors=[parent,...owned(s.side,"building").filter(e=>e.storageParentId===parent.id)];
-  let placement;
-  for(const a of anchors){
-   for(let dy=-2;dy<=a.footprintHeight&&!placement;dy++)for(let dx=-2;dx<=a.footprintWidth&&!placement;dx++){
-    if(!((dx===-2||dx===a.footprintWidth)&&dy>=0&&dy<=a.footprintHeight-2||(dy===-2||dy===a.footprintHeight)&&dx>=0&&dx<=a.footprintWidth-2))continue;
-    const candidate=resolveFootprintPlacement(grid,a.footprintCol+dx,a.footprintRow+dy,{width:2,height:2});
-    if(candidate&&candidate.col===a.footprintCol+dx&&candidate.row===a.footprintRow+dy&&!unitInsideFootprint(grid,[...entities.values()],candidate)&&
-      candidate.cells.every(cell=>!civiliansOnTile(tileAt(grid,cell.col,cell.row))))placement=candidate;
-   }
-   if(placement)break;
-  }
-  if(!placement)fail("Brak wolnej krawędzi magazynu.");
-  const type=storage.type+"-module",rule=MATCH_BUILDINGS[type];
-  const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:2,width:2,height:2,storageParentId:parent.id});
+  if(!parent||parent.side!==s.side||!storage||parent.hp<=0)fail("Wymagany własny magazyn.",403);
+  const civilians=sides.flatMap(p=>p.eliminated?[]:p.economy.villagers);
+  const v=validateStorageExpansion(grid,[...entities.values()],{team:teamOf(s.side),stock:availableStock(s),worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory,civilians},parent.id,x,y);
+  if(!v.ok)fail(v.reason);
+  const placement=v.footprint,type=storage.type+"-module",rule=MATCH_BUILDINGS[type];
+  const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:Math.max(placement.width,placement.height),width:placement.width,height:placement.height,storageParentId:parent.id,storageModuleSlots:DEFAULT_STORAGE_CAPACITY});
   if(!reserveBuildingFootprint(grid,e,placement))fail("Pole zajęte.");
   if(!spendConstruction(s.economy,{...storageExpansionCost,gold:0})){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
-  // WASM operations reconcile the economy object; resolve the live storage again.
-  expandStorage(s.economy.logistics.storages.find(o=>o.id===parent.id));entities.set(e.id,e);s.buildHistory.push(e.id);refreshEconomy(s);
+  expandStorage(s.economy.logistics.storages.find(o=>o.id===parent.id),e.storageModuleSlots);entities.set(e.id,e);s.buildHistory.push(e.id);refreshEconomy(s);
  }
  function demolish(s,b,ratio){
   if(!b||b.side!==s.side||b.kind!=="building"||b.hp<=0||b.type==="keep")fail("Nie można rozebrać tej budowli.",403);
@@ -314,8 +296,9 @@ export function createGameSession(players,now=0,options={}){
   if(b.storageParentId){
    const parent=plan.storages.find(o=>o.id===b.storageParentId);
    if(disconnectedModules(find(b.storageParentId),b.id).length)fail("Najpierw usuń dalsze moduły magazynu.");
-   if(!parent||storageCommittedSlots(parent)>parent.capacitySlots-STORAGE_MODULE_CAPACITY)fail("Najpierw opróżnij dodatkowe pola magazynu.");
-   parent.capacitySlots-=STORAGE_MODULE_CAPACITY;
+   const slots=b.storageModuleSlots??STORAGE_MODULE_CAPACITY;
+   if(!parent||storageCommittedSlots(parent)>parent.capacitySlots-slots)fail("Najpierw opróżnij dodatkowe pola magazynu.");
+   parent.capacitySlots-=slots;
   }
   const rule=MATCH_BUILDINGS[b.type],eligible=(s.buildHistory??[]).includes(b.id);
   if(eligible)for(const resource of ["wood","stone"]){
@@ -501,7 +484,7 @@ export function createGameSession(players,now=0,options={}){
    for(const builder of crew){orderStop(builder);builder.siegeJobId=machine.id;}
    machine.siegeBuildRemaining=spec.seconds;machine.siegeEngineerIds=crew.map(builder=>builder.id);refreshEconomy(s);return;
   }
-  if(c.type==="expand-storage"){expandWarehouse(s,find(c.building));return;}
+  if(c.type==="expand-storage"){expandWarehouse(s,find(c.building),c.x,c.y);return;}
   if(c.type==="undo-build"){const id=s.buildHistory?.at(-1);if(!id)fail("Brak budowy do cofnięcia.");demolish(s,find(id),1);return;}
   if(c.type==="build-line"){
    if(!["wall-high","wall-low","crenellations","moat-plan"].includes(c.building))fail("Niedozwolony typ ciągu budowli.");
@@ -591,7 +574,7 @@ export function createGameSession(players,now=0,options={}){
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,storageModuleSlots,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,storageModuleSlots,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
  }
  function checkpoint(){
   const base=baseGridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId","structureHeight","campfireOwner","keepEntranceId"];
@@ -691,7 +674,8 @@ function validateCheckpoint(raw,scenario){
  const ids=new Set(),entityById=new Map();
  for(const e of cp.entities){
   if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||!integer(e.side)||e.side>=cp.sides.length||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==teamOf(e.side))invalid();
-  if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();ids.add(e.id);entityById.set(e.id,e);
+  if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();
+  if(e.storageModuleSlots!==undefined&&(!e.storageParentId||e.storageModuleSlots!==DEFAULT_STORAGE_CAPACITY))invalid();ids.add(e.id);entityById.set(e.id,e);
  }
  for(const e of cp.entities){
   if(e.patrol!==undefined&&(e.patrol!==true||e.kind!=="unit"||!Array.isArray(e.movementOrders)||e.movementOrders.length!==2||!e.movementOrders.every(validPoint)))invalid();

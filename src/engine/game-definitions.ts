@@ -10,7 +10,7 @@ export const MATCH_MAP = {id:"frontier",name:"Zamek graniczny",size:200} as cons
 export type Resource = ResourceId|"gold"|"horse";
 export type Stock = Record<Resource,number>;
 export type Side=number;
-export const BUILD_LIMIT=70, BUILD_TERRITORY=650, UNIT_LIMIT=100;
+export const BUILD_LIMIT=70, BUILD_TERRITORY=650, UNIT_LIMIT=500;
 export function canonicalBuildingId(id:string):string{return id==="mercenary-post"?"mercenary-camp":id==="good-things"?"good":id==="bad-things"?"bad":id;}
 export interface NetBuildingRule {
  name:string;glyph:string;wood:number;stone:number;gold:number;hp:number;size:number;width:number;height:number;referenceId?:string;

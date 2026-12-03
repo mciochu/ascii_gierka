@@ -305,3 +305,17 @@ test("400 soldiers enter and occupy every legal cell of the keep and both tower 
   assert.ok(units.every(u=>u.platformId===p.id&&!u.platformTravel),type);
  }
 });
+
+test("shared session accepts 400 selected units, enters keep and spreads them over the roof",()=>{
+ const s0=fresh(),cp=s0.checkpoint(),keep=cp.entities.find(e=>e.side===0&&e.type==="keep"),p=buildingPlatform(keep),template=cp.entities.find(e=>e.side===0&&e.type==="archers");
+ const ids=[];
+ for(let i=0;i<400;i++){const id="e"+(++cp.serial);ids.push(id);cp.entities.push({...structuredClone(template),id,x:p.approach.x,y:p.approach.y,stance:"stand-ground"});}
+ const s=restoreGameSession(cp,0),goal=p.cells[0];
+ s.command(0,{type:"garrison",ids,building:keep.id,point:goal});
+ for(let i=1;i<=55;i++)s.advance(i*100,["a","b"]);
+ const after=s.checkpoint().entities.filter(u=>ids.includes(u.id));
+ assert.equal(after.length,400);assert.ok(after.every(u=>u.platformId===p.id&&!u.platformTravel));
+ const counts=new Map();for(const u of after){const k=Math.floor(u.x/25)+":"+Math.floor(u.y/25);counts.set(k,(counts.get(k)??0)+1);}
+ assert.equal(counts.size,p.cells.length);assert.ok(Math.max(...counts.values())-Math.min(...counts.values())<=1);
+ assert.deepEqual(restoreGameSession(s.checkpoint(),5500).snapshot(0),s.snapshot(0));
+});

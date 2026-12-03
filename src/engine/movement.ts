@@ -177,23 +177,37 @@ export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units
  const col=clamp(Math.floor(target.x/grid.tileWidth),0,grid.columns-1),row=clamp(Math.floor(target.y/grid.tileHeight),0,grid.rows-1);
  const left=clamp(col-Math.floor((cols-1)/2),0,grid.columns-cols),top=clamp(row-Math.floor((rows-1)/2),0,grid.rows-rows);
  const cx=left+(cols-1)/2,cy=top+(rows-1)/2;
- const slots:WorldPoint[]=[];
- // Expand the rectangle only when terrain or map edges require extra cells.
- // Visit each cell at most once; deterministic tie-breaks are independent of input order.
- const maxRing=Math.max(left,top,grid.columns-left-cols,grid.rows-top-rows);
- for(let ring=0;ring<=maxRing&&slots.length<n;ring++){
-  const candidates:{col:number;row:number}[]=[];
-  const x0=Math.max(0,left-ring),x1=Math.min(grid.columns-1,left+cols-1+ring),y0=Math.max(0,top-ring),y1=Math.min(grid.rows-1,top+rows-1+ring);
+ // Start on the clicked cell, or its nearest walkable neighbour. A compact
+ // connected flood fills the rectangle first, then expands around obstacles.
+ // Thus a formation never assigns a destination on the opposite side of a
+ // sealed wall just because it falls inside the desired square.
+ type Cell={col:number;row:number};
+ let seed:Cell|undefined;
+ for(let r=0;r<Math.max(grid.columns,grid.rows)&&!seed;r++){
+  const candidates:Cell[]=[];
   const add=(x:number,y:number)=>{if(tileAt(grid,x,y)?.walkable)candidates.push({col:x,row:y});};
-  if(ring===0){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)add(x,y);}
+  if(!r)add(col,row);
   else{
-   const north=top-ring,south=top+rows-1+ring,west=left-ring,east=left+cols-1+ring;
-   if(north>=0)for(let x=x0;x<=x1;x++)add(x,north);
-   if(south<grid.rows)for(let x=x0;x<=x1;x++)add(x,south);
-   for(let y=Math.max(y0,north+1);y<=Math.min(y1,south-1);y++){if(west>=0)add(west,y);if(east<grid.columns)add(east,y);}
+   for(let x=Math.max(0,col-r);x<=Math.min(grid.columns-1,col+r);x++){add(x,row-r);add(x,row+r);}
+   for(let y=Math.max(0,row-r+1);y<=Math.min(grid.rows-1,row+r-1);y++){add(col-r,y);add(col+r,y);}
   }
-  candidates.sort((a,b)=>(a.col-cx)**2+(a.row-cy)**2-((b.col-cx)**2+(b.row-cy)**2)||a.row-b.row||a.col-b.col);
-  for(const p of candidates){slots.push(worldPositionForCell(grid,p.col,p.row)!);if(slots.length===n)break;}
+  candidates.sort((a,b)=>(a.col-col)**2+(a.row-row)**2-((b.col-col)**2+(b.row-row)**2)||a.row-b.row||a.col-b.col);
+  seed=candidates[0];
+ }
+ if(!seed)return [];
+ const ring=(p:Cell)=>Math.max(0,left-p.col,p.col-(left+cols-1),top-p.row,p.row-(top+rows-1));
+ const compare=(a:Cell,b:Cell)=>ring(a)-ring(b)||((a.col-cx)**2+(a.row-cy)**2)-((b.col-cx)**2+(b.row-cy)**2)||a.row-b.row||a.col-b.col;
+ const heap:Cell[]=[],seen=new Set<number>(),slots:WorldPoint[]=[];
+ const push=(p:Cell)=>{
+  const key=p.row*grid.columns+p.col;if(seen.has(key)||!tileAt(grid,p.col,p.row)?.walkable)return;
+  seen.add(key);let i=heap.length;heap.push(p);
+  while(i>0){const parent=(i-1)>>1;if(compare(heap[parent]!,p)<=0)break;heap[i]=heap[parent]!;i=parent;}heap[i]=p;
+ };
+ const pop=()=>{const first=heap[0]!,last=heap.pop()!;if(heap.length){let i=0;while(i*2+1<heap.length){let child=i*2+1;if(child+1<heap.length&&compare(heap[child+1]!,heap[child]!)<0)child++;if(compare(last,heap[child]!)<=0)break;heap[i]=heap[child]!;i=child;}heap[i]=last;}return first;};
+ push(seed);
+ while(heap.length&&slots.length<n){
+  const p=pop();slots.push(worldPositionForCell(grid,p.col,p.row)!);
+  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){const x=p.col+dx,y=p.row+dy;if(x>=0&&y>=0&&x<grid.columns&&y<grid.rows)push({col:x,row:y});}
  }
  if(!slots.length)return [];
  // Ground and elevated surfaces use the same assignment. Sort by rows then

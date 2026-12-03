@@ -9,3 +9,5 @@ Doorway entry is an atomic vertical connection (existing keep behavior); walls r
 Future: additional levels in one building require IDs per floor and explicit links, not another movement engine; the current adapter uses the first declared platform per structure. Future ramps or bridges should define explicit portal geometry instead of the current footprint-side inference. No sprite or UI redesign.
 
 The per-entity platform geometry, local deck grid, shared side topology and pairwise portals are cached. Topology is rebuilt only when a platform is added, removed, moved or changes geometry/owner. Compatibility exports with old keep-specific names forward to the generic picker.
+
+Formations choose a connected component of the clicked walkable cell, prioritizing the desired square and expanding around obstructions. They cannot accidentally allocate cells across a sealed wall. The shared per-player unit limit is now 500 (formerly 100); 400 selected soldiers are tested in the authoritative game session. Population and resource requirements are unchanged.

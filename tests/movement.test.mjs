@@ -138,3 +138,11 @@ test("insufficient walkable space uses every cell before sharing overflow",()=>{
  const slots=formationDestinations(g,army,center(g,1,1));
  assert.equal(slots.length,8);assert.equal(new Set(slots.map(s=>s.point.x+":"+s.point.y)).size,2);assert.ok(slots.every(s=>worldToCell(g,s.point).walkable));
 });
+
+test("formations do not scatter slots across a sealed wall",()=>{
+ const g=flat(32);for(let y=0;y<32;y++)tileAt(g,16,y).walkable=false;
+ const army=Array.from({length:100},(_,i)=>unit("u"+i,center(g,20,16)));
+ const slots=formationDestinations(g,army,center(g,17,16));
+ assert.equal(new Set(slots.map(s=>s.point.x+":"+s.point.y)).size,100);
+ assert.ok(slots.every(s=>worldToCell(g,s.point).col>16));
+});

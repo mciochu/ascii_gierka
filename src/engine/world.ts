@@ -53,6 +53,7 @@ export interface GameEntity {
   automaticAttack?: boolean;
   combatThinkCooldown?: number;
   combatRouteCooldown?: number;
+  combatRouteAttempts?: number;
   combatBlockedTargetId?: string;
   combatBlockedCooldown?: number;
   combatRouteGoal?: { x: number; y: number };

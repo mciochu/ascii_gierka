@@ -140,7 +140,7 @@ export function fairUnitOrder(units:readonly GameEntity[],frame:number):GameEnti
   const group=teams.get(unit.team);
   if(group)group.push(unit);else teams.set(unit.team,[unit]);
  }
- const groups=[...teams.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([,group])=>group.sort(compareCombatOrder));
+ const groups=[...teams.values()].map(group=>group.sort(compareCombatOrder)).sort((a,b)=>compareCombatOrder(a[0]!,b[0]!));
  if(groups.length<1)return [];
  const order:GameEntity[]=[];
  const max=Math.max(...groups.map(g=>g.length));
@@ -251,12 +251,17 @@ export function advanceBattle(context:BattleContext,deltaSeconds:number):GameEnt
         unit.stanceReturnTarget = undefined;
         if (!unit.moveTarget && unit.combatRouteCooldown === 0) {
           if(walkableSegment(grid,unit,unit.attackMoveTarget)){
+            if(unit.combatRouteAttempts)unit.combatRouteAttempts=undefined;
             if(distance(unit,unit.attackMoveTarget)<1e-6)unit.attackMoveTarget=undefined;
             else installRoute(unit,[unit.attackMoveTarget]);
           }else if(routeBudget>0){
             routeBudget--;
             unit.combatRouteCooldown=0.6;
-            setCombatRoute(grid,unit,unit.attackMoveTarget);
+            if(setCombatRoute(grid,unit,unit.attackMoveTarget))unit.combatRouteAttempts=undefined;
+            else{
+              unit.combatRouteAttempts=(unit.combatRouteAttempts??0)+1;
+              if(unit.combatRouteAttempts>=7)unit.attackMoveTarget=undefined;
+            }
           }
         }
       } else if (unit.stanceReturnTarget) {

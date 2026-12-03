@@ -53,7 +53,7 @@ export function createScenarioGrid(config:ScenarioConfig=DEFAULT_SCENARIO):World
   for(let dy=-26;dy<=26;dy++)for(let dx=-26;dx<=26;dx++){
    const col=centerCol+dx*start.dir,row=centerRow+dy;
    const tile=grid.tiles[row*grid.columns+col];if(!tile)continue;
-   const patch=(config.terrainVersion===1?legacyPatches:patches).find(p=>((dx*grid.tileWidth-p.dx)/p.rx)**2+((dy*grid.tileHeight-p.dy)/p.ry)**2<=1);
+   const patch=(config.id==="frontier-balanced"&&config.terrainVersion===1?legacyPatches:patches).find(p=>((dx*grid.tileWidth-p.dx)/p.rx)**2+((dy*grid.tileHeight-p.dy)/p.ry)**2<=1);
    const terrain=patch?.terrain??"sand";
    const buildable=terrain==="sand"||terrain==="oasis";
    Object.assign(tile,{terrain,elevation:0,walkable:true,buildable,naturalWalkable:true,naturalBuildable:buildable});

@@ -176,7 +176,7 @@ export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,
  * reservations. One cell per soldier whenever sufficient terrain is available.
  * A single soldier retains the exact (sub-cell) click. */
 export interface Formation {
- shape:"square"|"line"|"column"|"dispersed";
+ shape:"square"|"line"|"column"|"dispersed"|"defensive";
  face:WorldPoint;
 }
 
@@ -186,8 +186,8 @@ export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units
  const n=units.length,span=Math.ceil(Math.sqrt(n));
  const dx=(formation?.face.x??target.x)-target.x,dy=(formation?.face.y??target.y)-target.y;
  const horizontal=Math.abs(dx)>=Math.abs(dy);
- const depth=formation?.shape==="line"?Math.max(2,Math.ceil(span*.45)):formation?.shape==="column"?span*2:span;
- const width=formation?.shape==="line"||formation?.shape==="column"?(horizontal?depth:Math.ceil(n/depth)):span;
+ const depth=formation?.shape==="defensive"?Math.max(2,Math.ceil(span*.65)):formation?.shape==="line"?Math.max(2,Math.ceil(span*.45)):formation?.shape==="column"?span*2:span;
+ const width=formation?.shape==="line"||formation?.shape==="column"||formation?.shape==="defensive"?(horizontal?depth:Math.ceil(n/depth)):span;
  const cols=Math.min(grid.columns,width),rows=Math.min(grid.rows,Math.ceil(n/cols));
  const spread=formation?.shape==="dispersed"?2:1;
  const wanted=Math.min(grid.columns*grid.rows,spread===1?n:n*4);
@@ -235,12 +235,13 @@ export function formationDestinations<T extends WorldPoint>(grid:WorldGrid,units
  // Ground and elevated surfaces use the same assignment. Sort by rows then
  // columns to preserve spatial order, with stable IDs for coincident soldiers.
  const stable=(u:T)=>String((u as T&{id?:string}).id??"");
+ const origin=(u:T)=>(u as T&{combatOrder?:number}).combatOrder??0;
  const front=(p:WorldPoint)=>dx*p.x+dy*p.y;
  const spatial=(a:WorldPoint,b:WorldPoint)=>a.y-b.y||a.x-b.x;
  const preferred=spread===1?slots:slots.filter(p=>(Math.floor(p.x/grid.tileWidth)-col)%2===0&&(Math.floor(p.y/grid.tileHeight)-row)%2===0);
  const preferredSet=new Set(preferred);
  const selected=preferred.length>=n?preferred.slice(0,n):[...preferred,...slots.filter(p=>!preferredSet.has(p))].slice(0,n);
- const ordered=[...units].sort((a,b)=>(formation?role(a)-role(b)||front(b)-front(a):0)||spatial(a,b)||(stable(a)<stable(b)?-1:stable(a)>stable(b)?1:0));
+ const ordered=[...units].sort((a,b)=>(formation?role(a)-role(b)||front(b)-front(a):0)||spatial(a,b)||(formation?origin(a)-origin(b):0)||(stable(a)<stable(b)?-1:stable(a)>stable(b)?1:0));
  const points=selected.sort((a,b)=>(formation?front(b)-front(a):0)||spatial(a,b));
  // If a platform is smaller than the army, share cells only for the overflow.
  // No soldier is permanently rejected solely due to the size of a formation.

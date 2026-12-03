@@ -17,17 +17,17 @@ const townWorkers={chapel:1,church:1,cathedral:1,inn:1,well:1,"water-pot":1,apot
 
 export function planEconomy(w,a,profile,offer){
  const {side,stock,buildings,units,keep,threat,enemy,enemies,has,count,state}=w;
- const {economy,sites,stores,idle,vacancies,reserve,pressure,emergency,food,forecast,pending,cargo,trend}=a;
+ const {economy,sites,stores,idle,vacancies,reserve,pressure,emergency,food,forecast,pending,cargo,trend,shortages}=a;
  const preferences=profile.personality;
  const upkeep=60+preferences.economicFocus*8;
  const operational=s=>s.enabled!==false&&!/Brak źródła|Brak dostępnej drogi|nie ma drogi/.test(s.waitingReason??"");
  const stockSoon=r=>(stock[r]??0)+(pending[r]??0)+(cargo[r]??0);
  const canAfford=price=>price&&!shortageMessage(price,stock);
- const build=(type,priority,deps=[])=>{
+ const build=(type,priority,deps=[],reason)=>{
   const workers=PRODUCTION_RECIPES[type]?.workers??townWorkers[type]??0;
   if(workers>0&&idle<workers+Math.min(vacancies,2))return;
   const price=buildingCost(type);if(!price)return;
-  offer({type:"build",building:type},priority,"economy","build:"+type,{cost:price,depends:deps,workers});
+  offer({type:"build",building:type},priority,"economy","build:"+type,{cost:price,depends:deps,workers,reason});
  };
  const market=buildings.find(b=>b.type==="market");
  function trade(resource,direction,priority){
@@ -49,7 +49,8 @@ export function planEconomy(w,a,profile,offer){
    supply(recipe.input.resource,recipe.input.amount,priority+1,visited);
    if(!workerSite)return;
   }
-  if(!has(type))build(type,priority,recipe?.input?[recipe.input.resource]:[]);
+  if(!has(type))build(type,priority,recipe?.input?[recipe.input.resource]:[],
+   {kind:"supply",resource,target:minimum,available:stockSoon(resource),blocker:shortages[resource]?.cause});
   else if(recipe?.requiresOx&&workerSite&&!sites.some(s=>s.oxTetherFor===workerSite.id))build("ox-tether",priority+6);
   else if(!workerSite&&existing.some(s=>s.enabled===false)&&idle>0){
    const site=existing.find(s=>s.enabled===false);
@@ -65,18 +66,28 @@ export function planEconomy(w,a,profile,offer){
  if(economy.tax!=="none"&&(economy.popularity<60||emergency))offer({type:"set-tax",tax:"none"},91);
  else if(economy.tax==="none"&&economy.popularity>=75&&stock.gold<380&&!pressure)offer({type:"set-tax",tax:"low"},67);
  if(emergency&&economy.ration>0.5)offer({type:"set-ration",ration:.5},92);
+ else if(food>=Math.max(3,side.population*.25)&&economy.popularity<55&&economy.ration<1.5)offer({type:"set-ration",ration:1.5},90);
  else if(!pressure&&economy.ration<1)offer({type:"set-ration",ration:1},84);
  else if(!pressure&&food>side.population*3&&economy.popularity<68&&economy.ration===1)offer({type:"set-ration",ration:1.5},74);
- else if(pressure&&economy.ration>1)offer({type:"set-ration",ration:1},87);
+ else if(pressure&&economy.ration>1&&economy.popularity>=55)offer({type:"set-ration",ration:1},87);
 
  const housingPressure=side.housing-side.population<=3||vacancies>idle&&side.housing-side.population<=5;
  if(housingPressure&&!emergency)build("hovel",76+preferences.expansion*4);
  const hungry=pressure||!has("apple-orchard");
  if(hungry){
   const foodSites=sites.filter(s=>RESOURCE_DEFINITIONS[PRODUCTION_RECIPES[s.productionType]?.output.resource]?.food);
-  if(emergency&&idle<1&&!foodSites.some(s=>operational(s)&&s.workerIds.length)){
-   const release=sites.find(s=>s.enabled!==false&&s.workerIds.length&&s.productionType!=="woodcutter"&&!foodSites.includes(s));
-   if(release)offer({type:"set-worksite",building:release.id,enabled:false},93);
+  const readyFood=foodSites.some(s=>operational(s)&&s.workerIds.length>=s.requiredWorkers);
+  if(emergency&&!readyFood){
+   const starvingSite=foodSites.find(s=>s.enabled===false);
+   if(starvingSite)offer({type:"set-worksite",building:starvingSite.id,enabled:true},97);
+   const essential=s=>s.productionType==="woodcutter"||foodSites.includes(s)||["mill","wheat-farm"].includes(s.productionType);
+   const release=sites.find(s=>s.enabled!==false&&s.workerIds.length&&!essential(s));
+   if(release&&(idle<=Math.max(1,vacancies)||side.population<9)){
+    offer({type:"set-worksite",building:release.id,enabled:false},96);
+   }
+  }else if(!pressure&&idle>reserve+2){
+   const paused=sites.find(s=>s.enabled===false&&s.productionType&&stockSoon(productionOutput(s.productionType,s.outputVariant))<12);
+   if(paused)offer({type:"set-worksite",building:paused.id,enabled:true},50);
   }
   if(!stores.some(s=>s.store.type==="granary")||stores.some(s=>s.store.type==="granary"&&s.free>0)){
    if(!has("apple-orchard")||count("apple-orchard")<4&&foodSites.filter(s=>s.productionType==="apple-orchard"&&operational(s)).every(s=>s.workerIds.length))build("apple-orchard",emergency?95:89);
@@ -84,7 +95,13 @@ export function planEconomy(w,a,profile,offer){
    if(!has("dairy-farm"))build("dairy-farm",83);
   }
   if(idle>=3&&stock.wood>=45)supply("bread",Math.max(4,side.population),86);
-  if(forecast<side.population)trade("apples","buy",91);
+  if(forecast<side.population){
+   trade("apples","buy",91);
+   if(stock.gold<30){
+    const sale=Object.keys(RESOURCE_DEFINITIONS).find(r=>stock[r]>=({beer:10,bow:10,spear:10,stone:65,pitch:6,wood:70}[r]??Infinity));
+    if(sale)trade(sale,"sell",94);
+   }
+  }
  }
 
  const woodSites=sites.filter(s=>s.productionType==="woodcutter");
@@ -97,6 +114,10 @@ export function planEconomy(w,a,profile,offer){
  }
  if(!emergency&&stock.wood>=70&&!market)build("market",upkeep+(stock.gold<150?8:0));
  if(stock.wood>155&&stock.gold<240&&!emergency)trade("wood","sell",upkeep+4);
+ if(stock.gold<130&&!emergency){
+  const sale=["beer","bow","spear","pike","stone"].find(r=>stock[r]>= (r==="stone"?100:12));
+  if(sale)trade(sale,"sell",upkeep);
+ }
  if(!emergency&&(stock.stone<85||w.mode==="ai-castle"))supply("stone",100,threat.level?78:upkeep);
  if(stock.stone<25&&!emergency)trade("stone","buy",75);
  for(const entry of stores){
@@ -134,7 +155,7 @@ export function planEconomy(w,a,profile,offer){
  }
  if(w.mode==="ai-economy"||w.mode==="ai-castle"||!enemy)return;
  const enemyForts=enemies.filter(b=>b.side===enemy.side&&isFort(b));
- const siege=enemyForts.length>=2;
+ const siege=enemyForts.length>=2||enemies.some(b=>b.side===enemy.side&&b.type==="keep")&&w.tick>=3000;
  const desired=Math.min(w.maxUnits-1,Math.max(26,Math.round(side.housing*(.9+preferences.aggression)),threat.foes.length+8));
  const forces={};
  for(const unit of units)forces[armyRole(unit)]=(forces[armyRole(unit)]??0)+1;
@@ -159,8 +180,8 @@ export function planEconomy(w,a,profile,offer){
  }
  if(!has("bowyer")&&stock.wood>80)build("bowyer",59);
  if(!has("poleturner")&&stock.wood>85)build("poleturner",58);
- if(!siege||units.length<12)return;
- const machine=preferences.siegePreference>.7&&enemyForts.length>5?"trebuchet":"catapult";
+ if(!siege||units.length<9)return;
+ const machine=preferences.siegePreference>.7&&enemyForts.length>5?"trebuchet":enemyForts.some(b=>b.type.startsWith("gate-"))&&stock.gold<160?"ram":"catapult";
  const spec=SIEGE_MACHINES[machine],guild=buildings.find(b=>b.type==="engineer-guild");
  if(!guild){if(stock.gold>=180)build("engineer-guild",65);return;}
  if(enemyForts.some(b=>b.type==="wall-high")&&idle>reserve&&!units.some(u=>u.type==="laddermen")&&stock.gold>160){

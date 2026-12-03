@@ -17,7 +17,7 @@ import {createBattleProjectile} from "./battle.ts";
 import {createFireSystemState,serializeFireSystem} from "./fire-system.ts";
 import {getFearDamageMultiplier,getPopularityModifiers,TAX_RULES,setWorksiteEnabled,simulationCampfire,restoreFactionCampfire} from "./simulation.ts";
 import {specialSpec} from "./special-buildings.ts";
-import {createFactionSimulation,advanceSimulation,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,loseVillager,releaseInvalidStorageReservations} from "./simulation.ts";
+import {createFactionSimulation,advanceSimulation,assignAvailableWorkers,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,loseVillager,releaseInvalidStorageReservations} from "./simulation.ts";
 import {advanceCivilianWorld,arrangeCampfireResidents} from "./civilian-world.ts";
 import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,storageModuleCapacity,storageBuildCost,storageStacks,reconcileStorageSlots,expandStorage,storageUsedSlots,storageCommittedSlots,depositResource,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
 import {buildingCost,recruitCost,repairCost,siegeCost,shortageMessage} from "./action-costs.ts";
@@ -75,10 +75,10 @@ function coreEntity(e){
 }
 export function createGameSession(players,now=0,options={}){
  const scenario={...DEFAULT_SCENARIO,...options.scenario};
- if(scenario.id==="frontier-balanced")scenario.terrainVersion=options.checkpoint?.scenario?.terrainVersion??options.scenario?.terrainVersion??(options.checkpoint?1:2);
+ if(scenario.id==="frontier-balanced"||scenario.id==="ai-castle")scenario.terrainVersion=options.checkpoint?.scenario?.terrainVersion??options.scenario?.terrainVersion??(options.checkpoint?1:2);
  if(Array.isArray(players))scenario.participants=players.length;
  validateScenario(scenario);
- const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:BUILD_TERRITORY};
+ const rules={maxUnits:MAX_UNITS,maxBuildings:scenario.id==="ai-castle"&&scenario.terrainVersion===2?80:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:BUILD_TERRITORY};
  if(!Array.isArray(players)||(players.length<1||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od jednego do czterech różnych uczestników.");
  const battle=scenario.id==="battle-ai";
  if(isObserverScenario(scenario.id)&&players.some(p=>p.controller!=="ai"))fail("Symulacja wymaga uczestników sterowanych przez AI.");
@@ -156,14 +156,14 @@ export function createGameSession(players,now=0,options={}){
  if(!options.checkpoint)for(const {side} of sides){
   const {x,y,dir}=scenarioStarts(scenario)[side];
   const keep=buildingAt("keep",side,x,y,true);
-  const barracks=!economyOnly&&buildingAt("barracks",side,x-dir*275,y-275,true);
+  const barracks=!economyOnly&&buildingAt("barracks",side,x+dir*(castleOnly&&scenario.terrainVersion===2?300:-275),y-(castleOnly&&scenario.terrainVersion===2?410:275),true);
   if(!keep||!economyOnly&&!barracks)throw Error("Starting castle placement failed");
-  buildingAt("hovel",side,x-dir*150,y+125,true);
+  buildingAt("hovel",side,x-dir*(castleOnly&&scenario.terrainVersion===2?230:150),y+125,true);
   buildingAt("apple-orchard",side,x+dir*325,y+275,true);
   buildingAt("woodcutter",side,x-dir*240,y+200,true);
   buildingAt("stockpile",side,x-dir*250,y-230,true);
   buildingAt("granary",side,x+dir*230,y-230,true);
-  if(!economyOnly)buildingAt("armory",side,x+dir*200,y+245,true);
+  if(!economyOnly)buildingAt("armory",side,x+dir*(castleOnly&&scenario.terrainVersion===2?325:200),y+(castleOnly&&scenario.terrainVersion===2?95:245),true);
   const lord=spawn("lord",side,keep);
   if(!lord||!spawnOnPlatform(lord,keep,[...entities.values()]))throw Error("Starting lord platform placement failed");
   if(battle||stress){
@@ -418,6 +418,8 @@ export function createGameSession(players,now=0,options={}){
    if(s.economy.nextVillagerId!==nextVillagerId)arrangeCampfireResidents(s.economy,grid,[...entities.values()],v=>Number(v.id.replace("villager-",""))>=nextVillagerId);
    if(tick>=s.nextMarketTick){s.nextMarketTick=tick+50;if(owned(s.side,"building").some(e=>e.type==="market"))s.economy.gold=runMarketOrders(s.economy.logistics,s.economy.gold,s.marketOrders);}
    advanceCivilianWorld(s.economy,grid,STEP,{team:teamOf(s.side),entities:[...entities.values()],fireSystem,gathering});
+   if(tick%10===s.side&&s.economy.villagers.some(v=>v.status==="idle")&&
+      s.economy.worksites.some(w=>w.enabled!==false&&w.workerIds.length<w.requiredWorkers))assignAvailableWorkers(s.economy);
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
   const controllers=sides.filter(s=>s.ai&&!s.eliminated&&Object.values(s.ai.next).some(t=>t<=tick));
@@ -427,7 +429,7 @@ export function createGameSession(players,now=0,options={}){
    const first=Math.floor(tick/10)%controllers.length;
    for(let i=0;i<controllers.length;i++){
     const side=controllers[(first+i)%controllers.length];
-    advanceSessionAI({tick,side,mode:scenario.id,grid,spatial,entities:live,allUnits,hunting,maxUnits:rules.maxUnits,maxBuildings:rules.maxBuildings,
+    advanceSessionAI({tick,side,mode:scenario.id,scenario,grid,spatial,entities:live,allUnits,hunting,maxUnits:rules.maxUnits,maxBuildings:rules.maxBuildings,
      debug:options.aiDiagnostics,stock:availableStock(side),availableStock:()=>availableStock(side),
      fires:serializeFireSystem(fireSystem),sourceAvailable:(kind,p)=>nodes.available(kind,p,elapsed),
      execute:c=>{try{command(side.side,c);return {ok:true};}catch(error){if(error instanceof MatchError)return {ok:false,reason:error.message};throw error;}}
@@ -513,7 +515,7 @@ export function createGameSession(players,now=0,options={}){
    }
    if(c.type==="move"||c.type==="attack-move"||c.type==="patrol"){
     let accepted=0;
-    if(c.formation!==undefined&&(!c.formation||!["square","line","column","dispersed"].includes(c.formation.shape)||
+    if(c.formation!==undefined&&(!c.formation||!["square","line","column","dispersed","defensive"].includes(c.formation.shape)||
      !c.formation.face||!point(c.formation.face.x,c.formation.face.y)))fail("Nieprawidłowa formacja.");
     const role=u=>isSiegeMachine(u.type)?2:isRangedUnit(u)?1:0;
     for(const {unit,point} of formationDestinations(grid,units,c,c.formation,role)){

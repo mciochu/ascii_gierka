@@ -1,3 +1,4 @@
+import {stockpileBayAt} from "./storage-layout.ts";
 import type {GameEntity} from "./world.ts";
 import {specialSpec} from "./special-buildings.ts";
 import {fireCells,type FireSystemState} from "./fire-system.ts";
@@ -22,8 +23,12 @@ export function storageAccessPoints(grid:WorldGrid,storage:StorageBuilding,worke
   const relevant=stacks.filter(s=>!resources.size||resources.has(s.resource)).sort((a,b)=>order(a)-order(b));
   const targets=reservation?.direction==="output"?relevant.filter(s=>s.amount>(actual.find(a=>a.moduleId===s.moduleId&&a.slot===s.slot&&a.resource===s.resource)?.amount??0)+1e-8):reservation?.direction==="input"?relevant.slice(-1):relevant;
   for(const stack of targets){
-   const t=worldToCell(grid,stack);if(!t)continue;
-   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const c=tileAt(grid,t.col+dx!,t.row+dy!);if(c?.structureId===stack.moduleId)add(c.col,c.row);}
+   const m=modules.find(m=>m.id===stack.moduleId);if(!m)continue;
+   const col=Math.round(m.x/grid.tileWidth-m.width/2),row=Math.round(m.y/grid.tileHeight-m.height/2);
+   for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++){
+    if(stockpileBayAt(m.width,m.height,x,y)!==stack.slot)continue;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const c=tileAt(grid,col+x+dx!,row+y+dy!);if(c?.structureId===stack.moduleId)add(c.col,c.row);}
+   }
   }
   // Before an alternative reservation exists, test free modules as well.
   if(!reservation)for(const m of modules){const col=Math.round(m.x/grid.tileWidth-m.width/2),row=Math.round(m.y/grid.tileHeight-m.height/2);for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++)if(tileAt(grid,col+x,row+y)?.structureId===m.id)add(col+x,row+y);}

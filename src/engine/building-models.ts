@@ -1,3 +1,4 @@
+import {stockpileBaySize} from "./storage-layout.ts";
 /** Original, footprint-relative architectural models. No source sprites or simulation rules. */
 import {TILE_WIDTH,TILE_HEIGHT} from "./grid.ts";
 import type {BuildingGeometrySpec,BuildingSurface,BuildingSurfaceKind,Point3D} from "./building-geometry.ts";
@@ -180,8 +181,18 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
 
  case "stockpile":{
    // Storage contents are game state, not permanent decorative crates.
-   box(.025,.025,.975,.975,0,u*.045,S);
-   for(let j=0;j<7;j++)for(let i=0;i<7;i++)top(.04+i*.13,.04+j*.13,.04+(i+1)*.13,.04+(j+1)*.13,u*.045+.1,shade(S,((i*17+j*31)%17)-8));
+   // Flush, continuous floor with four recessed marked bays and a light cross.
+   const bay=stockpileBaySize(cols,rows),bx=bay.width/cols,by=bay.height/rows;
+   box(0,0,1,1,0,1,0x9c8767);
+   top(0,0,1,1,1.05,0xd4c19e,"foundation");
+   if(cols>=3&&rows>=3){
+    for(const x of [0,1-bx])for(const y of [0,1-by]){
+     top(x+.012,y+.012,x+bx-.012,y+by-.012,1.15,0x9e8968,"detail");
+     top(x+.035,y+.035,x+bx-.035,y+by-.035,1.2,0xb5a07b,"detail");
+    }
+    top(bx,0,1-bx,1,1.3,0xe2d2b2,"detail");
+    top(0,by,1,1-by,1.4,0xe2d2b2,"detail");
+   }
    break;}
 
  case "chapel":{

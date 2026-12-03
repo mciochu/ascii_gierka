@@ -1,3 +1,4 @@
+import {stockpileBaySize} from "./storage-layout.ts";
 /** Physical construction and registration rules shared by every game controller. */
 import type {GameEntity} from "./world.ts";
 type EntityState=Pick<GameEntity,"id"|"kind"|"x"|"y"|"health"|"team"|"fortificationKind"|"gridCol"|"gridRow"|"crenellated"|"structureType"|"footprintCol"|"footprintRow"|"footprintWidth"|"footprintHeight"|"storageParentId">;
@@ -203,8 +204,9 @@ export function stockpilePassagesTouch(a:{footprintCol?:number;footprintRow?:num
  if(!footprintsTouch(a,b))return false;
  const x=a.footprintCol!,y=a.footprintRow!,w=a.footprintWidth!,h=a.footprintHeight!,X=b.footprintCol!,Y=b.footprintRow!,W=b.footprintWidth!,H=b.footprintHeight!;
  if(Math.min(w,h,W,H)<3)return true; // legacy small module, external access
- if(x+w===X||X+W===x)return Math.max(y+1,Y+1)<Math.min(y+h-1,Y+H-1);
- return Math.max(x+1,X+1)<Math.min(x+w-1,X+W-1);
+ const A=stockpileBaySize(w,h),B=stockpileBaySize(W,H);
+ if(x+w===X||X+W===x)return Math.max(y+A.height,Y+B.height)<Math.min(y+h-A.height,Y+H-B.height);
+ return Math.max(x+A.width,X+B.width)<Math.min(x+w-A.width,X+W-B.width);
 }
 export function validateStorageExpansion(grid:WorldGrid,entities:readonly EntityState[],own:Parameters<typeof validatePlacement>[2],parentId:string,x:number,y:number):BuildValidation{
  const parent=entities.find(e=>e.id===parentId&&e.kind==="building"&&e.health>0&&e.team===own.team&&!!MATCH_BUILDINGS[e.structureType??""]?.storage);

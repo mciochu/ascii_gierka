@@ -1,3 +1,4 @@
+import {stockpileBayCenter} from "./storage-layout.ts";
 import { activeMap } from "../maps/active-map.ts";
 /** Physical storage, resource accounting, recipes and market for DOMINIUM. */
 import { marketQuote, RESOURCE_DEFINITIONS, type ResourceId, type StorageType } from "./economy-rules.ts";
@@ -388,7 +389,7 @@ export function storageStacks(storage:StorageBuilding,includeReserved=false):Sto
  const inventory=includeReserved?inventoryWithDeliveries(storage):storage.inventory;
  const result:StorageStack[]=[];
  if(storage.type==="stockpile"&&storage.layoutVersion===2){
-  const positions=modules.flatMap(m=>Array.from({length:m.capacity},(_,slot)=>({moduleId:m.id,slot,x:m.x+(slot%2?1:-1)*(m.width-1)*12.5,y:m.y+(slot>=2?1:-1)*(m.height-1)*12.5})));
+  const positions=modules.flatMap(m=>Array.from({length:m.capacity},(_,slot)=>({moduleId:m.id,slot,x:m.x+stockpileBayCenter(m.width,m.height,slot).x,y:m.y+stockpileBayCenter(m.width,m.height,slot).y})));
   const remaining={...inventory},used=new Set<string>();
   const address=(p:{moduleId:string;slot:number})=>p.moduleId+":"+p.slot;
   const place=(p:typeof positions[number],resource:ResourceId)=>{

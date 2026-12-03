@@ -1,3 +1,4 @@
+import {STOCKPILE_FOOTPRINT,stockpileAisle} from "./storage-layout.ts";
 import {activeBuildingLayout,referenceLocalCells} from "./building-reference.ts";
 import { KEEP_FOOTPRINT, spatialBuildingGeometry } from "./building-geometry.ts";
 import { specialSpec } from "./special-buildings.ts";
@@ -49,10 +50,12 @@ function buildingStem(id: string): string {
 
 /** Central Stronghold-style footprints, measured in 25-unit map cells. */
 export function buildingFootprintForId(id: string): BuildingFootprint {
+  if(id==="stockpile"||id==="stockpile-module")return {...STOCKPILE_FOOTPRINT};
   const reference=activeBuildingLayout(id);if(reference)return {width:reference.width,height:reference.height};
   return legacyBuildingFootprintForId(id);
 }
 export function buildingPlacementSpec(id:string):BuildingFootprint {
+  if(id==="stockpile"||id==="stockpile-module")return {...STOCKPILE_FOOTPRINT};
   return activeBuildingLayout(id)??legacyBuildingFootprintForId(id);
 }
 /** Frozen legacy rectangular dimensions, for old fixed-map templates. */
@@ -168,7 +171,7 @@ export function reserveBuildingFootprint(
     const stockpile=storage==="stockpile"||storage==="stockpile-module";
     const x=cell.col-placement.col,y=cell.row-placement.row;
     // Permanent four storage bays, walkable cross-shaped floor, no unit blockers.
-    const aisle=stockpile&&placement.width>=3&&placement.height>=3&& !((x===0||x===placement.width-1)&&(y===0||y===placement.height-1));
+    const aisle=stockpile&&stockpileAisle(placement.width,placement.height,x,y);
     tile.walkable = aisle || entity.passable === true || (mask!==undefined&&mask.get(`${cell.col-placement.col},${cell.row-placement.row}`)===false);
     tile.buildable = false;
   }

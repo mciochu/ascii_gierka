@@ -1,3 +1,4 @@
+import {stockpileAisle} from "./storage-layout.ts";
 import {referenceLocalCells} from "./building-reference.ts";
 import {spawnOnPlatform,platformSpec,cancelPlatformOrder,issuePlatformOrder,migrateLegacyKeepTravel} from "./building-platforms.ts";
 import {advanceWorldFrame} from "./game-core.ts";
@@ -175,7 +176,10 @@ export function createGameSession(players,now=0,options={}){
   // physically before the first tick; human expansion is always manual.
   while(storageUsedSlots(storage)>storage.capacitySlots){
    let extension;
-   for(const p of storageExpansionPoints(e,modules)){
+   const points=storageExpansionPoints(e,modules);
+   // Prefer a compact 2×2 starter complex. No auto-placement during gameplay.
+   points.sort((a,b)=>{const score=p=>{const x=p.x+(e.width%2?0:12.5),y=p.y+(e.height%2?0:12.5);return Math.hypot(x-e.x,y-e.y)-modules.filter(m=>Math.abs(x-m.x)===e.width*25&&y===m.y||Math.abs(y-m.y)===e.height*25&&x===m.x).length*100;};return score(a)-score(b);});
+   for(const p of points){
     const t=worldToCell(grid,p);if(!t)continue;
     const footprint=resolveFootprintPlacement(grid,t.col,t.row,{width:e.footprintWidth,height:e.footprintHeight});
     if(!footprint||unitInsideFootprint(grid,[...entities.values()],footprint))continue;
@@ -687,7 +691,7 @@ export function createGameSession(players,now=0,options={}){
    for(let dy=0;dy<(b.footprintHeight??1);dy++)for(let dx=0;dx<(b.footprintWidth??1);dx++){const t=tileAt(grid,col+dx,row+dy);if(t&&(t.structureId===b.id||t.fortificationId===b.id))t.structureHeight=spec.height;}
   }
   for(const b of entities.values())if(b.type==="stockpile"||b.type==="stockpile-module"){
-   const w=b.footprintWidth,h=b.footprintHeight;if(w>=3&&h>=3)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const t=tileAt(grid,b.footprintCol+x,b.footprintRow+y);if(t?.structureId===b.id)t.walkable=!((x===0||x===w-1)&&(y===0||y===h-1));}
+   const w=b.footprintWidth,h=b.footprintHeight;if(w>=3&&h>=3)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const t=tileAt(grid,b.footprintCol+x,b.footprintRow+y);if(t?.structureId===b.id)t.walkable=stockpileAisle(w,h,x,y);}
   }
   for(const s of sides)syncStorageModules(s);
   migrateLegacyKeepTravel(grid,[...entities.values()]);

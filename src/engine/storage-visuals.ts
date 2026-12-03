@@ -1,3 +1,4 @@
+import {stockpileBaySize} from "./storage-layout.ts";
 /** Shared world-local vector geometry for physical goods. The inventory is
  * never inferred from graphics. All camera quarters use the usual renderer. */
 import {architecturalGeometry} from "./building-models.ts";
@@ -28,7 +29,7 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
   poly("roof",points.map(p=>point(p.x,p.y,z+h)),shade(c,20),true);
  };
  const W=width*25,D=height*25;
- const floorZ=type==="stockpile"?Math.min(W,D)*.045+.25:1;
+ const floorZ=type==="stockpile"?1.5:1;
  if(type!=="stockpile"){
   box(0,0,W*.9,D*.9,0,1,0xaa9675);
   // Cutaway: low perimeter keeps the outline, leaving the true south doorway open.
@@ -39,20 +40,21 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
  for(const s of stacks){
   if(!(s.amount>0))continue;
   const x=s.x-origin.x,y=s.y-origin.y,color=colors[s.resource],max=Math.max(1,s.maximum),fraction=Math.min(1,s.amount/max),n=Math.max(1,Math.ceil(fraction*4));
-  const size=type==="stockpile"?Math.min(19,W*.26,D*.26):Math.min(19,W*.22,D*.22);
+  const bay=stockpileBaySize(width,height);
+  const size=type==="stockpile"?Math.min(bay.width,bay.height)*25*.88:Math.min(24,W*.24,D*.24);
   const a=size/2,z=floorZ,r=s.resource;
   if(r==="wood"||r==="iron"||r==="stone"){
    const rows=r==="stone"?2:3;
    for(let layer=0;layer<n;layer++)for(let j=0;j<rows;j++){
-    const c=shade(color,(j%2)*9),h=r==="stone"?3.6:2.5;
+    const c=shade(color,(j%2)*9),h=(r==="stone"?.19:.14)*size;
     if(r==="stone")for(const dx of [-1,1])box(x+dx*a*.49,y+(j-.5)*a*.9,a*.91,a*.8,z+layer*h,h,c);
     else box(x,y+(j-1)*a*.6,size,a*.52,z+layer*h,h,c);
    }
   }else if(r==="beer"||r==="pitch"||r==="flour"||r==="hops"||r==="wheat"){
-   for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;const h=r==="wheat"?10:r==="flour"?4:6;
-    cylinder(px,py,a*.48,z,h,color);
+   for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;const h=size*(r==="wheat"?.48:r==="flour"?.25:.35);
+    cylinder(px,py,a*.47,z,h,color);
     if(r==="beer"||r==="pitch")cylinder(px,py,a*.50,z+h*.38,1,0x554b3b);
-    if(r==="wheat")box(px,py,a*.15,a*.15,z+h,3,0xe5cc75);
+    if(r==="wheat")box(px,py,a*.15,a*.15,z+h,size*.12,0xe5cc75);
    }
   }else if(type==="granary"){
    box(x,y,size*.9,size*.8,z,2,0x8a6c45);

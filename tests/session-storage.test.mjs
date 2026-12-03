@@ -1,3 +1,4 @@
+import {stockpileBaySize,stockpileAisle} from "../src/engine/storage-layout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
@@ -34,7 +35,7 @@ test("initial stockpile retains all resources, four physical stacks per module a
  const modules=cp.entities.filter(e=>e.id===root.id||e.storageParentId===root.id),connected=[root];
  for(let i=0;i<connected.length;i++)for(const m of modules)if(!connected.includes(m)&&stockpilePassagesTouch(m,connected[i]))connected.push(m);
  assert.equal(connected.length,modules.length);
- for(const m of modules){const cells=[];for(let y=0;y<m.footprintHeight;y++)for(let x=0;x<m.footprintWidth;x++)cells.push(tileAt(grid,m.footprintCol+x,m.footprintRow+y));assert.equal(cells.filter(t=>!t.walkable).length,4);assert.ok(cells.every(t=>!t.buildable));}
+ for(const m of modules){const cells=[];for(let y=0;y<m.footprintHeight;y++)for(let x=0;x<m.footprintWidth;x++)cells.push(tileAt(grid,m.footprintCol+x,m.footprintRow+y));const b=stockpileBaySize(m.footprintWidth,m.footprintHeight);assert.equal(cells.filter(t=>!t.walkable).length,4*b.width*b.height);for(const t of cells)assert.equal(t.walkable,stockpileAisle(m.footprintWidth,m.footprintHeight,t.col-m.footprintCol,t.row-m.footprintRow));assert.ok(cells.every(t=>!t.buildable));}
  storage.reservations={test:{direction:"input",items:[{resource:"wood",amount:1}]}};
  const points=storageAccessPoints(grid,storage,"test",root);assert.ok(points.length);assert.ok(points.every(p=>worldToCell(grid,p).walkable&&modules.some(m=>m.id===worldToCell(grid,p).structureId)));
 });

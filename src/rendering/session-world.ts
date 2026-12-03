@@ -33,7 +33,7 @@ export class SessionWorld {
    if(!record||!type||!["stockpile","granary","armory"].includes(type))continue;
    const goods=this.storageGoods.get(id)??[],inspect=this.inspectedStorageIds.has(id);
    // Quantities can be fractional. Only repaint when the visible fill step changes.
-   const key=JSON.stringify([type,inspect,record.width,record.height,goods.map(s=>[s.slot,s.resource,s.x,s.y,Math.max(1,Math.ceil(s.amount/s.maximum*4))])]);
+   const key=JSON.stringify([type,inspect,record.width,record.height,goods.map(s=>[s.slot,s.resource,s.x,s.y,Math.max(1,Math.ceil(s.amount/s.maximum*(s.resource==="wood"?12:s.resource==="stone"||s.resource==="iron"?24:4)))])]);
    if(this.storageKeys.get(id)===key)continue;
    this.storageKeys.set(id,key);
    const model=storageVisual(type,record.width??record.size,record.height??record.size,e,goods,inspect);

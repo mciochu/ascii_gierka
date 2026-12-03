@@ -181,17 +181,29 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
 
  case "stockpile":{
    // Storage contents are game state, not permanent decorative crates.
-   // Flush, continuous floor with four recessed marked bays and a light cross.
+   // Sandstone floor matching the keep's muted masonry. The aisle is
+   // expressed by paving, not a bright stripe or raised rectangular trays.
    const bay=stockpileBaySize(cols,rows),bx=bay.width/cols,by=bay.height/rows;
-   box(0,0,1,1,0,1,0x9c8767);
-   top(0,0,1,1,1.05,0xd4c19e,"foundation");
-   if(cols>=3&&rows>=3){
-    for(const x of [0,1-bx])for(const y of [0,1-by]){
-     top(x+.012,y+.012,x+bx-.012,y+by-.012,1.15,0x9e8968,"detail");
-     top(x+.035,y+.035,x+bx-.035,y+by-.035,1.2,0xb5a07b,"detail");
+   const floorZ=1.1,base=0xb7a17e;
+   box(0,0,1,1,0,1,0x927c5d,base);
+   for(let j=0;j<rows*2;j++){
+    const shift=j%2?.5:0;
+    for(let i=-1;i<cols*2;i++){
+     const x=Math.max(0,(i+shift)/(cols*2)),X=Math.min(1,(i+1+shift)/(cols*2));
+     if(X-x<.001)continue;
+     const y=j/(rows*2),Y=(j+1)/(rows*2),cx=(x+X)/2,cy=(y+Y)/2;
+     const isBay=cols>=3&&rows>=3&&(cx<bx||cx>1-bx)&&(cy<by||cy>1-by);
+     const c=shade(base,((i*17+j*31+71)%13+13)%13-6+(isBay?-7:4));
+     poly("foundation",[[x,y,floorZ],[X,y,floorZ],[X,Y,floorZ],[x,Y,floorZ]],c,true,shade(c,-9),.18);
     }
-    top(bx,0,1-bx,1,1.3,0xe2d2b2,"detail");
-    top(0,by,1,1-by,1.4,0xe2d2b2,"detail");
+   }
+   if(cols>=3&&rows>=3){
+    // Fine, flush inset joints mark the bay edges; no physical rim on the walkable cross.
+    const inset=.014,stroke=0x9b8666;
+    for(const x of [0,1-bx])for(const y of [0,1-by]){
+     const l=x+inset,t=y+inset,r=x+bx-inset,b=y+by-inset,z=1.2;
+     for(const [a,b,c,d] of [[l,t,r,t+.006],[l,b-.006,r,b],[l,t,l+.006,b],[r-.006,t,r,b]])poly("detail",[[a,b,z],[c,b,z],[c,d,z],[a,d,z]],stroke,true,stroke,.1);
+    }
    }
    break;}
 

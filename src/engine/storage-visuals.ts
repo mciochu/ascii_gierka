@@ -5,7 +5,7 @@ import {architecturalGeometry} from "./building-models.ts";
 import type {BuildingGeometrySpec,BuildingSurface,BuildingSurfaceKind,Point3D} from "./building-geometry.ts";
 import type {ResourceId,StorageType,StorageStack} from "./logistics.ts";
 const colors:Record<ResourceId,number>={
- wood:0xa87a42,stone:0xb8b6a7,iron:0x87959e,pitch:0x50443b,wheat:0xd9b94e,flour:0xe1d6b7,hops:0x75914a,beer:0x9b6837,
+ wood:0x917047,stone:0xb6a588,iron:0x788087,pitch:0x4f4134,wheat:0xbca05d,flour:0xd0c1a2,hops:0x75834e,beer:0x8e6942,
  cows:0xa68e72,apples:0xb84f3b,cheese:0xe2bf53,meat:0xa45b4b,bread:0xc38d47,bow:0x966d3f,crossbow:0x83705b,spear:0xb7b0a0,pike:0x8d999e,mace:0x7d858b,sword:0xc3c9c7,leatherArmor:0x8b624a,plateArmor:0x9da8ae
 };
 const shade=(c:number,n:number)=>[16,8,0].reduce((v,s)=>v|(Math.max(0,Math.min(255,((c>>s)&255)+n))<<s),0);
@@ -28,6 +28,21 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
   for(let i=0;i<n;i++){const a=points[i]!,b=points[(i+1)%n]!,ang=(i+.5)*Math.PI*2/n;poly("wall",[point(a.x,a.y,z),point(b.x,b.y,z),point(b.x,b.y,z+h),point(a.x,a.y,z+h)],shade(c,Math.round(Math.sin(ang)*12)),false,{x:Math.cos(ang),y:Math.sin(ang)});}
   poly("roof",points.map(p=>point(p.x,p.y,z+h)),shade(c,20),true);
  };
+ // Octagonal timber logs with a lighter cut end and annual ring inset.
+ const log=(x:number,y:number,length:number,r:number,z:number,c:number)=>{
+  const n=8,section=Array.from({length:n},(_,i)=>({y:y+r*Math.cos((i+.5)*Math.PI*2/n),z:z+r+r*Math.sin((i+.5)*Math.PI*2/n)}));
+  const l=x-length/2,R=x+length/2;
+  for(let i=0;i<n;i++){
+   const a=section[i]!,b=section[(i+1)%n]!,ang=(i+1)*Math.PI*2/n;
+   if(Math.sin(ang)<-1e-8)continue;
+   poly("wall",[point(l,a.y,a.z),point(R,a.y,a.z),point(R,b.y,b.z),point(l,b.y,b.z)],shade(c,Math.round(15*Math.sin(ang)-10*Math.cos(ang))),Math.sin(ang)>0,Math.abs(Math.cos(ang))>.01?{x:0,y:Math.sign(Math.cos(ang))}:undefined);
+  }
+  for(const [X,sign] of [[l,-1],[R,1]]){
+   const end=shade(c,36);
+   poly("detail",section.map(p=>point(X!,p.y,p.z)),end,false,{x:sign!,y:0});
+   poly("detail",section.map(p=>point(X!+sign!*.03,y+(p.y-y)*.57,z+r+(p.z-z-r)*.57)),shade(end,-13),false,{x:sign!,y:0});
+  }
+ };
  const W=width*25,D=height*25;
  const floorZ=type==="stockpile"?1.5:1;
  if(type!=="stockpile"){
@@ -43,12 +58,23 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
   const bay=stockpileBaySize(width,height);
   const size=type==="stockpile"?Math.min(bay.width,bay.height)*25*.88:Math.min(24,W*.24,D*.24);
   const a=size/2,z=floorZ,r=s.resource;
-  if(r==="wood"||r==="iron"||r==="stone"){
-   const rows=r==="stone"?2:3;
-   for(let layer=0;layer<n;layer++)for(let j=0;j<rows;j++){
-    const c=shade(color,(j%2)*9),h=(r==="stone"?.19:.14)*size;
-    if(r==="stone")for(const dx of [-1,1])box(x+dx*a*.49,y+(j-.5)*a*.9,a*.91,a*.8,z+layer*h,h,c);
-    else box(x,y+(j-1)*a*.6,size,a*.52,z+layer*h,h,c);
+  if(r==="wood"){
+   // Broad, low piles of individual round timbers, not solid tall cuboids.
+   const radius=size*.084,step=radius*1.98,counts=[5,4,3],pieces=Math.max(1,Math.ceil(fraction*12));
+   let placed=0;
+   for(let layer=0;layer<counts.length;layer++)for(let j=0;j<counts[layer]!&&placed<pieces;j++,placed++){
+    const py=y+(j-(counts[layer]!-1)/2)*step,px=x+((placed*7)%5-2)*size*.012;
+    log(px,py,size*(.85+(placed%3)*.035),radius,z+layer*radius*1.73,shade(color,(placed%4)*5-7));
+   }
+  }else if(r==="stone"||r==="iron"){
+   // Small individual blocks in staggered courses, keeping the same sandstone
+   // family and thin edges as the keep. Iron is flatter and darker.
+   const pieces=Math.max(1,Math.ceil(fraction*24)),h=size*(r==="stone"?.105:.065);
+   for(let i=0;i<pieces;i++){
+    const layer=Math.floor(i/6),j=i%6,col=j%3,row=Math.floor(j/3),w=size*.285,d=size*.40;
+    const px=x+(col-1)*size*.30+(layer%2?.025:-.015)*size;
+    const py=y+(row-.5)*size*.43;
+    box(px,py,w,d,z+layer*h,h*.96,shade(color,((i*13)%17)-8));
    }
   }else if(r==="beer"||r==="pitch"||r==="flour"||r==="hops"||r==="wheat"){
    for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;const h=size*(r==="wheat"?.48:r==="flour"?.25:.35);

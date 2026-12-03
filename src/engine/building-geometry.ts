@@ -12,6 +12,10 @@ export interface BuildingSurface {
   readonly width: number;
   readonly topDown: boolean;
   readonly foreground?:boolean;
+  /** Outward horizontal normal for a one-sided facade. Omit for two-sided details. */
+  readonly normal?:WorldPoint;
+  /** Centre of the whole coping/merlon, not the centre of an individual face. */
+  readonly parapetAnchor?:WorldPoint;
 }
 export interface BuildingEntranceSpec {
   readonly approach: Point3D;
@@ -38,41 +42,80 @@ export interface BuildingGeometrySpec {
 }
 
 const cameraSurfaceCache=new WeakMap<BuildingGeometrySpec,Map<number,readonly BuildingSurface[]>>();
-
+type ProjectedFace={surface:BuildingSurface;index:number;points:WorldPoint[];depth:number[];left:number;right:number;top:number;bottom:number;mean:number;plane?:[number,number,number]};
+const cross2=(a:WorldPoint,b:WorldPoint,c:WorldPoint)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+const area=(p:WorldPoint[])=>p.reduce((s,v,i)=>{const n=p[(i+1)%p.length]!;return s+v.x*n.y-v.y*n.x;},0)/2;
+function faceProjection(surface:BuildingSurface,index:number,quarter:number):ProjectedFace{
+ const rotated=surface.vertices.map(v=>({...rotateMapVector(v.x,v.y,quarter),z:v.z}));
+ const points=rotated.map(v=>({x:(v.x-v.y)*ISO_PROJECTION.xAxis,y:(v.x+v.y)*ISO_PROJECTION.yAxis-v.z}));
+ const depth=rotated.map(v=>v.x+v.y);
+ let plane:ProjectedFace["plane"];
+ const a=points[0]!;
+ for(let i=1;i<points.length-1&&!plane;i++)for(let j=i+1;j<points.length&&!plane;j++){
+  const b=points[i]!,c=points[j]!,det=cross2(a,b,c);if(Math.abs(det)<1e-8)continue;
+  const u=depth[i]!-depth[0]!,v=depth[j]!-depth[0]!;
+  const x=(u*(c.y-a.y)-v*(b.y-a.y))/det,y=((b.x-a.x)*v-(c.x-a.x)*u)/det;
+  plane=[x,y,depth[0]!-x*a.x-y*a.y];
+ }
+ return {surface,index,points,depth,left:Math.min(...points.map(p=>p.x)),right:Math.max(...points.map(p=>p.x)),top:Math.min(...points.map(p=>p.y)),bottom:Math.max(...points.map(p=>p.y)),mean:depth.reduce((s,d)=>s+d,0)/depth.length,plane};
+}
+/** Convex projected faces intersect only where the painter order matters.
+ * At a shared screen point, the larger rotated x+y is closer to the camera. */
+function overlap(a:WorldPoint[],b:WorldPoint[]):WorldPoint[]{
+ let out=a;const sign=Math.sign(area(b));if(!sign)return [];
+ for(let i=0;i<b.length&&out.length;i++){
+  const p=b[i]!,q=b[(i+1)%b.length]!,input=out;out=[];
+  for(let j=0;j<input.length;j++){
+   const x=input[j]!,y=input[(j+1)%input.length]!,u=sign*cross2(p,q,x),v=sign*cross2(p,q,y);
+   if(u>=-1e-7)out.push(x);
+   if((u>=-1e-7)!==(v>=-1e-7)){const t=u/(u-v);out.push({x:x.x+(y.x-x.x)*t,y:x.y+(y.y-x.y)*t});}
+  }
+ }
+ return out;
+}
+function painterOrder(surfaces:readonly BuildingSurface[],quarter:number):BuildingSurface[]{
+ const faces=surfaces.map((s,i)=>faceProjection(s,i,quarter));
+ const edges=faces.map(()=>[] as number[]),incoming=faces.map(()=>0);
+ const edge=(a:number,b:number)=>{edges[a]!.push(b);incoming[b]!++;};
+ for(let i=0;i<faces.length;i++)for(let j=i+1;j<faces.length;j++){
+  const a=faces[i]!,b=faces[j]!;
+  if(!a.plane||!b.plane||Math.min(a.right,b.right)-Math.max(a.left,b.left)<1e-6||Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)<1e-6)continue;
+  const polygon=overlap(a.points,b.points);if(polygon.length<3||Math.abs(area(polygon))<1e-5)continue;
+  const delta=polygon.map(p=>(a.plane![0]-b.plane![0])*p.x+(a.plane![1]-b.plane![1])*p.y+a.plane![2]-b.plane![2]);
+  const min=Math.min(...delta),max=Math.max(...delta);
+  if(min>=-1e-6&&max>1e-6)edge(j,i);
+  else if(max<=1e-6&&min< -1e-6)edge(i,j);
+  else if(Math.abs(min)<1e-6&&Math.abs(max)<1e-6)edge(i,j);
+  // Intersecting faces cannot be totally ordered without polygon splitting.
+  // Stable depth fallback below; authored solid primitives avoid this case.
+ }
+ const order=faces.map((_,i)=>i).sort((a,b)=>faces[a]!.mean-faces[b]!.mean||a-b);
+ const used=new Set<number>(),result:BuildingSurface[]=[];
+ while(result.length<faces.length){
+  const next=order.find(i=>!used.has(i)&&incoming[i]===0)??order.find(i=>!used.has(i))!;
+  used.add(next);result.push(faces[next]!.surface);
+  for(const j of edges[next]!)incoming[j]!--;
+ }
+ return result;
+}
 export function cameraBuildingSurfaces(spec:BuildingGeometrySpec,flat:boolean,quarter=0):readonly BuildingSurface[]{
-  if(!flat&&(!quarter||!spec.platforms.length||!keepModels.has(spec)))return spec.surfaces;
-  let views=cameraSurfaceCache.get(spec);
-  if(!views){views=new Map();cameraSurfaceCache.set(spec,views);}
-  const key=flat?4:quarter,cached=views.get(key);
-  if(cached)return cached;
-  if(flat){
-    const surfaces=spec.surfaces.filter(s=>s.topDown).sort((a,b)=>Math.min(...a.vertices.map(v=>v.z))-Math.min(...b.vertices.map(v=>v.z)));
-    views.set(key,surfaces);return surfaces;
-  }
-  const surfaces:BuildingSurface[]=[];
-  const addRearWall=(x:number,y:number,vertices:Point3D[],fill:number)=>{
-    const normal=rotateMapVector(x,y,quarter);
-    if(normal.x+normal.y>0)surfaces.push({kind:"wall",vertices,fill,stroke:0x817052,width:.55,topDown:false});
-  };
-  const x=spec.width/2,y=spec.depth/2,h=spec.height;
-  addRearWall(-1,0,[{x:-x,y:-y,z:0},{x:-x,y,z:0},{x:-x,y,z:h},{x:-x,y:-y,z:h}],0x9c8565);
-  addRearWall(0,-1,[{x:-x,y:-y,z:0},{x,y:-y,z:0},{x,y:-y,z:h},{x:-x,y:-y,z:h}],0xb9a17c);
-  for(const s of spec.surfaces){
-    const v=s.vertices;
-    if(s.kind==="parapet"){
-      const center=v.reduce((p,n)=>({x:p.x+n.x/v.length,y:p.y+n.y/v.length}),{x:0,y:0});
-      const rotated=rotateMapVector(center.x/spec.width,center.y/spec.depth,quarter);
-      surfaces.push({...s,foreground:rotated.x+rotated.y>0});
-    }else{
-      const edgeX=v.every(p=>p.x===x),edgeY=v.every(p=>p.y===y);
-      if(!s.topDown&&(edgeX||edgeY)){
-        const normal=rotateMapVector(edgeX?1:0,edgeY?1:0,quarter);
-        if(normal.x+normal.y<0)continue;
-      }
-      surfaces.push(s);
-    }
-  }
+ quarter=((quarter%4)+4)%4;
+ let views=cameraSurfaceCache.get(spec);if(!views){views=new Map();cameraSurfaceCache.set(spec,views);}
+ const key=flat?4:quarter,cached=views.get(key);if(cached)return cached;
+ if(flat){
+  const surfaces=spec.surfaces.filter(s=>s.topDown).map(s=>s.foreground?{...s,foreground:false}:s).sort((a,b)=>Math.min(...a.vertices.map(v=>v.z))-Math.min(...b.vertices.map(v=>v.z)));
   views.set(key,surfaces);return surfaces;
+ }
+ const body:BuildingSurface[]=[],front:BuildingSurface[]=[];
+ for(const s of spec.surfaces){
+  if(s.normal){const n=rotateMapVector(s.normal.x,s.normal.y,quarter);if(n.x+n.y<=1e-8)continue;}
+  const anchor=s.parapetAnchor;
+  const near=anchor&&rotateMapVector(anchor.x/spec.width,anchor.y/spec.depth,quarter);
+  const foreground=!!(spec.platforms.length&&near&&near.x+near.y>1e-8);
+  (foreground?front:body).push(s.foreground===foreground?s:{...s,foreground});
+ }
+ const result=[...painterOrder(body,quarter),...painterOrder(front,quarter)];
+ views.set(key,result);return result;
 }
 
 /** Project a true spatial point, independently of the camera's world axes. */
@@ -92,7 +135,6 @@ export const KEEP_FOOTPRINT = Object.freeze({width:8,height:8});
 export const KEEP_HEIGHT = 75;
 export const KEEP_PARAPET_HEIGHT = 12;
 const models = new Map<string,BuildingGeometrySpec>();
-const keepModels=new WeakSet<BuildingGeometrySpec>();
 
 /** One shared spatial model; older saves can pass their recorded footprint. */
 export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KEEP_FOOTPRINT.height, enemy=false): BuildingGeometrySpec {
@@ -105,19 +147,22 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
   // Warm sandstone, darker eastern face and sunlit paving. All masonry
   // is deterministic, cached vector geometry (no sprites or image textures).
   const edge=0x817052, mortar=0xa99776, roof=0xd4c19b, front=0xb9a17c, side=0x9c8565;
-  let foreground=false;
-  const add=(kind:BuildingSurfaceKind,vertices:Point3D[],fill:number,topDown=false,stroke=edge,width=.55)=>surfaces.push({kind,vertices,fill,topDown,stroke,width,foreground});
+  let foreground=false,parapetAnchor:WorldPoint|undefined;
+  const add=(kind:BuildingSurfaceKind,vertices:Point3D[],fill:number,topDown=false,stroke=edge,width=.55,normal?:WorldPoint)=>surfaces.push({kind,vertices,fill,topDown,stroke,width,foreground,normal,parapetAnchor});
   const top=(kind:BuildingSurfaceKind,x:number,y:number,X:number,Y:number,z:number,fill:number,stroke=edge,line=.55)=>add(kind,[P(x,y,z),P(X,y,z),P(X,Y,z),P(x,Y,z)],fill,true,stroke,line);
-  const wallY=(kind:BuildingSurfaceKind,x:number,X:number,y:number,z:number,Z:number,fill:number,stroke=edge,line=.55)=>add(kind,[P(x,y,z),P(X,y,z),P(X,y,Z),P(x,y,Z)],fill,false,stroke,line);
-  const wallX=(kind:BuildingSurfaceKind,y:number,Y:number,x:number,z:number,Z:number,fill:number,stroke=edge,line=.55)=>add(kind,[P(x,y,z),P(x,Y,z),P(x,Y,Z),P(x,y,Z)],fill,false,stroke,line);
+  const wallY=(kind:BuildingSurfaceKind,x:number,X:number,y:number,z:number,Z:number,fill:number,stroke=edge,line=.55,sign=1)=>add(kind,[P(x,y,z),P(X,y,z),P(X,y,Z),P(x,y,Z)],fill,false,stroke,line,{x:0,y:sign});
+  const wallX=(kind:BuildingSurfaceKind,y:number,Y:number,x:number,z:number,Z:number,fill:number,stroke=edge,line=.55,sign=1)=>add(kind,[P(x,y,z),P(x,Y,z),P(x,Y,Z),P(x,y,Z)],fill,false,stroke,line,{x:sign,y:0});
   const shade=(color:number,amount:number)=>[16,8,0].reduce((v,shift)=>v|Math.max(0,Math.min(255,((color>>shift)&255)+amount))<<shift,0);
   const variation=(i:number,j:number,salt=0)=>((Math.imul(i+31,73)^Math.imul(j+17,137)^salt)&31)-15;
   const block=(x:number,y:number,X:number,Y:number,z:number,Z:number)=> {
-    wallY("parapet",x,X,Y,z,Z,shade(front,5));wallX("parapet",y,Y,X,z,Z,shade(side,5));top("parapet",x,y,X,Y,Z,0xe3cda4);
+    parapetAnchor={x:(x+X)/2,y:(y+Y)/2};
+    wallY("parapet",x,X,Y,z,Z,shade(front,5));wallY("parapet",x,X,y,z,Z,shade(front,5),edge,.55,-1);
+    wallX("parapet",y,Y,X,z,Z,shade(side,5));wallX("parapet",y,Y,x,z,Z,shade(side,5),edge,.55,-1);top("parapet",x,y,X,Y,Z,0xe3cda4);parapetAnchor=undefined;
   };
   top("foundation",l,t,r,b,0,0x897456);
   wallY("wall",l,r,b,0,h,front);
   wallX("wall",t,b,r,0,h,side);
+  wallY("wall",l,r,t,0,h,front,edge,.55,-1);wallX("wall",t,b,l,0,h,side,edge,.55,-1);
   // Alternating courses of dressed stone. Joints stay inside the footprint.
   for(let course=0;course<6;course++){
     const z=course*h/6,Z=(course+1)*h/6;
@@ -128,8 +173,8 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
         const from=Math.max(lo,pos),to=Math.min(hi,pos+step);
         if(to<=from)continue;
         const color=shade(axis?side:front,variation(course,j,axis*19));
-        if(axis)wallX("detail",from,to,r,z,Z,color,shade(mortar,-23),.35);
-        else wallY("detail",from,to,b,z,Z,color,mortar,.35);
+        if(axis){wallX("detail",from,to,r,z,Z,color,shade(mortar,-23),.35);wallX("detail",from,to,l,z,Z,color,shade(mortar,-23),.35,-1);}
+        else{wallY("detail",from,to,b,z,Z,color,mortar,.35);wallY("detail",from,to,t,z,Z,color,mortar,.35,-1);}
       }
     }
   }
@@ -137,16 +182,18 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
   for(const x of [l+width*.16,r-width*.16]){
     wallY("detail",x-3,x+3,b,43,59,0x483a2b,0x8e7858);
     wallY("detail",x-4,x+4,b,59,62,shade(front,19),edge);
+    wallY("detail",x-3,x+3,t,43,59,0x483a2b,0x8e7858,.55,-1);wallY("detail",x-4,x+4,t,59,62,shade(front,19),edge,.55,-1);
   }
   for(const y of [t+depth*.2,b-depth*.2]){
     wallX("detail",y-3,y+3,r,43,59,0x403326,0x776549);
     wallX("detail",y-4,y+4,r,59,62,shade(side,23),edge);
+    wallX("detail",y-3,y+3,l,43,59,0x403326,0x776549,.55,-1);wallX("detail",y-4,y+4,l,59,62,shade(side,23),edge,.55,-1);
   }
   // A recessed wooden door with stone jambs, arch and iron straps.
   const entranceX=columns%2===0?-TILE_WIDTH/2:0;
   const doorHalf=Math.min(23,width*.18),doorL=entranceX-doorHalf,doorR=entranceX+doorHalf;
-  add("detail",[P(doorL-5,b,0),P(doorR+5,b,0),P(doorR+5,b,29),P(entranceX+16,b,40),P(entranceX-16,b,40),P(doorL-5,b,29)],0xd6bf94,false,edge);
-  add("door",[P(doorL,b,0),P(doorR,b,0),P(doorR,b,28),P(entranceX+13,b,35),P(entranceX-13,b,35),P(doorL,b,28)],0x5c4028,false,0x3f3021,.9);
+  add("detail",[P(doorL-5,b,0),P(doorR+5,b,0),P(doorR+5,b,29),P(entranceX+16,b,40),P(entranceX-16,b,40),P(doorL-5,b,29)],0xd6bf94,false,edge,.55,{x:0,y:1});
+  add("door",[P(doorL,b,0),P(doorR,b,0),P(doorR,b,28),P(entranceX+13,b,35),P(entranceX-13,b,35),P(doorL,b,28)],0x5c4028,false,0x3f3021,.9,{x:0,y:1});
   for(let i=1;i<6;i++){
     const x=doorL+(doorR-doorL)*i/6;
     wallY("detail",x-.35,x+.35,b,1,27,0x3e2d20,0x3e2d20,.15);
@@ -180,7 +227,7 @@ export function keepGeometry(columns:number=KEEP_FOOTPRINT.width, rows:number=KE
   for(let row=1;row<rows-1;row++)for(let col=1;col<columns-1;col++)cells.push(P(l+(col+.5)*TILE_WIDTH,t+(row+.5)*TILE_HEIGHT,h));
   // The door is directly aligned with the reserved roof arrival cell.
   const spec:BuildingGeometrySpec={width,depth,height:h,surfaces,platforms:[{id:"roof",height:h,cells,entrance:{width:doorHalf*2,approach:P(entranceX,b+TILE_HEIGHT/2,0),gate:P(entranceX,b,0),landing:P(entranceX,b-1.5*TILE_HEIGHT,h)}}]};
-  models.set(key,spec);keepModels.add(spec);return spec;
+  models.set(key,spec);return spec;
 }
 
 /** A single catalogue is shared by simulation, selection and rendering. Adding

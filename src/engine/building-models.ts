@@ -23,22 +23,23 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  if(!known.has(type)||!Number.isFinite(cols)||!Number.isFinite(rows)||cols<=0||rows<=0)return;
  const key=type+":"+cols+":"+rows+":"+open+":"+crenellated+":"+variant,old=cache.get(key);if(old)return old;
  const width=cols*TILE_WIDTH,depth=rows*TILE_HEIGHT,u=Math.min(width,depth),surfaces:BuildingSurface[]=[];
- let height=0,deck:number|undefined,front=false;
+ let height=0,deck:number|undefined,front=false,parapetAnchor:Point3D|undefined;
  // Navigation is opt-in. A decorative roof is not automatically a floor.
  let floor:((x:number,y:number)=>boolean)|undefined;
  const rectangle=(l:number,t:number,r:number,b:number)=>(x:number,y:number)=>x>=l&&x<=r&&y>=t&&y<=b;
  const p=(x:number,y:number,z:number):Point3D=>({x:(x-.5)*width,y:(y-.5)*depth,z});
- const poly=(kind:BuildingSurfaceKind,points:readonly (readonly [number,number,number])[],fill:number,topDown=false,stroke=E,line=.55)=>{
+ const poly=(kind:BuildingSurfaceKind,points:readonly (readonly [number,number,number])[],fill:number,topDown=false,stroke=E,line=.55,normal?:{x:number;y:number})=>{
    const vertices=points.map(([x,y,z])=>p(x,y,z));height=Math.max(height,...vertices.map(v=>v.z));
-   surfaces.push({kind,vertices,fill,stroke,width:line,topDown,foreground:front});
+   surfaces.push({kind:parapetAnchor?"parapet":kind,vertices,fill,stroke,width:line,topDown,foreground:front,normal,parapetAnchor});
  };
  const top=(x:number,y:number,X:number,Y:number,z:number,c:number,kind:BuildingSurfaceKind="detail")=>poly(kind,[[x,y,z],[X,y,z],[X,Y,z],[x,Y,z]],c,true);
- const fy=(x:number,X:number,y:number,z:number,Z:number,c:number,kind:BuildingSurfaceKind="wall")=>poly(kind,[[x,y,z],[X,y,z],[X,y,Z],[x,y,Z]],c);
- const fx=(y:number,Y:number,x:number,z:number,Z:number,c:number,kind:BuildingSurfaceKind="wall")=>poly(kind,[[x,y,z],[x,Y,z],[x,Y,Z],[x,y,Z]],c);
+ const fy=(x:number,X:number,y:number,z:number,Z:number,c:number,kind:BuildingSurfaceKind="wall",sign=0)=>poly(kind,[[x,y,z],[X,y,z],[X,y,Z],[x,y,Z]],c,false,E,.55,sign?{x:0,y:sign}:undefined);
+ const fx=(y:number,Y:number,x:number,z:number,Z:number,c:number,kind:BuildingSurfaceKind="wall",sign=0)=>poly(kind,[[x,y,z],[x,Y,z],[x,Y,Z],[x,y,Z]],c,false,E,.55,sign?{x:sign,y:0}:undefined);
  const box=(x:number,y:number,X:number,Y:number,z:number,Z:number,c:number,roof=shade(c,22))=>{
-   fy(x,X,Y,z,Z,c);fx(y,Y,X,z,Z,shade(c,-24));top(x,y,X,Y,Z,roof,"roof");
+   fy(x,X,Y,z,Z,c,"wall",1);fy(x,X,y,z,Z,c,"wall",-1);fx(y,Y,X,z,Z,shade(c,-24),"wall",1);fx(y,Y,x,z,Z,shade(c,-24),"wall",-1);top(x,y,X,Y,Z,roof,"roof");
  };
- const door=(x:number,X:number,y:number,h:number,z=0)=>poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.75],[(x+X)/2,y,z+h],[x,y,z+h*.75]],D);
+ const coping=(x:number,y:number,X:number,Y:number,z:number,Z:number,c:number)=>{parapetAnchor=p((x+X)/2,(y+Y)/2,z);box(x,y,X,Y,z,Z,c);parapetAnchor=undefined;};
+ const door=(x:number,X:number,y:number,h:number,z=0)=>poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.75],[(x+X)/2,y,z+h],[x,y,z+h*.75]],D,false,E,.55,{x:0,y:1});
  const stone=(x:number,y:number,X:number,Y:number,h:number,z=0)=>{
    box(x,y,X,Y,z,z+h,S);
    const courses=Math.max(2,Math.min(10,Math.round(h/9)));
@@ -50,7 +51,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
          const a=Math.max(lo,lo+(j-(i%2)*.5)*step),b=Math.min(hi,lo+(j+1-(i%2)*.5)*step);
          if(b-a<.00001)continue;
          const color=shade(S,(axis?-24:0)+((i*73+j*31)%17)-8);
-         if(axis)fx(a,b,X,low,high,color,"detail");else fy(a,b,Y,low,high,color,"detail");
+         if(axis){fx(a,b,X,low,high,color,"detail",1);fx(a,b,x,low,high,color,"detail",-1);}else{fy(a,b,Y,low,high,color,"detail",1);fy(a,b,y,low,high,color,"detail",-1);}
        }
      }
    };
@@ -60,8 +61,9 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    const mid=(y+Y)/2;
    poly("roof",[[x,y,z],[X,y,z],[X,mid,Z],[x,mid,Z]],shade(c,16),true);
    poly("roof",[[x,mid,Z],[X,mid,Z],[X,Y,z],[x,Y,z]],c,true);
-   poly("wall",[[X,y,z],[X,Y,z],[X,mid,Z]],shade(c,-25));
-   for(let i=1;i<5;i++){const a=x+(X-x)*i/5;poly("detail",[[a,mid,Z],[a+.006,mid,Z],[a+.006,Y,z],[a,Y,z]],shade(c,-20),true);}
+   poly("wall",[[X,y,z],[X,Y,z],[X,mid,Z]],shade(c,-25),false,E,.55,{x:1,y:0});
+   poly("wall",[[x,y,z],[x,Y,z],[x,mid,Z]],shade(c,-25),false,E,.55,{x:-1,y:0});
+   for(let i=1;i<5;i++){const a=x+(X-x)*i/5;poly("detail",[[a,mid,Z],[a+.006,mid,Z],[a+.006,Y,z],[a,Y,z]],shade(c,-20),true);poly("detail",[[a,y,z],[a+.006,y,z],[a+.006,mid,Z],[a,mid,Z]],shade(c,-20),true);}
  };
  const house=(x=.12,y=.13,X=.88,Y=.86,h=u*.32,roof=R,stoneWall=false)=>{
    if(stoneWall)stone(x,y,X,Y,h);else box(x,y,X,Y,0,h,W);
@@ -82,8 +84,8 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  };
  const circle=(cx:number,cy:number,rx:number,ry:number,z:number,c:number,n=12,kind:BuildingSurfaceKind="detail")=>poly(kind,Array.from({length:n},(_,i)=>[cx+rx*Math.cos(i*2*Math.PI/n),cy+ry*Math.sin(i*2*Math.PI/n),z] as const),c,true);
  const cylinder=(cx:number,cy:number,rx:number,ry:number,z:number,Z:number,c:number,n=12)=>{
-   for(let i=0;i<n;i++){const a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n;if(Math.cos((a+b)/2)+Math.sin((a+b)/2)<-1e-8)continue;
-     poly("wall",[[cx+rx*Math.cos(a),cy+ry*Math.sin(a),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),Z],[cx+rx*Math.cos(a),cy+ry*Math.sin(a),Z]],shade(c,Math.round(20*Math.sin((a+b)/2)-14)));}
+   for(let i=0;i<n;i++){const a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n;
+     poly("wall",[[cx+rx*Math.cos(a),cy+ry*Math.sin(a),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),z],[cx+rx*Math.cos(b),cy+ry*Math.sin(b),Z],[cx+rx*Math.cos(a),cy+ry*Math.sin(a),Z]],shade(c,Math.round(20*Math.sin((a+b)/2)-14)),false,E,.55,{x:Math.cos((a+b)/2)/(rx*width),y:Math.sin((a+b)/2)/(ry*depth)});}
    circle(cx,cy,rx,ry,Z,shade(c,22),n);
  };
  const beam=(x:number,y:number,X:number,Y:number,z:number,Z:number,c=W)=>{
@@ -98,8 +100,8 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  };
  const slit=(x:number,y:number,h:number,z:number)=>fy(x-.025,x+.025,y,z,z+h,D,"detail");
  const rim=(x:number,y:number,X:number,Y:number,z:number,h:number,c=S)=>{
-   box(x,y,X,y+.045,z,z+h,c);box(x,y+.045,x+.045,Y-.045,z,z+h,c);
-   front=true;box(X-.045,y+.045,X,Y-.045,z,z+h,c);box(x,Y-.045,X,Y,z,z+h,c);front=false;
+   coping(x,y,X,y+.045,z,z+h,c);coping(x,y+.045,x+.045,Y-.045,z,z+h,c);
+   front=true;coping(X-.045,y+.045,X,Y-.045,z,z+h,c);coping(x,Y-.045,X,Y,z,z+h,c);front=false;
  };
  const plankRoof=(x:number,y:number,X:number,Y:number,z:number)=>{
    top(x,y,X,Y,z,W,"roof");
@@ -115,10 +117,10 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  };
  const tower=(round=false,h=42,x=.05,y=.05,X=.95,Y=.95)=>{
    if(round){cylinder(.5,.5,.44,.44,0,h,S);circle(.5,.5,.34,.34,h,0xd4c19b,24,"roof");floor=(x,y)=>(x-.5)**2+(y-.5)**2<=.30**2;
-     for(let i=0;i<10;i++){const a=i*Math.PI/5;const xx=.5+.36*Math.cos(a),yy=.5+.36*Math.sin(a);front=Math.cos(a)+Math.sin(a)>0;box(xx-.045,yy-.045,xx+.045,yy+.045,h,h+5,S);}front=false;
+     for(let i=0;i<10;i++){const a=i*Math.PI/5;const xx=.5+.36*Math.cos(a),yy=.5+.36*Math.sin(a);front=Math.cos(a)+Math.sin(a)>0;coping(xx-.045,yy-.045,xx+.045,yy+.045,h,h+5,S);}front=false;
    }else{floor=rectangle(x+.10,y+.10,X-.10,Y-.10);stone(x,y,X,Y,h);door(.43,.57,Y,Math.min(14,h*.55));top(x,y,X,Y,h,0xd4c19b,"roof");
-     for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;box(a,y,a+.12,y+.10,h,h+5,S);box(x,b,x+.10,b+.12,h,h+5,S);}
-     front=true;for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;box(a,Y-.10,a+.12,Y,h,h+5,S);box(X-.10,b,X,b+.12,h,h+5,S);}front=false;
+     for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;coping(a,y,a+.12,y+.10,h,h+5,S);coping(x,b,x+.10,b+.12,h,h+5,S);}
+     front=true;for(let i=0;i<4;i++){const a=x+(X-x-.12)*i/3,b=y+(Y-y-.12)*i/3;coping(a,Y-.10,a+.12,Y,h,h+5,S);coping(X-.10,b,X,b+.12,h,h+5,S);}front=false;
    }deck=h;
  };
  const dome=(cx:number,cy:number,rx:number,ry:number,z:number,rise:number,c:number)=>{
@@ -134,7 +136,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  };
  const archFace=(x:number,X:number,y:number,z:number,h:number)=>{
    const mid=(x+X)/2,r=(X-x)/2;
-   poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.60],...Array.from({length:7},(_,i)=>[mid+r*Math.cos(i*Math.PI/6),y,z+h*.60+h*.40*Math.sin(i*Math.PI/6)] as const),[x,y,z+h*.60]],D);
+   poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.60],...Array.from({length:7},(_,i)=>[mid+r*Math.cos(i*Math.PI/6),y,z+h*.60+h*.40*Math.sin(i*Math.PI/6)] as const),[x,y,z+h*.60]],D,false,E,.55,{x:0,y:1});
  };
  const field=(c:number)=>{top(.04,.04,.96,.96,.2,shade(c,-30));for(let i=0;i<6;i++)top(.12,.12+i*.135,.88,.17+i*.135,.5,c);};
  const barrel=(x:number,y:number,z=0)=>cylinder(x,y,.075,.075,z,z+u*.13,W,8);
@@ -361,7 +363,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    stone(0,0,1,1,h);deck=h;floor=rectangle(0,0,1,1);
    if(crenellated){
      const step=high?.25:.34,merlon=high?.12:.16;
-     for(let x=0;x<1-1e-6;x+=step)box(x,.76,Math.min(1,x+merlon),1,h,h+u*(high?.13:.06),S);
+     for(let x=0;x<1-1e-6;x+=step)coping(x,.76,Math.min(1,x+merlon),1,h,h+u*(high?.13:.06),S);
    }
    break;
  }
@@ -377,12 +379,12 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    const h=u*(type==="gate-large"?1.17:1.04);deck=h;floor=rectangle(.08,.10,.92,.90);
    stone(.03,.05,.27,.95,h);stone(.73,.05,.97,.95,h);
    box(.27,.05,.73,.95,h*.70,h,S);
-   if(!open){poly("door",[[.27,.95,0],[.73,.95,0],[.73,.95,h*.53],[.64,.95,h*.70],[.36,.95,h*.70],[.27,.95,h*.53]],W);
-     for(const x of [.37,.46,.55,.64])fy(x-.008,x+.008,.95,0,h*.50,D,"detail");
+   if(!open){for(const [y,sign] of [[.95,1],[.05,-1]]){poly("door",[[.27,y,0],[.73,y,0],[.73,y,h*.53],[.64,y,h*.70],[.36,y,h*.70],[.27,y,h*.53]],W,false,E,.55,{x:0,y:sign});
+     for(const x of [.37,.46,.55,.64])fy(x-.008,x+.008,y,0,h*.50,D,"detail",sign);}
    }else{box(.27,.13,.32,.72,0,h*.52,W);box(.68,.13,.73,.72,0,h*.52,W);}
    top(.04,.06,.96,.94,h+.1,0xd4c19b,"roof");
    rim(.03,.05,.97,.95,h,u*.05);
-   if(type==="gate-large")for(const x of [.06,.78])for(const y of [.08,.76])box(x,y,x+.15,y+.15,h,h+u*.15,S);
+   if(type==="gate-large")for(const x of [.06,.78])for(const y of [.08,.76])coping(x,y,x+.15,y+.15,h,h+u*.15,S);
    break;}
 
  case "bridge":case "drawbridge":{if(type==="drawbridge"&&!open){fy(.12,.88,.14,0,u*.75,W,"door");}else{box(.06,.01,.94,.99,0,u*.06,W);for(let i=0;i<7;i++)top(.06,.04+i*.13,.94,.10+i*.13,u*.06+.1,shade(W,15));}break;}

@@ -25,7 +25,7 @@ export function drawVectorGeometry(parent:Container,spec:BuildingGeometrySpec,de
   const art=new Graphics();art.label=label;art.eventMode="none";
   const mode="dimetric";
   const state:KeepVisual={art,spec,mode,rise:0,quarter:0,id:depthId};
-  if(depthId&&parent.parent&&spec.surfaces.some(s=>s.foreground)){
+  if(depthId&&parent.parent&&spec.platforms.length&&spec.surfaces.some(s=>s.parapetAnchor)){
     const front=new Graphics();front.label="keep-front-parapet:"+depthId;front.eventMode="none";
     parent.parent.addChild(front);state.front=front;
     parent.on("destroyed",()=>{if(!front.destroyed)front.destroy();});

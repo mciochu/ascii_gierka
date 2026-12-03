@@ -1,3 +1,5 @@
+import {storageVisual} from "../../src/engine/storage-visuals.ts";
+import {stockpileBayCenter} from "../../src/engine/storage-layout.ts";
 import {Application,Container,Text} from "pixi.js";
 import {keepGeometry} from "../../src/engine/building-geometry.ts";
 import {architecturalGeometry} from "../../src/engine/building-models.ts";
@@ -6,9 +8,9 @@ import {ISO_PROJECTION} from "../../src/engine/grid.ts";
 const app=new Application();
 await app.init({width:1320,height:940,background:0x151b20,antialias:true,resolution:1});
 document.body.appendChild(app.canvas);
-const models=[["keep",8],["watchtower",3],["tower-square",6],["tower-round",6],["wall-high",1],["gate-large",1],["stairs",1],["mill",3],["hovel",4],["church",9],["market",5],["bakery",4]] as const;
+const models=[["keep",8],["watchtower",3],["tower-square",6],["tower-round",6],["wall-high",1],["gate-large",1],["stairs",1],["mill",3],["hovel",4],["church",9],["market",5],["stockpile",5]] as const;
 const entries=models.map(([id,n],i)=>{
- const m=id==="keep"?keepGeometry():architecturalGeometry(id,n,n)!;
+ const m=id==="keep"?keepGeometry():id==="stockpile"?storageVisual("stockpile",n,n,{x:0,y:0},(["wood","stone","iron"] as const).map((resource,slot)=>({moduleId:"fixture",slot,resource,amount:slot===0?48:slot===1?32:17,maximum:48,...stockpileBayCenter(n,n,slot)}))):architecturalGeometry(id,n,n)!;
  const x=(i%4)*330+165,y=Math.floor(i/4)*310+205;
  const parent=new Container(),world=new Container(),body=new Container();
  parent.position.set(x,y);parent.addChild(world);world.addChild(body);app.stage.addChild(parent);

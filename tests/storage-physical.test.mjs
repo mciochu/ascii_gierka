@@ -47,3 +47,21 @@ test("a delivery spanning two bays is split at the exact remaining capacity",()=
  assert.ok(reserveStorage(s,"b","input",[{resource:"wood",amount:8}]));
  assert.equal(storageTransferLeg(s,"b").stack.slot,1);assert.equal(storageTransferLeg(s,"b").amount,6);
 });
+
+test("stockpile goods remain within their bay, with cut timber ends and subtle stone paving",async()=>{
+ const {architecturalGeometry}=await import("../src/engine/building-models.ts");
+ const {stockpileBayCenter}=await import("../src/engine/storage-layout.ts");
+ for(const n of [4,5]){
+  const base=architecturalGeometry("stockpile",n,n);
+  assert.ok(base.surfaces.filter(s=>s.kind==="foundation").length>n*n);
+  for(const [slot,resource] of ["wood","stone","iron","wheat"].entries()){
+   const p=stockpileBayCenter(n,n,slot),model=storageVisual("stockpile",n,n,{x:0,y:0},[{moduleId:"s",slot,resource,amount:48,maximum:48,...p}]);
+   const goods=model.surfaces.slice(base.surfaces.length);
+   const half=Math.floor((n-1)/2)*12.5;
+   assert.ok(goods.length>10);
+   assert.ok(goods.every(s=>s.vertices.every(v=>Math.abs(v.x-p.x)<=half+.01&&Math.abs(v.y-p.y)<=half+.01)),resource);
+   if(resource==="wood")assert.ok(goods.some(s=>s.vertices.length===8&&s.normal?.x===1));
+   for(let q=0;q<4;q++)assert.ok(cameraBuildingSurfaces(model,false,q).some(s=>s.vertices.some(v=>v.z>2)));
+  }
+ }
+});

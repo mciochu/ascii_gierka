@@ -202,7 +202,7 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
     const inset=.014,stroke=0x9b8666;
     for(const x of [0,1-bx])for(const y of [0,1-by]){
      const l=x+inset,t=y+inset,r=x+bx-inset,b=y+by-inset,z=1.2;
-     for(const [a,b,c,d] of [[l,t,r,t+.006],[l,b-.006,r,b],[l,t,l+.006,b],[r-.006,t,r,b]])poly("detail",[[a,b,z],[c,b,z],[c,d,z],[a,d,z]],stroke,true,stroke,.1);
+     for(const [x0,y0,x1,y1] of [[l,t,r,t+.006],[l,b-.006,r,b],[l,t,l+.006,b],[r-.006,t,r,b]])poly("detail",[[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]],stroke,true,stroke,.1);
     }
    }
    break;}

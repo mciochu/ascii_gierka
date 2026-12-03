@@ -161,7 +161,6 @@ export function createGameSession(players,now=0,options={}){
  function storageDescriptor(e,capacity){return {id:e.id,x:e.x,y:e.y,width:e.footprintWidth??e.width,height:e.footprintHeight??e.height,capacity};}
  function syncStorageModules(s){
   for(const storage of s.economy.logistics.storages){
-   if(storage.layoutVersion!==2)continue;
    const root=find(storage.id);if(!root)continue;
    const modules=[...entities.values()].filter(e=>e.side===s.side&&e.storageParentId===root.id);
    storage.modules=[storageDescriptor(root,storage.capacitySlots-modules.reduce((n,e)=>n+(e.storageModuleSlots??STORAGE_MODULE_CAPACITY),0)),...modules.map(e=>storageDescriptor(e,e.storageModuleSlots??STORAGE_MODULE_CAPACITY))];
@@ -489,6 +488,11 @@ export function createGameSession(players,now=0,options={}){
   if(c.type==="set-ration"){
    if(![0,0.5,1,1.5,2].includes(c.ration))fail("Nieprawidłowe racje.");s.economy.ration=c.ration;return;
   }
+  if(c.type==="set-food-enabled"){
+   const b=find(c.building);if(!b||b.side!==side||b.type!=="granary")fail("Wymagany własny spichlerz.",403);
+   if(!["apples","meat","cheese","bread"].includes(c.resource)||typeof c.enabled!=="boolean")fail("Nieprawidłowy rodzaj żywności.");
+   const disabled=new Set(s.economy.logistics.foodDisabled??[]);if(c.enabled)disabled.delete(c.resource);else disabled.add(c.resource);s.economy.logistics.foodDisabled=[...disabled].sort();syncResourceCounters(s.economy);return;
+  }
   if(c.type==="set-worksite"){
    const b=find(c.building);if(!b||b.side!==side||b.kind!=="building"||!s.economy.worksites.some(w=>w.id===b.id))fail("Wymagane własne miejsce pracy.",403);
    if(typeof c.enabled!=="boolean")fail("Nieprawidłowy stan pracy.");setWorksiteEnabled(s.economy,b.id,c.enabled);
@@ -609,10 +613,10 @@ export function createGameSession(players,now=0,options={}){
   const team=teamOf(side),teamSide=side;
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),committedSlots:storageCommittedSlots(w),layoutVersion:w.layoutVersion,modules:w.modules?.map(m=>({...m})),stacks:storageStacks(w),inventory:{...w.inventory}}))}}:{})})),
+  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),foodDisabled:s.economy.logistics.foodDisabled??[],tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),committedSlots:storageCommittedSlots(w),layoutVersion:w.layoutVersion,modules:w.modules?.map(m=>({...m})),stacks:storageStacks(w),inventory:{...w.inventory}}))}}:{})})),
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
-   civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
+   civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length,cargoResource:v.cargo?.[0]?.resource,ox:s.economy.worksites.some(w=>w.id===v.worksiteId&&!!w.oxTetherFor)}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,storageModuleSlots,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,storageModuleSlots,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
  }
  function checkpoint(){
@@ -739,6 +743,7 @@ function validateCheckpoint(raw,scenario){
   const p=cp.sides[i],e=p?.economy;
   if(!p||p.side!==i||typeof p.id!=="string"||!validPoint(p.campfire)||!e||!nonnegative(e.gold)||!nonnegative(e.housing)||!Array.isArray(e.villagers)||!Array.isArray(e.worksites)||!Array.isArray(e.logistics?.storages))invalid();
   if(!has(TAX_RULES,e.tax)||![0,0.5,1,1.5,2].includes(e.ration))invalid();
+  if(e.logistics.foodDisabled!==undefined&&(!Array.isArray(e.logistics.foodDisabled)||new Set(e.logistics.foodDisabled).size!==e.logistics.foodDisabled.length||e.logistics.foodDisabled.some(r=>!["apples","meat","cheese","bread"].includes(r))))invalid();
   const storeIds=new Set(),workerIds=new Set(e.villagers.map(v=>v?.id)),reservations=new Set();
   if(workerIds.size!==e.villagers.length||e.villagers.some(v=>!v||typeof v.id!=="string"||!validPoint(v)||
     v.health!==undefined&&(!finite(v.health)||v.health<=0)||v.illUntil!==undefined&&!nonnegative(v.illUntil)))invalid();
@@ -767,7 +772,7 @@ function validateCheckpoint(raw,scenario){
      if(reservation.direction==="input")reserved[item.resource]=(reserved[item.resource]??0)+item.amount;
     }
    }
-   if(storageCommittedSlots(storage)>storage.capacitySlots||Object.entries(reserved).some(([resource,amount])=>amount>(storage.inventory[resource]??0)+1e-8))invalid();
+   if(storageCommittedSlots(storage)>storage.capacitySlots+1e-8||Object.entries(reserved).some(([resource,amount])=>amount>(storage.inventory[resource]??0)+1e-8))invalid();
   }
   if(e.worksites.some(w=>{const building=entityById.get(w?.id);return !building||building.side!==i||building.kind!=="building";}))invalid();
  }

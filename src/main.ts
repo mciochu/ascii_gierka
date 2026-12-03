@@ -545,12 +545,13 @@ function renderSelectionOverlay():void {
   selectionOverlay.render(world.grid,selectionCamera(),flattenLatched||temporaryFlatten);
 }
 
-function renderCivilianViews(villagers:readonly {id:string;x:number;y:number;role:string;status:string;cargo:boolean}[]):void{
+function renderCivilianViews(villagers:readonly {id:string;x:number;y:number;role:string;status:string;cargo:boolean;cargoResource?:string;ox?:boolean}[]):void{
   const activeIds = new Set(villagers.map((villager) => villager.id));
   for (const [id, glyph] of villagerViews) {
     if (!activeIds.has(id)) { glyph.destroy(); villagerViews.delete(id); }
   }
 
+  const cargoGlyph:Record<string,string>={wood:"▰",stone:"▦",iron:"▰",pitch:"◉",wheat:"♒",flour:"▤",hops:"✿",beer:"▥",apples:"●",cheese:"◒",meat:"♦",bread:"▱",bow:"⌒",crossbow:"×",spear:"†",pike:"╫",mace:"M",sword:"‡",leatherArmor:"▣",plateArmor:"▣",cows:"♞"};
   for (const villager of villagers) {
     let glyph = villagerViews.get(villager.id);
     if (!glyph) {
@@ -563,7 +564,7 @@ function renderCivilianViews(villagers:readonly {id:string;x:number;y:number;rol
       });
       villagerViews.set(villager.id, glyph);
     }
-    glyph.text = villager.role === "priest" ? "♙" : "♟";
+    glyph.text = villager.ox?"♞":villager.cargo&&villager.cargoResource?cargoGlyph[villager.cargoResource]??"▰":villager.role === "priest" ? "♙" : "♟";
     glyph.style.fill = villager.status === "leaving" ? "#96372f" : villager.cargo ? "#d1b16e" : villager.role === "priest" ? "#eee4c9" : "#9aa36d";
 
     glyph.position.set(villager.x, villager.y);
@@ -2140,7 +2141,7 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
    const r=replicatedWorld!.records.get(e.id),rule=r&&MATCH_BUILDINGS[r.type];
    const available=rule?.source?[p.population-p.employed,snapshot.entities.filter(u=>u.side===snapshot.self&&u.kind==="unit").length,...Object.entries(MATCH_UNITS).filter(([,u])=>u.source===rule.source).flatMap(([id,u])=>[p.stock.gold,...[...u.requirements,...(id==="knights"?["horse"]:[])].map(k=>p.stock[k as Resource])])]:null;
    return [e.id,r?.gateOpen,r?.output,r?.workers,r?.waiting,Math.floor((r?.progress??0)),r?.specialStock,p.economy?.worksites.find(w=>w.id===e.id)?.inputBuffer,p.economy?.worksites.find(w=>w.id===e.id)?.pendingOutputs,r?.siegeBuildRemaining?Math.ceil(r.siegeBuildRemaining):0,r?.siegeJobId,r?.miningTargetId,Math.floor(r?.miningProgress??0),r?.crownRemaining,e.health<e.maxHealth?[Math.floor(e.health),p.stock.wood,p.stock.stone,p.stock.gold]:null,available,rule?.storage?[p.stock.wood,p.stock.stone]:null,r?.type==="market"?p.stock:null,p.economy?.worksites.find(w=>w.id===e.id)?.enabled,(rule?.storage||r?.storageParentId)?p.economy?.storages.find(s=>s.id===(r?.storageParentId??e.id)):null,r?.type==="market"?p.economy?.marketOrders:null];
- }),paused]);
+ }),paused,p.economy?.foodDisabled]);
  if(selection.length&&key!==sessionPanelKey&&!contextContent.contains(document.activeElement)){sessionPanelKey=key;updateSelection();}
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;if(selection.length===1){const e=selection[0]!;for(const label of contextContent.querySelectorAll<HTMLElement>("[data-session-health]"))label.textContent=Math.round(e.health*100)/100+"/"+Math.round(e.maxHealth*100)/100+" HP";}}
 

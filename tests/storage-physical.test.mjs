@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {storageStacks,reconcileStorageSlots,depositResource,withdrawResource,reserveStorage,storageCommittedSlots,consumeFood,getFoodTypes,storageUsedSlots} from "../src/engine/logistics.ts";
+import {storageVisual} from "../src/engine/storage-visuals.ts";
+import {cameraBuildingSurfaces} from "../src/engine/building-geometry.ts";
+import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
+const store=(type,capacity,inventory)=>({id:"s",type,x:100,y:100,layoutVersion:2,capacitySlots:capacity,moduleCount:0,inventory,modules:[{id:"s",x:100,y:100,width:4,height:4,capacity}]});
+test("four physical stacks handle capacities and reserve incoming batches without overflow",()=>{
+ const s=store("stockpile",4,{wood:49,stone:48,iron:48});reconcileStorageSlots(s);assert.equal(storageUsedSlots(s),4);
+ assert.equal(depositResource(s,"wheat",1),0);assert.equal(depositResource(s,"wood",48),47);
+ assert.equal(storageStacks(s).length,4);const prior=storageStacks(s).filter(s=>s.resource==="stone").map(s=>s.slot);
+ withdrawResource(s,"wood",96);reconcileStorageSlots(s);assert.deepEqual(storageStacks(s).filter(s=>s.resource==="stone").map(s=>s.slot),prior);
+ assert.equal(reserveStorage(s,"a","output",[{resource:"wheat",amount:64}]),true);
+ assert.equal(reserveStorage(s,"b","output",[{resource:"beer",amount:1}]),false);assert.equal(storageCommittedSlots(s),4);
+});
+test("granary counts fractional food exactly and protected products are not consumed",()=>{
+ const s=store("granary",250,{apples:249.5});assert.equal(depositResource(s,"bread",1),.5);assert.equal(storageUsedSlots(s),250);assert.equal(depositResource(s,"meat",1),0);
+ const l={storages:[s],foodDisabled:["apples"]};assert.equal(getFoodTypes(l),1);assert.equal(consumeFood(l,3),.5);assert.equal(s.inventory.apples,249.5);
+});
+test("storage art grows with inventory, and roof cutaway stays valid in all views",()=>{
+ for(const type of ["stockpile","granary","armory"]){
+  const res=type==="stockpile"?"wood":type==="granary"?"apples":"sword",s=store(type,type==="stockpile"?4:type==="granary"?250:50,{[res]:1});
+  const low=storageVisual(type,4,4,s,storageStacks(s),true);s.inventory[res]=type==="stockpile"?48:s.capacitySlots;
+  const high=storageVisual(type,4,4,s,storageStacks(s),true);
+  assert.ok(high.surfaces.length>low.surfaces.length,type);
+  for(let q=0;q<4;q++)for(const flat of [false,true])assert.ok(cameraBuildingSurfaces(high,flat,q).every(f=>f.vertices.every(v=>Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z))));
+  assert.equal(high.platforms.length,0);
+ }
+});
+test("food protection is authoritative, validates ownership and survives checkpoints",()=>{
+ const s=createGameSession([{id:"a",nick:"A"},{id:"b",nick:"B"}],0),g=s.snapshot(0).entities.find(e=>e.side===0&&e.type==="granary");
+ assert.throws(()=>s.command(1,{type:"set-food-enabled",building:g.id,resource:"apples",enabled:false}),{status:403});
+ s.command(0,{type:"set-food-enabled",building:g.id,resource:"apples",enabled:false});assert.deepEqual(s.snapshot(0).players[0].economy.foodDisabled,["apples"]);
+ const r=restoreGameSession(s.checkpoint(),0);assert.deepEqual(r.snapshot(0),s.snapshot(0));
+ r.command(0,{type:"set-food-enabled",building:g.id,resource:"apples",enabled:true});assert.deepEqual(r.snapshot(0).players[0].economy.foodDisabled,[]);
+});

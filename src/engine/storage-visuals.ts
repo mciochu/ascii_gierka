@@ -65,3 +65,11 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
  }
  return {width:W,depth:D,height:Math.max(...surfaces.flatMap(s=>s.vertices.map(v=>v.z))),surfaces,platforms:[],walkableFloor:type==="stockpile"};
 }
+
+/** Quarry's local 2x2 staging pad is a real buffer, not stockpile inventory. */
+export function quarryStorageVisual(base:BuildingGeometrySpec,origin:{x:number;y:number},amount:number):BuildingGeometrySpec{
+ const x=origin.x+(8-base.width/50)*25,y=origin.y+(3-base.depth/50)*25;
+ const goods=storageVisual("stockpile",2,2,{x,y},[{moduleId:"quarry",slot:0,resource:"stone",amount,maximum:8,x,y}],true);
+ const extra=goods.surfaces.slice(architecturalGeometry("stockpile",2,2)!.surfaces.length).map(s=>({...s,vertices:s.vertices.map(v=>({...v,x:v.x+x-origin.x,y:v.y+y-origin.y}))}));
+ return {...base,surfaces:[...base.surfaces,...extra]};
+}

@@ -114,6 +114,7 @@ fn committed_slots(storage: &Value) -> f64 {
     for item in reservations(storage, "output") {
         *amounts.entry(s(item, "resource", "")).or_default() += n(item, "amount", 0.0);
     }
+    if n(storage, "layoutVersion", 0.0) == 2.0 && s(storage, "type", "") != "stockpile" { return amounts.values().sum(); }
     amounts.into_iter().map(|(resource, amount)| (amount / stack_size(storage, resource)).ceil()).sum()
 }
 fn committed_amount(storage: &Value, resource: &str) -> f64 {
@@ -127,6 +128,7 @@ fn can_store(storage: &Value, resource: &str, amount: f64) -> bool {
     if s(storage, "type", "") != resource_storage(resource) || !amount.is_finite() || amount < 0.0 {
         return false;
     }
+    if n(storage, "layoutVersion", 0.0) == 2.0 && s(storage, "type", "") != "stockpile" { return committed_slots(storage)+amount<=n(storage,"capacitySlots",0.0)+EPSILON; }
     let current = committed_amount(storage, resource);
     let stack = stack_size(storage, resource);
     let before = committed_slots(storage);
@@ -147,7 +149,8 @@ fn deposit(storage: &mut Value, resource: &str, amount: f64) -> f64 {
     let current = inventory_amount(storage, resource);
     let stack = stack_size(storage, resource);
     let mut accepted = amount;
-    if !can_store(storage, resource, amount) {
+    if n(storage, "layoutVersion", 0.0) == 2.0 && s(storage, "type", "") != "stockpile" { accepted=amount.min((n(storage,"capacitySlots",0.0)-committed_slots(storage)).max(0.0)); }
+    else if !can_store(storage, resource, amount) {
         let committed = committed_amount(storage, resource);
         let current_slots = (committed / stack).ceil();
         let free = (n(storage, "capacitySlots", 0.0) - (committed_slots(storage) - current_slots)).max(0.0);
@@ -214,10 +217,13 @@ fn food_total(state: &Value) -> f64 {
         .map(|r| total_resource(state, r))
         .sum()
 }
+fn food_enabled(state: &Value, resource: &str) -> bool {
+    !state["logistics"]["foodDisabled"].as_array().is_some_and(|items| items.iter().any(|r| r.as_str()==Some(resource)))
+}
 fn food_types(state: &Value) -> usize {
     ["apples", "cheese", "meat", "bread"]
         .iter()
-        .filter(|r| total_resource(state, r) > 0.0)
+        .filter(|r| food_enabled(state,r) && total_resource(state, r) > 0.0)
         .count()
 }
 fn sync_resources(state: &mut Value) {
@@ -263,6 +269,7 @@ fn consume_food(state: &mut Value, amount: f64) -> f64 {
     let mut remaining = amount.max(0.0);
     let mut consumed = 0.0;
     'food: for resource in ["bread", "cheese", "meat", "apples"] {
+        if !food_enabled(state,resource) { continue; }
         if let Some(stores) = state
             .get_mut("logistics")
             .and_then(|v| v.get_mut("storages"))

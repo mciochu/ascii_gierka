@@ -1,4 +1,4 @@
-import {storageVisual} from "../engine/storage-visuals";
+import {storageVisual,quarryStorageVisual} from "../engine/storage-visuals";
 import {replaceVectorGeometry} from "../engine/vector-keep";
 import type {StorageStack,StorageType} from "../engine/logistics";
 import {referenceLocalCells} from "../engine/building-reference";
@@ -108,6 +108,14 @@ export class SessionWorld {
   this.storageGoods.clear();
   for(const s of snapshot.players[snapshot.self]?.economy?.storages??[])for(const stack of s.stacks??[]){const goods=this.storageGoods.get(stack.moduleId)??[];goods.push(stack);this.storageGoods.set(stack.moduleId,goods);}
   this.refreshStorageVisuals();
+  for(const site of snapshot.players[snapshot.self]?.economy?.worksites??[])if(site.productionType==="quarry"){
+   const e=this.views.get(site.id);if(!e)continue;
+   const n=(site.pendingOutputs??[]).filter(o=>o.resource==="stone").reduce((sum,o)=>sum+o.amount,0),key="quarry:"+n;
+   if(this.storageKeys.get(site.id)===key)continue;this.storageKeys.set(site.id,key);
+   applyArchitecturalVisual(e,e.footprintWidth??6,e.footprintHeight??6);
+   if(n>0&&e.visualGeometry){const model=quarryStorageVisual(e.visualGeometry,e,n);e.visualGeometry=model;replaceVectorGeometry(e.group,model);}
+   this.world.updateEntityVisualElevation(e);
+  }
   if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());
   return changed;
  }

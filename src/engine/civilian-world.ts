@@ -331,9 +331,11 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       if (arrived && villager.status === "walking-to-work") {
         villager.status = "working";
       } else if (arrived && villager.status === "fetching-input") {
-        pickupProductionInput(simulation, villager.id);
+        const store=getStorage(villager.targetStorageId);
+        if(store?.layoutVersion!==2||storageAccessPoints(grid,store,villager.id,villager).some(p=>Math.hypot(p.x-villager.x,p.y-villager.y)<.01))pickupProductionInput(simulation, villager.id);
       } else if (arrived && villager.status === "hauling-output") {
-        deliverCargo(villager);
+        const store=getStorage(villager.targetStorageId);
+        if(store?.layoutVersion!==2||storageAccessPoints(grid,store,villager.id,villager).some(p=>Math.hypot(p.x-villager.x,p.y-villager.y)<.01))deliverCargo(villager);
       } else if (arrived && villager.status === "returning-to-work") {
         if (villager.logisticsTask === "fetch-input") {
           completeProductionInputDelivery(simulation, villager.id);

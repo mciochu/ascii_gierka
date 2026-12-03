@@ -89,8 +89,14 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  if(e.health<e.maxHealth){const cost=repairCost(record.type,e.health,e.maxHealth)??{},lack=shortageMessage(cost,own.stock);button("ui:repair","Napraw",()=>send({type:"repair",building:e.id}),!!lack,undefined,lack,cost);}
  if(rule.storage||record.storageParentId){
   const root=record.storageParentId??e.id,rootType=record.type.replace(/-module$/,"") as import("../engine/logistics").StorageType,price=storageBuildCost(rootType);
-  const storage=own.economy?.storages.find(s=>s.id===root);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" "+(storage?.layoutVersion===2&&rootType!=="stockpile"?"szt.":"stosów"),"cmd:storage");if(storage?.committedSlots!==undefined)detail("Z dostawami",storage.committedSlots+"/"+storage.capacitySlots);for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
+  const storage=own.economy?.storages.find(s=>s.id===root);detail("Pojemność",qty(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" "+(storage?.layoutVersion===2&&rootType!=="stockpile"?"szt.":"stosów"),"cmd:storage");if(storage?.committedSlots!==undefined)detail("Z dostawami",qty(storage.committedSlots)+"/"+storage.capacitySlots);for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
 
+  if(rootType==="granary"){
+   const enabledFood=(["apples","meat","cheese","bread"] as const).filter(r=>!own.economy?.foodDisabled?.includes(r));
+   const available=enabledFood.reduce((n,r)=>n+own.stock[r],0),perResident=({0:0,.5:.1,1:.2,1.5:.32,2:.4} as Record<number,number>)[own.economy?.ration??1]??.2;
+   const perMonth=own.population*perResident;detail("Żywność na",perMonth>0?qty(available/perMonth)+" mies.":"Racje wyłączone");
+   for(const resource of ["apples","meat","cheese","bread"] as const){const enabled=enabledFood.includes(resource);button("res:"+resource,(enabled?"Jedz: ":"Chroń: ")+STOCK_LABELS[resource],()=>send({type:"set-food-enabled",building:root,resource,enabled:!enabled}));}
+  }
   button("ui:expand","Dostaw magazyn",()=>send({type:"expand-storage",building:root}),!!shortageMessage(price,own.stock),undefined,shortageMessage(price,own.stock),price);
  }
  if(record.type==="market"){

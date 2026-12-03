@@ -225,7 +225,9 @@ export function advancePlatforms(grid:WorldGrid,entities:GameEntity[],delta:numb
       const occupied=blocked(platform,entities,unit,false);
       if(occupied.has(key(platform.landing)))continue;
       const roofRoute=travel.destination&&platformRoute(platform,platform.landing,travel.destination,occupied);
-      if(!roofRoute){abortApproach(grid,unit);continue;}
+      // A moving roof occupant may temporarily reserve the only route from
+      // the landing. Retain the door lock and retry instead of losing the order.
+      if(!roofRoute)continue;
       // Atomic doorway transfer. The next snapshot starts at the landing;
       // subsequent ticks walk only across the horizontal roof.
       unit.x=platform.landing.x;unit.y=platform.landing.y;

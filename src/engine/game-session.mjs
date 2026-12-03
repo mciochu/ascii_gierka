@@ -79,7 +79,7 @@ function coreEntity(e){
 }
 export function createGameSession(players,now=0,options={}){
  const scenario={...DEFAULT_SCENARIO,...options.scenario};
- if(scenario.id==="frontier-balanced")scenario.terrainVersion=options.scenario?.terrainVersion??(options.checkpoint?1:2);
+ if(scenario.id==="frontier-balanced")scenario.terrainVersion=options.checkpoint?.scenario?.terrainVersion??options.scenario?.terrainVersion??(options.checkpoint?1:2);
  if(Array.isArray(players))scenario.participants=players.length;
  validateScenario(scenario);
  const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:BUILD_TERRITORY};

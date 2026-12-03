@@ -699,6 +699,7 @@ function findEntityAt(x:number,y:number,screen?:InputPoint,touch=false):GameEnti
     const e=id&&replicatedWorld.find(id);
     if(!e||!e.group.visible||e.health<=0)continue;
     if(e.campfire&&Math.abs(x-e.campfire.x)<world.grid.tileWidth&&Math.abs(y-e.campfire.y)<world.grid.tileHeight)return e;
+    if(e.footprintLayout&&tile?.structureId===e.id)return e;
     const f=selectionFootprint(e,world.grid);
     if(x>=f.left&&x<f.right&&y>=f.top&&y<f.bottom)return e;
   }

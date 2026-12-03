@@ -8,7 +8,7 @@ import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
 import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,validateStorageExpansion,storageExpansionPoints,stockpilePassagesTouch,footprintsTouch,findProductionSource,wallLine} from "./construction.ts";
-import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
+import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario,BATTLE_ARMY,BATTLE_CENTER} from "../maps/session-scenarios.ts";
 import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
 import {orderMove,orderAttack,orderAttackMove,orderStop,orderStance} from "./orders.ts";
@@ -79,6 +79,8 @@ export function createGameSession(players,now=0,options={}){
  validateScenario(scenario);
  const rules={maxUnits:MAX_UNITS,maxBuildings:MAX_BUILDINGS,maxOrders:MAX_ORDERS,territory:BUILD_TERRITORY};
  if(!Array.isArray(players)||(players.length<1||players.length>4)||players.some(p=>!p||typeof p.id!=="string"||!p.id)||new Set(players.map(p=>p.id)).size!==players.length)throw new MatchError("Wymaganych od jednego do czterech różnych uczestników.");
+ const battle=scenario.id==="battle-ai";
+ if(battle&&players.some(p=>p.controller!=="ai"))fail("Symulacja wymaga dwóch AI.");
  const grid=gridForMatch(scenario),entities=new Map(),fireSystem=createFireSystemState(),projectiles=[];
  const point=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&y>=0&&x<grid.columns*grid.tileWidth&&y<grid.rows*grid.tileHeight;
  const sides=players.map((p,side)=>({side,id:p.id,nick:p.nick,controller:p.controller==="ai"?"ai":"human",eliminated:false,stock:createMatchStock(),population:12,housing:20,employed:0,connected:true,economy:null,marketOrders:{},nextMarketTick:50,buildHistory:[]}));
@@ -155,8 +157,19 @@ export function createGameSession(players,now=0,options={}){
   buildingAt("armory",side,x+dir*200,y+245,true);
   const lord=spawn("lord",side,keep);
   if(!lord||!spawnOnPlatform(lord,keep,[...entities.values()]))throw Error("Starting lord platform placement failed");
-  for(let i=0;i<5;i++)spawn("spearmen",side,barracks);
-  for(let i=0;i<4;i++)spawn("archers",side,barracks);
+  if(battle){
+   let i=0;
+   for(const [type,count] of BATTLE_ARMY)for(let j=0;j<count;j++,i++){
+    const col=Math.floor(BATTLE_CENTER.x/25)-dir*(22+Math.floor(i/20))-(dir<0?0:1),row=Math.floor(BATTLE_CENTER.y/25)-10+i%20;
+    const p=worldPositionForCell(grid,col,row),r=unitCombatStats(type);
+    if(!p||!tileAt(grid,col,row)?.walkable)throw Error("Battle deployment blocked");
+    const e=coreEntity({id:"e"+(++serial),side,kind:"unit",type,...p,hp:r.health,maxHp:r.health,size:1,cooldown:0,path:[],goal:null,target:null,repath:0});
+    e.stance="aggressive";entities.set(e.id,e);
+   }
+  }else{
+   for(let i=0;i<5;i++)spawn("spearmen",side,barracks);
+   for(let i=0;i<4;i++)spawn("archers",side,barracks);
+  }
  }
  // The original economy is the only inventory/population authority for each faction.
  function storageDescriptor(e,capacity){return {id:e.id,x:e.x,y:e.y,width:e.footprintWidth??e.width,height:e.footprintHeight??e.height,capacity};}
@@ -383,7 +396,7 @@ export function createGameSession(players,now=0,options={}){
   tick++;elapsed+=STEP;advanceSiege();
   if(tick%600===0)nodes.prune(elapsed);
   for(const s of sides){
-   if(s.eliminated)continue;
+   if(s.eliminated||battle)continue;
    if(tick%20===1)for(const site of s.economy.worksites.filter(w=>w.oxTetherFor!==undefined)){if(!s.economy.worksites.some(w=>w.id===site.oxTetherFor&&w.productionType==="quarry")){const quarry=s.economy.worksites.filter(w=>w.productionType==="quarry"&&distance(w,site)<=150).sort((a,b)=>distance(a,site)-distance(b,site))[0];site.oxTetherFor=quarry?.id??null;}}
    const nextVillagerId=s.economy.nextVillagerId;
    advanceSimulation(s.economy,STEP);
@@ -392,7 +405,16 @@ export function createGameSession(players,now=0,options={}){
    advanceCivilianWorld(s.economy,grid,STEP,{team:teamOf(s.side),entities:[...entities.values()],fireSystem,gathering});
    syncPopulationCounters(s.economy);syncResourceCounters(s.economy);refreshEconomy(s);
   }
-  if(tick%50===0)for(const s of sides)if(s.controller==="ai"&&!s.eliminated)advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
+  if(battle&&(tick===1||tick%20===0)){
+   const armies=sides.map(s=>owned(s.side,"unit").filter(u=>u.type!=="lord"&&u.hp>0));
+   for(const s of sides){const enemy=armies[1-s.side];if(!enemy.length)continue;
+    const idle=armies[s.side].filter(u=>!u.attackTargetId&&!u.attackMoveTarget&&!u.moveTarget&&!u.movementOrders?.length);
+    if(!idle.length)continue;
+    const center=enemy.reduce((p,u)=>({x:p.x+u.x/enemy.length,y:p.y+u.y/enemy.length}),{x:0,y:0});
+    command(s.side,{type:"attack-move",ids:idle.map(u=>u.id),...center});
+   }
+  }
+  if(!battle&&tick%50===0)for(const s of sides)if(s.controller==="ai"&&!s.eliminated)advanceSessionAI(snapshot(s.side),c=>{try{command(s.side,c);return true;}catch(error){if(error instanceof MatchError)return false;throw error;}});
   const live=[...entities.values()],fearMultipliers=sides.map(s=>getFearDamageMultiplier(s.economy.fear));
   routeCursor=advanceWorldFrame({grid,entities:live,fireSystem,projectiles,hooks:{
     launch:(unit,target,damage)=>launch(unit,target,damage,live),
@@ -414,6 +436,7 @@ export function createGameSession(players,now=0,options={}){
   for(const side of deadLords)eliminate(side);
   removeDead();
   if(deadLords.size)resolveOutcome("Lord przeciwnika poległ.");
+  if(battle){const alive=sides.map(s=>owned(s.side,"unit").filter(u=>u.type!=="lord"&&u.hp>0).length);if(alive.some(n=>n===0))finish(alive[0]===alive[1]?"draw":alive[0]>0?0:1,"Bitwa zakończona — rozbita armia.");else if(tick>=18000)finish("draw","Limit 30 minut symulacji.");}
  }
  function removeDead(){
   for(const e of entities.values())if(e.hp<=0){
@@ -615,7 +638,7 @@ export function createGameSession(players,now=0,options={}){
   if(!Number.isInteger(side)||!sides[side])fail("Brak gracza.",403);
   const index=new CombatSpatialIndex([...entities.values()]);
   const team=teamOf(side),teamSide=side;
-  const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
+  const visible=[...entities.values()].filter(e=>e.hp>0&&(battle||index.visibleTo(grid,e,team)));
   const visibleIds=new Set(visible.map(e=>e.id));
   return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),foodDisabled:s.economy.logistics.foodDisabled??[],tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),committedSlots:storageCommittedSlots(w),layoutVersion:w.layoutVersion,modules:w.modules?.map(m=>({...m})),stacks:storageStacks(w),inventory:{...w.inventory}}))}}:{})})),
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),

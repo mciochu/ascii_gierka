@@ -1243,7 +1243,8 @@ function centerCamera(): void {
     applyIsometricCameraTransform();
   lastViewportCenter = { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 };
   const keep=sessionState.entities.find(e=>e.side===sessionState.self&&e.type==="keep");
-  if(keep){
+  if(sessionState.scenario?.id==="battle-ai"){zoom=Math.max(MIN_CAMERA_ZOOM,Math.min(.8,viewport.clientWidth/2300,viewport.clientHeight/1000));applyIsometricCameraTransform();centerCameraOnPoint({x:10000,y:10000});}
+  else if(keep){
     const model=spatialBuildingGeometry(keep.type,keep.width??keep.size,keep.height??keep.size);
     const rise=Math.max(0,worldToCell(world.grid,keep)?.elevation??0)*world.grid.heightStep;
     const fit=model&&fitBuildingProjection(model,{width:viewport.clientWidth,height:viewport.clientHeight},flatProjection,rise,MIN_CAMERA_ZOOM);
@@ -2146,10 +2147,15 @@ function applySessionSnapshot(snapshot:MatchSnapshot):void{
  else if(selection.length){const meter=contextContent.querySelector<HTMLMeterElement>("meter");if(meter)meter.value=selection.reduce((s,e)=>s+100*e.health/Math.max(1,e.maxHealth),0)/selection.length;if(selection.length===1){const e=selection[0]!;for(const label of contextContent.querySelectorAll<HTMLElement>("[data-session-health]"))label.textContent=Math.round(e.health*100)/100+"/"+Math.round(e.maxHealth*100)/100+" HP";}}
 
  if(snapshot.paused&&gameRuntime?.mode==="remote")setStatus("Oczekiwanie na połączenie przeciwnika.");
- if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
+ if(snapshot.scenario?.id==="battle-ai"){
+  const counts=[0,0];for(const e of snapshot.entities)if(e.kind==="unit"&&e.type!=="lord")counts[e.side]=(counts[e.side]??0)+1;
+  document.querySelector<HTMLElement>(".map-location b")!.textContent="AI 1: "+counts[0]+"/400 · AI 2: "+counts[1]+"/400 · "+Math.floor(snapshot.elapsed)+" s";
+ }
+ if((snapshot.phase==="finished"||p.eliminated)&&!sessionFinished){sessionFinished=true;openDialog(snapshot.winner==="draw"?"REMIS":snapshot.scenario?.id==="battle-ai"?"WYGRYWA AI "+(Number(snapshot.winner)+1):snapshot.winner===snapshot.self?"ZWYCIĘSTWO":"PORAŻKA","KONIEC MECZU",'<div class="dialog-row"><span>Mecz zakończony</span><button data-dialog-action="menu">Wróć do menu</button></div>');}
 }
 async function sendCommand(command:MatchCommand,repeatBuild=false):Promise<void>{
  if(gameRuntime.closed||paused)return;
+ if(sessionState.scenario?.id==="battle-ai"){setStatus("Tryb obserwatora — rozkazy wydaje AI.");return;}
  if(command.type==="expand-storage"&&(command.x===undefined||command.y===undefined)){
   const parent=replicatedWorld.records.get(command.building);if(parent?.side===sessionState.self&&MATCH_BUILDINGS[parent.type]?.storage)selectBuildItem(parent.type,parent.id);return;
  }
@@ -2201,7 +2207,7 @@ function initializeSession():void{
  const popularity=document.querySelector<HTMLElement>("#popularity-value"),scribe=document.querySelector<HTMLElement>("#scribe-popularity");if(popularity)popularity.textContent="—";if(scribe)scribe.textContent="—";
  for(const id of gameRuntime.mode==="remote"?["pause-button","speed-down","speed-up"]:[]){const b=document.querySelector<HTMLButtonElement>("#"+id);if(b)b.disabled=true;}
  applySessionSnapshot(sessionState);centerCamera();renderBuildCategory();
- setStatus(gameRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":sessionState.players.length===1?"Swobodna rozbudowa · wspólny silnik lokalny.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
+ setStatus(scenario.id==="battle-ai"?"OBSERWATOR · 400 vs 400 · obie armie sterowane przez AI.":gameRuntime.mode==="remote"?"MULTIPLAYER · rozkazy wykonuje wspólny silnik na serwerze.":sessionState.players.length===1?"Swobodna rozbudowa · wspólny silnik lokalny.":"SINGLEPLAYER · wspólny silnik lokalny, przeciwnik AI.");
  if(gameRuntime.subscribe){gameRuntime.subscribe(snapshot=>applySessionSnapshot(snapshot),message=>setStatus(message));return;}
  window.setInterval(async()=>{
   if(gameRuntime.closed||sessionPolling||sessionBusy||sessionFinished)return;

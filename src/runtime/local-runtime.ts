@@ -6,7 +6,8 @@ import {createAIControllers,type ScenarioConfig} from "../maps/session-scenarios
 
 export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<GameRuntime>{
  await initRustEngine();
- const participants:SessionParticipant[]=[{id:"local",nick:"Ty"},...createAIControllers((scenario.participants??2)-1)];
+ const observer=scenario.id==="battle-ai";
+ const participants:SessionParticipant[]=observer?createAIControllers(2):[{id:"local",nick:"Ty"},...createAIControllers((scenario.participants??2)-1)];
  let session=createLocalSession(participants,{scenario}),clock=0,wall=performance.now(),paused=false,closed=false,rate=40;
  const key="dominium.session.v1."+scenario.id+"."+scenario.size+((scenario.participants??2)!==2?"."+scenario.participants:"");
  const view=():MatchSnapshot=>({...session.snapshot(),paused});
@@ -14,7 +15,7 @@ export async function prepareLocalRuntime(scenario:ScenarioConfig):Promise<GameR
  const runtime:GameRuntime={
   mode:"local",initial:view(),get closed(){return closed;},
   fetch:async()=>advance(),
-  command:async command=>{advance();if(paused)throw Error("Gra jest wstrzymana.");return session.command(command);},
+  command:async command=>{if(observer)throw Error("Tryb obserwatora — armie sterowane przez AI.");advance();if(paused)throw Error("Gra jest wstrzymana.");return session.command(command);},
   pause:value=>{advance();paused=value;return view();},
   speed:value=>{advance();rate=Math.max(20,Math.min(90,Math.round(value)));return rate;},
   save:()=>{advance();localStorage.setItem(key,JSON.stringify(session.checkpoint()));},

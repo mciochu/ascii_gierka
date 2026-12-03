@@ -47,9 +47,9 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!menu.hidde
 for(const button of buttons)button.addEventListener("click",async()=>{
   if(loading)return;
   const id=button.dataset.scenario as ScenarioId;
-  const remote=mode.value==="remote",humans=remote?2:1;
-  const size=id==="imported-map-one"?200:Number(sizeControl.value);
-  const aiCount=id==="frontier-balanced"?Math.min(4-humans,Number(aiControl.value)):2-humans;
+  const battle=id==="battle-ai",remote=!battle&&mode.value==="remote",humans=battle?0:remote?2:1;
+  const size=battle?800:id==="imported-map-one"?200:Number(sizeControl.value);
+  const aiCount=battle?2:id==="frontier-balanced"?Math.min(4-humans,Number(aiControl.value)):2-humans;
   const scenario=configureScenario(id,size,humans,aiCount);
   if(remote){maps.hidden=true;lobby.openWithScenario(scenario);return;}
   loading=true;for(const b of buttons)b.disabled=true;

@@ -146,3 +146,15 @@ test("formations do not scatter slots across a sealed wall",()=>{
  assert.equal(new Set(slots.map(s=>s.point.x+":"+s.point.y)).size,100);
  assert.ok(slots.every(s=>worldToCell(g,s.point).col>16));
 });
+
+test("400 soldiers start together on clear ground without consuming A* quota and reach a 20x20 square",()=>{
+ const g=flat(64),army=Array.from({length:400},(_,i)=>unit("u"+i,center(g,10+i%20,10+Math.floor(i/20))));
+ const slots=formationDestinations(g,army,center(g,40,40));for(const {unit,point} of slots)enqueueMovementOrder(unit,point,false);
+ let calls=0;for(const u of army){const before={...u};tickMovementOrder(g,u,10,.1,()=>{calls++;return false;});assert.ok(!near(u,before));}
+ assert.equal(calls,0);
+ for(let i=0;i<200&&army.some(u=>u.movementOrders?.length);i++)for(const u of army)tickMovementOrder(g,u,10,.1,()=>false);
+ assert.ok(army.every(u=>!u.movementOrders?.length));
+ assert.equal(new Set(army.map(u=>u.x+":"+u.y)).size,400);
+ assert.equal(new Set(army.map(u=>u.x)).size,20);assert.equal(new Set(army.map(u=>u.y)).size,20);
+ for(const {unit,point} of slots)assert.ok(near(unit,point));
+});

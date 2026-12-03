@@ -53,7 +53,7 @@ export function pickVisibleUnit<T extends Selectable>(entities:readonly T[],grid
   return nearest;
 }
 
-function platformModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy")!;}
+function platformModel(entity:Selectable){return spatialBuildingGeometry(entity.structureType??entity.fortificationKind,entity.footprintWidth,entity.footprintHeight,entity.team==="enemy",!!entity.gateOpen,!!entity.crenellated)!;}
 function baseRise(entity:Selectable,grid:WorldGrid){return Math.max(0,worldToCell(grid,entity)?.elevation??0)*grid.heightStep;}
 function isSpatialBuilding(e:Selectable){return e.kind==="building"&&e.health>0&&!!spatialBuildingGeometry(e.structureType??e.fortificationKind,e.footprintWidth,e.footprintHeight);}
 function insidePolygon(p:WorldPoint,polygon:WorldPoint[]):boolean{

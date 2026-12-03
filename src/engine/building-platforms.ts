@@ -126,11 +126,12 @@ function network(grid:WorldGrid,entities:readonly GameEntity[]):PlatformNetwork{
  }
  const result={nodes,edges};networkCache.set(grid,result);return result;
 }
-function paths(net:PlatformNetwork,start:string):{id:string;links:string[]}[]{
+function paths(net:PlatformNetwork,start:string,team:GameEntity["team"]):{id:string;links:string[]}[]{
  if(!net.nodes.has(start))return [];
  const result=[{id:start,links:[] as string[]}],seen=new Set([start]);
  for(let i=0;i<result.length;i++)for(const id of [...(net.edges.get(result[i]!.id)??[])].sort()){
-  if(seen.has(id))continue;seen.add(id);result.push({id,links:[...result[i]!.links,id]});
+  const b=net.nodes.get(id)!.building;
+  if(seen.has(id)||b.team!==team&&!isWall(b))continue;seen.add(id);result.push({id,links:[...result[i]!.links,id]});
  }
  return result;
 }
@@ -195,9 +196,10 @@ export function issuePlatformOrder(grid:WorldGrid,entities:GameEntity[],units:Ga
  const eligible=units.filter(u=>u.health>0&&canGarrisonClass(u.unitClass)&&u.unitClass!=="dogs"&&(u.team===building.team||isWall(building))&&u.platformTravel?.phase!=="link");
  const surface=roofGrid(platform,NO_UNIT_BLOCKERS),localUnits=eligible.map(unit=>({...surface.local(unit),id:unit.id,unit}));
  const assigned=eligible.length>1?formationDestinations(surface.grid,localUnits,surface.local(target)).map(s=>({unit:s.unit.unit,target:surface.absolute(s.point)})):eligible.map(unit=>({unit,target}));
- const reversePaths=paths(net,building.id);
+ const pathsByTeam=new Map<GameEntity["team"],ReturnType<typeof paths>>();
  let accepted=0;
  for(const {unit,target} of assigned){
+  let reversePaths=pathsByTeam.get(unit.team);if(!reversePaths){reversePaths=paths(net,building.id,unit.team);pathsByTeam.set(unit.team,reversePaths);}
   const from=unit.garrisonId&&net.nodes.get(unit.garrisonId);
   if(from){
    if(from.building.id===building.id&&!desired)continue;
@@ -228,7 +230,7 @@ export function requestPlatformExit(grid:WorldGrid,entities:GameEntity[],unit:Ga
  const net=network(grid,entities),from=net.nodes.get(building.id);if(!from||unit.garrisonId!==building.id)return false;
  if(unit.platformTravel?.phase==="link")return false;
  if(unit.platformTravel?.exitAfter||["exit","exit-wait"].includes(unit.platformTravel?.phase??""))return true;
- const chosen=paths(net,building.id).map(p=>({p,node:net.nodes.get(p.id)!})).map(x=>({...x,access:accessPoints(grid,entities,unit,x.node)[0]})).find(x=>x.access);
+ const chosen=paths(net,building.id,unit.team).map(p=>({p,node:net.nodes.get(p.id)!})).map(x=>({...x,access:accessPoints(grid,entities,unit,x.node)[0]})).find(x=>x.access);
  if(!chosen?.access||!normalizeOccupant(unit,from))return false;
  const t:PlatformTravel={buildingId:building.id,phase:chosen.p.links.length?"roof":"exit-wait",route:[],links:chosen.p.links,exitAfter:true};setAccess(t,chosen.access);
  if(t.links?.length&&!prepareRoof(net,unit,from.platform,t))return false;

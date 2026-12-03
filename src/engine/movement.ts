@@ -146,8 +146,13 @@ export function tickMovementOrder(grid:WorldGrid,unit:OrderedUnit,budget:number,
   if(!unit.movementOrders?.length)return "arrived";
   unit.movementRetry=Math.max(0,(unit.movementRetry??0)-delta);
   if(!unit.moveTarget){
-    if(unit.movementRetry>0||!allowPlan())return "blocked";
-    const route=planMovementRoute(grid,unit,unit.movementOrders[0]!, Math.min(60000,18000+6000*(unit.movementFailures??0)));
+    if(unit.movementRetry>0)return "blocked";
+    const desired=unit.movementOrders[0]!,goal={x:clamp(desired.x,1,grid.columns*grid.tileWidth-1),y:clamp(desired.y,1,grid.rows*grid.tileHeight-1)};
+    // Straight-line walking is cheap and must not consume the expensive A* budget.
+    // A large group on open ground starts together instead of four units per tick.
+    const direct=walkableSegment(grid,unit,goal);
+    if(!direct&&!allowPlan())return "blocked";
+    const route=direct?(dist(unit,goal)<1e-6?[]:[goal]):planMovementRoute(grid,unit,desired, Math.min(60000,18000+6000*(unit.movementFailures??0)));
     if(!route){
       unit.movementFailures=(unit.movementFailures??0)+1;
       unit.movementRetry=Math.min(3,0.3*unit.movementFailures);

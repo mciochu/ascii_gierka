@@ -192,11 +192,11 @@ export interface BuildingVisualSpec {
 export const SPATIAL_BUILDING_VISUALS:Readonly<Record<string,BuildingVisualSpec>>=Object.freeze({
   keep:{type:"keep",geometry:keepGeometry}
 });
-export function spatialBuildingGeometry(type:string|undefined,columns?:number,rows?:number,enemy=false):BuildingGeometrySpec|undefined{
+export function spatialBuildingGeometry(type:string|undefined,columns?:number,rows?:number,enemy=false,open=false,crenellated=false):BuildingGeometrySpec|undefined{
   const visual=type&&Object.hasOwn(SPATIAL_BUILDING_VISUALS,type)?SPATIAL_BUILDING_VISUALS[type]:undefined;
   if(visual)return visual.geometry(columns,rows,enemy);
   if(!type||!NAVIGABLE_ARCHITECTURAL_TYPES.has(type))return undefined;
-  const model=architecturalGeometry(type,columns??1,rows??1);
+  const model=architecturalGeometry(type,columns??1,rows??1,open,crenellated);
   return model?.platforms.length?model:undefined;
 }
 

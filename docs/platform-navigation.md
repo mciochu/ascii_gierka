@@ -11,3 +11,5 @@ Future: additional levels in one building require IDs per floor and explicit lin
 The per-entity platform geometry, local deck grid, shared side topology and pairwise portals are cached. Topology is rebuilt only when a platform is added, removed, moved or changes geometry/owner. Compatibility exports with old keep-specific names forward to the generic picker.
 
 Formations choose a connected component of the clicked walkable cell, prioritizing the desired square and expanding around obstructions. They cannot accidentally allocate cells across a sealed wall. The shared per-player unit limit is now 500 (formerly 100); 400 selected soldiers are tested in the authoritative game session. Population and resource requirements are unchanged.
+
+Straight unobstructed ground routes bypass the expensive A* planning quota, allowing 400 soldiers to begin marching together. A* remains budgeted for blocked routes. Hostile wall climbing cannot be used to pass through an enemy tower; only permitted fortress nodes enter the route. Selection uses the same open/closed and crenellation state as the geometry renderer.

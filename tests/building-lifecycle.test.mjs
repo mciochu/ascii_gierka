@@ -254,3 +254,24 @@ test("freshly extracted pitch fuels a pit, projectile ignition and a staffed fir
  }
  assert.equal(ignited,true);assert.equal(responded,true);assert.equal(s.snapshot(0).fires.length,0);
 });
+
+test("new tall watchtower uses real platform height, exact movement and checkpoint restoration",async()=>{
+ const {buildingPlatform}=await import("../src/engine/building-platforms.ts");
+ let s=fresh();
+ const {entity}=build(s,"watchtower");
+ const keep=own(s,"keep")[0],cp=s.checkpoint(),b=cp.entities.find(e=>e.id===entity.id),p=buildingPlatform(b),u=cp.entities.find(e=>e.side===0&&e.type==="archers");
+ assert.ok(p.height>75);
+ const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]={...tile};
+ assert.ok(worldToCell(grid,p.approach)?.walkable);
+ // Place the test soldier just outside the door; all movement is through actual shared commands.
+ u.x=p.approach.x;u.y=p.approach.y;s=restoreGameSession(cp,0);
+ const goal={x:p.cells[0].x+1,y:p.cells[0].y+1};
+ s.command(0,{type:"garrison",ids:[u.id],building:b.id,point:goal});
+ for(let i=1;i<=20;i++)s.advance(i*100,["a","b"]);
+ const moved=s.checkpoint().entities.find(e=>e.id===u.id);
+ assert.equal(moved.platformId,p.id);assert.equal(moved.heightZ,p.height);assert.equal(moved.x,goal.x);assert.equal(moved.y,goal.y);
+ const restored=restoreGameSession(s.checkpoint(),2000);assert.deepEqual(restored.snapshot(0),s.snapshot(0));
+ const next={x:goal.x+2,y:goal.y+2};restored.command(0,{type:"garrison",ids:[u.id],building:b.id,point:next});
+ for(let i=21;i<=30;i++)restored.advance(i*100,["a","b"]);
+ const final=restored.checkpoint().entities.find(e=>e.id===u.id);assert.equal(final.x,next.x);assert.equal(final.y,next.y);
+});

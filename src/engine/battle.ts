@@ -70,12 +70,12 @@ export function advanceCombatMovement(grid:WorldGrid,unit: GameEntity, deltaSeco
     if (result === "blocked") {
       installRoute(unit, []);
       if (unit.attackTargetId) unit.combatRouteGoal = undefined;
-      else if (!unit.attackMoveTarget && !unit.stanceReturnTarget && !unit.miningTargetId && destination) enqueueMovementOrder(unit, destination, false);
+      else if (!unit.platformTravel && !unit.attackMoveTarget && !unit.stanceReturnTarget && !unit.miningTargetId && destination) enqueueMovementOrder(unit, destination, false);
     }
     if (result === "arrived" && !unit.attackTargetId && unit.attackMoveTarget) unit.attackMoveTarget = undefined;
   }
   // Soft avoidance never blocks a narrow passage; stationary shooters do not drift.
-  if (!unit.attackTargetId) crowd.separate(grid, unit, before);
+  if (!unit.attackTargetId && unit.platformTravel?.phase!=="gate") crowd.separate(grid, unit, before);
 }
 export function setCombatRoute(grid:WorldGrid,unit: GameEntity, destination: { x: number; y: number }): boolean {
   const route = planMovementRoute(grid, unit, destination);

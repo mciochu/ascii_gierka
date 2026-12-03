@@ -240,3 +240,18 @@ test("ground archer enters and walks to precise roof destination instead of a de
  for(let i=1;i<=350;i++){s.advance(i*100,["a","b"]);const u=own(s,"archers")[0];if(u.platformId&&!u.platformTravel)break;}
  const moved=own(s,"archers")[0];assert.equal(moved.platformId,keep.id+":roof");assert.ok(Math.hypot(moved.x-goal.x,moved.y-goal.y)<1e-8);
 });
+
+test("large entry queue uses distinct waiting cells outside entrance corridor and reaches roof",()=>{
+ const s=fresh(),keep=own(s,"keep")[0],cp=s.checkpoint(),p=buildingPlatform(keep);
+ const soldiers=cp.entities.filter(e=>e.side===0&&e.kind==="unit"&&e.type!=="lord").slice(0,12);
+ const grid=createScenarioGrid(scenario);for(const [i,tile] of cp.changes)grid.tiles[i]=tile;
+ s.command(0,{type:"garrison",ids:soldiers.map(e=>e.id),building:keep.id,point:{x:keep.x+43,y:keep.y-56}});
+ const queued=s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id));
+ assert.equal(queued.filter(u=>u.platformTravel).length,soldiers.length);
+ assert.equal(new Set(queued.map(u=>JSON.stringify(u.platformTravel.waitingPoint))).size,soldiers.length);
+ assert.ok(queued.every(u=>!worldToCell(grid,u.platformTravel.waitingPoint).keepEntranceId));
+ for(let i=1;i<=1000;i++){s.advance(i*100,["a","b"]);if(s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id)).every(u=>u.platformId===p.id&&!u.platformTravel))break;}
+ const arrived=s.checkpoint().entities.filter(u=>soldiers.some(v=>v.id===u.id));
+ assert.ok(arrived.every(u=>u.platformId===p.id&&!u.platformTravel),JSON.stringify(arrived.map(u=>[u.id,u.platformTravel?.phase,u.x,u.y])));
+ assert.equal(new Set(arrived.map(u=>Math.floor(u.x/25)+":"+Math.floor(u.y/25))).size,arrived.length);
+});

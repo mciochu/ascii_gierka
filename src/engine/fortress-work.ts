@@ -48,6 +48,8 @@ export function advanceGarrisons(grid:WorldGrid,entities:GameEntity[],onMove?:(u
   for(const unit of entities){
     if(unit.platformTravel||!unit.garrisonTargetId||unit.crownRoute?.length||unit.moveTarget||unit.movementOrders?.length)continue;
     const building=entities.find(e=>e.id===unit.garrisonTargetId&&e.health>0);
+    // Spatial roofs never use the obsolete central crown slot.
+    if(building&&platformSpec(building)){unit.garrisonTargetId=undefined;unit.garrisonEntryPoint=undefined;issuePlatformOrder(grid,entities,[unit],building);continue;}
     const accessible=building&&(!isWall(building)||unit.unitClass==="assassins"||entities.some(e=>e.health>0&&e.team===unit.team&&
       ((building.team===unit.team&&specialBuildingType(structureType(e))==="stairs"&&distance(e,building)<=grid.tileWidth*1.1)||
       (["laddermen","siege-tower"].includes(e.unitClass??"")&&!e.siegeBuildRemaining&&distance(e,building)<=grid.tileWidth*2))));

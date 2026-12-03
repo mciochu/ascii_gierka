@@ -34,7 +34,7 @@ import {
 import { createEffulgenceRenderGraph } from "./engine/render-graph";
 import {fitBuildingProjection,spatialBuildingGeometry} from "./engine/building-geometry";
 import { SelectionOverlay } from "./ui/selection-overlay";
-import { pickVisibleUnit, pickKeepSurface, pickFortificationSurface, canTargetPlatform, keepRoofPoint, roofOrderAt, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
+import { pickVisibleUnit, pickKeepSurface, pickFortificationSurface, canTargetPlatform, roofOrderAt, selectionFootprint, unitsInsideScreenRect, unitScreenCenter } from "./engine/selection";
 import { MinimapRenderer } from "./ui/minimap";
 import {
   createWorld, drawFootprintOutline,
@@ -876,10 +876,10 @@ function handleLeftClick(clientX:number,clientY:number,additive:boolean,toggle:b
       return;
     }
     if(entity?.team==="player"&&entity.kind==="building"&&canTargetPlatform(units,entity)){
-      const roofPoint=keepRoofPoint(entity,world.grid,selectionCamera(),screen);
-      // Do not turn a non-walkable parapet/wall click into an automatic repositioning of an occupant.
-      if(roofPoint||units.some(u=>u.garrisonId!==entity.id)){issueGarrison(units,entity,roofPoint);return;}
-      if(units.some(u=>u.platformId===entity.id+":roof")){setStatus("Wskaż wolne miejsce na dachu.");return;}
+      // Spatial buildings accept only the exact roof target resolved above.
+      // Clicking their wall, centre projection or parapet cannot invoke legacy auto-garrison.
+      if(spatialBuildingGeometry(entity.structureType,entity.footprintWidth,entity.footprintHeight)?.platforms.length){setStatus("Wskaż wolne miejsce na dachu.");return;}
+      issueGarrison(units,entity);return;
     }
     if (entity?.team === "enemy") {
       if(additive&&["wall-high","wall-low"].includes(entity.fortificationKind??"")&&issueGarrison(units,entity))return;

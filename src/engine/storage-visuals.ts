@@ -9,6 +9,17 @@ const colors:Record<ResourceId,number>={
  cows:0xa68e72,apples:0xb84f3b,cheese:0xe2bf53,meat:0xa45b4b,bread:0xc38d47,bow:0x966d3f,crossbow:0x83705b,spear:0xb7b0a0,pike:0x8d999e,mace:0x7d858b,sword:0xc3c9c7,leatherArmor:0x8b624a,plateArmor:0x9da8ae
 };
 const shade=(c:number,n:number)=>[16,8,0].reduce((v,s)=>v|(Math.max(0,Math.min(255,((c>>s)&255)+n))<<s),0);
+/** Render whole inventory units (fractional food is rounded up until depleted).
+ * The cache and geometry use the exact same quantity representation. */
+export function visibleStorageAmount(s:StorageStack):number{
+ return s.amount>0?Math.min(s.maximum,Math.ceil(s.amount-1e-8)||1):0;
+}
+export function storageVisualKey(type:StorageType,width:number,height:number,stacks:readonly StorageStack[],inspect=false):string{
+ return JSON.stringify([type,width,height,inspect,...(type==="stockpile"||inspect?stacks.filter(s=>s.amount>0).map(s=>[s.slot,s.resource,s.x,s.y,s.maximum,visibleStorageAmount(s)]):[])]);
+}
+function pieceFill(fraction:number,count:number,index:number):number{
+ return Math.max(.00001,Math.min(1,fraction*count-index));
+}
 export function storageVisual(type:StorageType,width:number,height:number,origin:{x:number;y:number},stacks:readonly StorageStack[],inspect=false):BuildingGeometrySpec{
  const base=architecturalGeometry(type,width,height)!;
  if(type!=="stockpile"&&!inspect)return base;
@@ -65,7 +76,7 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
  }):stacks.map(s=>({...s,scale:1}));
  for(const s of visualStacks){
   if(!(s.amount>0))continue;
-  const x=s.x-origin.x,y=s.y-origin.y,color=colors[s.resource],max=Math.max(1,s.maximum),fraction=Math.min(1,s.amount/max),n=Math.max(1,Math.ceil(fraction*4));
+  const x=s.x-origin.x,y=s.y-origin.y,color=colors[s.resource],max=Math.max(1,s.maximum),fraction=Math.min(1,visibleStorageAmount(s)/max),n=Math.max(1,Math.ceil(fraction*4));
   const bay=stockpileBaySize(width,height);
   const size=type==="stockpile"?Math.min(bay.width,bay.height)*25*.88*s.scale:Math.min(24,W*.24,D*.24);
   const a=size/2,z=floorZ,r=s.resource;
@@ -75,7 +86,8 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
    let placed=0;
    for(let layer=0;layer<counts.length;layer++)for(let j=0;j<counts[layer]!&&placed<pieces;j++,placed++){
     const py=y+(j-(counts[layer]!-1)/2)*step,px=x+((placed*7)%5-2)*size*.012;
-    log(px,py,size*(.85+(placed%3)*.035),radius,z+layer*radius*1.73,shade(color,(placed%4)*5-7));
+    const fill=pieceFill(fraction,12,placed),length=size*(.85+(placed%3)*.035);
+    log(px-(1-fill)*length/2,py,length*fill,radius,z+layer*radius*1.73,shade(color,(placed%4)*5-7));
    }
   }else if(r==="stone"||r==="iron"){
    // Small individual blocks in staggered courses, keeping the same sandstone
@@ -85,21 +97,22 @@ export function storageVisual(type:StorageType,width:number,height:number,origin
     const layer=Math.floor(i/6),j=i%6,col=j%3,row=Math.floor(j/3),w=size*.285,d=size*.40;
     const px=x+(col-1)*size*.30+(layer%2?.025:-.015)*size;
     const py=y+(row-.5)*size*.43;
-    box(px,py,w,d,z+layer*h,h*.96,shade(color,((i*13)%17)-8));
+    const fill=pieceFill(fraction,24,i);
+    box(px-(1-fill)*w/2,py,w*fill,d,z+layer*h,h*.96,shade(color,((i*13)%17)-8));
    }
   }else if(r==="beer"||r==="pitch"||r==="flour"||r==="hops"||r==="wheat"){
-   for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;const h=size*(r==="wheat"?.48:r==="flour"?.25:.35);
+   for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;const fill=pieceFill(fraction,4,i),h=size*(r==="wheat"?.48:r==="flour"?.25:.35)*(.35+.65*fill);
     cylinder(px,py,a*.47,z,h,color);
     if(r==="beer"||r==="pitch")cylinder(px,py,a*.50,z+h*.38,1,0x554b3b);
     if(r==="wheat")box(px,py,a*.15,a*.15,z+h,size*.12,0xe5cc75);
    }
   }else if(type==="granary"){
    box(x,y,size*.9,size*.8,z,2,0x8a6c45);
-   for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;cylinder(px,py,a*.40,z+2,3+fraction*4,color);}
+   for(let i=0;i<n;i++){const px=x+(i%2-.5)*a,py=y+(Math.floor(i/2)-.5)*a;cylinder(px,py,a*.40,z+2,2+5*pieceFill(fraction,4,i),color);}
   }else{
    // Weapon rack: polearms vertical, armour and blades in distinct colours.
    box(x,y,size*.9,size*.75,z,2,0x886440);
-   for(let i=0;i<n;i++){const px=x+(i-(n-1)/2)*size/5;box(px,y,Math.max(1.5,size*.10),3,z+2,r==="leatherArmor"||r==="plateArmor"?5:10,color);}
+   for(let i=0;i<n;i++){const px=x+(i-1.5)*size/5;box(px,y,Math.max(1.5,size*.10),3,z+2,(r==="leatherArmor"||r==="plateArmor"?5:10)*(.35+.65*pieceFill(fraction,4,i)),color);}
   }
  }
  return {width:W,depth:D,height:Math.max(...surfaces.flatMap(s=>s.vertices.map(v=>v.z))),surfaces,platforms:[],walkableFloor:type==="stockpile"};

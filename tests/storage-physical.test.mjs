@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {storageStacks,reconcileStorageSlots,depositResource,withdrawResource,reserveStorage,storageCommittedSlots,consumeFood,getFoodTypes,storageUsedSlots,storageTransferLeg} from "../src/engine/logistics.ts";
-import {storageVisual} from "../src/engine/storage-visuals.ts";
+import {storageVisual,storageVisualKey} from "../src/engine/storage-visuals.ts";
 import {cameraBuildingSurfaces} from "../src/engine/building-geometry.ts";
 import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
 const store=(type,capacity,inventory)=>({id:"s",type,x:100,y:100,layoutVersion:2,capacitySlots:capacity,moduleCount:0,inventory,modules:[{id:"s",x:100,y:100,width:4,height:4,capacity}]});
@@ -80,4 +80,36 @@ test("legacy imported-map stock is rendered in separate bays, never across the w
  const centers=Array.from({length:4},(_,i)=>stockpileBayCenter(root.width,root.height,i));
  assert.ok(m.surfaces.slice(base.surfaces.length).every(s=>s.vertices.every(v=>centers.some(c=>Math.abs(v.x-c.x)<=bayHalf+.01&&Math.abs(v.y-c.y)<=bayHalf+.01))));
  assert.equal(view.players[0].stock.wood,340);assert.equal(view.players[0].stock.stone,210);
+});
+
+test("each whole unit changes the cached stockpile geometry, including the last partial piece",async()=>{
+ const {stockpileBayCenter}=await import("../src/engine/storage-layout.ts");
+ for(const resource of ["wood","stone","iron","wheat","flour","hops","beer","pitch"]){
+  const max=["wood","stone","iron"].includes(resource)?48:["wheat","flour"].includes(resource)?32:16;
+  const stack={moduleId:"s",slot:0,resource,amount:0,maximum:max,...stockpileBayCenter(5,5,0)};
+  const keys=new Set(),shapes=new Set();
+  for(let n=0;n<=max;n++){
+   stack.amount=n;
+   keys.add(storageVisualKey("stockpile",5,5,[stack]));
+   shapes.add(JSON.stringify(storageVisual("stockpile",5,5,{x:0,y:0},[stack]).surfaces));
+  }
+  assert.equal(keys.size,max+1,resource);assert.equal(shapes.size,max+1,resource);
+ }
+});
+test("live shared session snapshots grow and shrink stockpile graphics after real market transactions",()=>{
+ const s=createGameSession([{id:"a",nick:"A"},{id:"b",nick:"B"}],0),keep=s.snapshot(0).entities.find(e=>e.side===0&&e.type==="keep");
+ let market;for(let dy=-375;dy<=375&&!market;dy+=50)for(let dx=-375;dx<=375&&!market;dx+=50){
+  try{s.command(0,{type:"build",building:"market",x:keep.x+dx,y:keep.y+dy});market=s.snapshot(0).entities.find(e=>e.side===0&&e.type==="market");}catch(e){if(e.status!==400)throw e;}
+ }
+ assert.ok(market);
+ const visual=()=>{
+  const snap=s.snapshot(0),store=snap.players[0].economy.storages.find(w=>w.stacks.some(x=>x.resource==="wood")),stacks=store.stacks.filter(x=>x.resource==="wood");
+  assert.equal(stacks.reduce((n,x)=>n+x.amount,0),snap.players[0].stock.wood);
+  return JSON.stringify(store.modules.map(m=>storageVisualKey("stockpile",m.width,m.height,store.stacks.filter(x=>x.moduleId===m.id))));
+ };
+ const before=visual(),wood=s.snapshot(0).players[0].stock.wood;
+ s.command(0,{type:"trade",building:market.id,resource:"wood",quantity:1,direction:"buy"});
+ assert.equal(s.snapshot(0).players[0].stock.wood,wood+1);assert.notEqual(visual(),before);
+ s.command(0,{type:"trade",building:market.id,resource:"wood",quantity:1,direction:"sell"});
+ assert.equal(s.snapshot(0).players[0].stock.wood,wood);assert.equal(visual(),before);
 });

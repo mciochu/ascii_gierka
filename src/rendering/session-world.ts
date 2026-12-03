@@ -1,4 +1,4 @@
-import {storageVisual,quarryStorageVisual} from "../engine/storage-visuals";
+import {storageVisual,quarryStorageVisual,storageVisualKey} from "../engine/storage-visuals";
 import {replaceVectorGeometry} from "../engine/vector-keep";
 import type {StorageStack,StorageType} from "../engine/logistics";
 import {referenceLocalCells} from "../engine/building-reference";
@@ -32,8 +32,7 @@ export class SessionWorld {
    const record=this.records.get(id),type=record?.type.replace(/-module$/,"") as StorageType|undefined;
    if(!record||!type||!["stockpile","granary","armory"].includes(type))continue;
    const goods=this.storageGoods.get(id)??[],inspect=this.inspectedStorageIds.has(id);
-   // Quantities can be fractional. Only repaint when the visible fill step changes.
-   const key=JSON.stringify([type,inspect,record.width,record.height,goods.map(s=>[s.slot,s.resource,s.x,s.y,Math.max(1,Math.ceil(s.amount/s.maximum*(s.resource==="wood"?12:s.resource==="stone"||s.resource==="iron"?24:4)))])]);
+   const key=storageVisualKey(type,record.width??record.size,record.height??record.size,goods,inspect);
    if(this.storageKeys.get(id)===key)continue;
    this.storageKeys.set(id,key);
    const model=storageVisual(type,record.width??record.size,record.height??record.size,e,goods,inspect);
@@ -92,7 +91,7 @@ export class SessionWorld {
   }
   for(const record of [...snapshot.entities].sort((a,b)=>Number(["bridge","drawbridge"].includes(a.type))-Number(["bridge","drawbridge"].includes(b.type)))){
    let view=this.views.get(record.id);
-   if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);view=undefined;changed=true;}
+   if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);this.storageKeys.delete(record.id);view=undefined;changed=true;}
    if(!view){const variant=visualVariant(record);view=this.create(record,snapshot.self,variant);if(!view)continue;this.views.set(record.id,view);if(record.type==="crenellations")this.crenellationVariants.set(record.id,variant);changed=true;}
    // Door transfers change platform in a single authoritative tick. Never
    // interpolate XY across a wall while already showing the new height.

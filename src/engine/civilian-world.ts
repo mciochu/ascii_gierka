@@ -4,7 +4,7 @@ import {specialSpec} from "./special-buildings.ts";
 import {fireCells,type FireSystemState} from "./fire-system.ts";
 import {type WorldGrid,worldToCell,worldPositionForCell,tileAt} from "./grid.ts";
 import {repairInvalidPosition,routeToExact,routeToAny,installRoute,advanceUnitRoute} from "./movement.ts";
-import {canStoreBatch,releaseStorageReservation,reserveStorage,storagesForBatch,storagesWithResource,storageStacks,type StorageBuilding} from "./logistics.ts";
+import {canStoreBatch,releaseStorageReservation,reserveStorage,storagesForBatch,storagesWithResource,storageStacks,storageTransferLeg,reconcileStorageSlots,type StorageBuilding} from "./logistics.ts";
 import {collectProductionOutput,advanceProduction,storeResource,pickupProductionInput,completeProductionInputDelivery,assignAvailableWorkers,campfireIdlePosition,simulationCampfire,worksiteInput,loseVillager,RELIGIOUS_SERVICE,VILLAGER_MOVE_SPEED,VILLAGER_HEALTH,type GatheringWork,type SimulationState,type Villager} from "./simulation.ts";
 
 /** Actual civilian simulation extracted from the original single-player ticker.
@@ -14,15 +14,11 @@ import {collectProductionOutput,advanceProduction,storeResource,pickupProduction
 export function storageAccessPoints(grid:WorldGrid,storage:StorageBuilding,workerId:string,origin:{x:number;y:number}):{x:number;y:number}[]{
  const reservation=storage.reservations?.[workerId],resources=new Set(reservation?.items.map(i=>i.resource)??[]);
  const modules=storage.modules??[];
- const actual=storageStacks(storage),stacks=reservation?.direction==="output"?storageStacks({...storage,reservations:{[workerId]:reservation}},true):actual;
+ const actual=storageStacks(storage),leg=storageTransferLeg(storage,workerId),stacks=leg?[leg.stack]:actual;
  const candidates:{x:number;y:number}[]=[],seen=new Set<string>();
  const add=(col:number,row:number)=>{const t=tileAt(grid,col,row),k=col+":"+row;if(t?.walkable&&!seen.has(k)){seen.add(k);candidates.push(worldPositionForCell(grid,col,row)!);}};
  if(storage.type==="stockpile"){
-  const order=(s:typeof stacks[number])=>modules.findIndex(m=>m.id===s.moduleId)*4+s.slot;
-  // Deposits increase the first partial/new stack; withdrawal shrinks the last.
-  const relevant=stacks.filter(s=>!resources.size||resources.has(s.resource)).sort((a,b)=>order(a)-order(b));
-  const targets=reservation?.direction==="output"?relevant.filter(s=>s.amount>(actual.find(a=>a.moduleId===s.moduleId&&a.slot===s.slot&&a.resource===s.resource)?.amount??0)+1e-8):reservation?.direction==="input"?relevant.slice(-1):relevant;
-  for(const stack of targets){
+  for(const stack of stacks.filter(s=>!resources.size||resources.has(s.resource))){
    const m=modules.find(m=>m.id===stack.moduleId);if(!m)continue;
    const col=Math.round(m.x/grid.tileWidth-m.width/2),row=Math.round(m.y/grid.tileHeight-m.height/2);
    for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++){
@@ -171,6 +167,23 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
   const deliverCargo = (villager: Villager): boolean => {
     const storage = getStorage(villager.targetStorageId);
     if (!storage || !villager.cargo?.length) return false;
+    if(storage.layoutVersion===2){
+      const leg=storageTransferLeg(storage,villager.id);
+      if(!leg||!storageAccessPoints(grid,storage,villager.id,villager).some(p=>Math.hypot(p.x-villager.x,p.y-villager.y)<.01))return false;
+      releaseStorageReservation(storage,villager.id);
+      const resource=leg.stack.resource,stored=storeResource(simulation,storage.id,resource,leg.amount);
+      reconcileStorageSlots(storage);
+      let left=stored;
+      const remaining=villager.cargo.flatMap(item=>{if(item.resource!==resource)return [item];const taken=Math.min(left,item.amount);left-=taken;return item.amount-taken>1e-8?[{resource,amount:item.amount-taken}]:[];});
+      if(remaining.length){
+        villager.cargo=remaining;
+        if(!reserveStorage(storage,villager.id,"output",remaining)){villager.targetStorageId=undefined;villager.status="waiting-for-route";}
+        else villager.status="hauling-output";
+        villager.moveTarget=undefined;villager.movementQueue=[];
+        return false;
+      }
+      villager.cargo=undefined;sendWorkerBack(villager);return true;
+    }
     releaseStorageReservation(storage,villager.id);
     if(!canStoreBatch(storage,villager.cargo)){
       villager.targetStorageId=undefined;
@@ -244,8 +257,8 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
           if(previous)releaseStorageReservation(previous,villager.id);
           const candidates=storagesForBatch(simulation.logistics,villager.cargo,villager).filter(store=>store!==previous);
           if(previous&&canStoreBatch(previous,villager.cargo))candidates.push(previous);
-          const storage=candidates.find(store=>routeVillagerTo(grid,villager,store));
-          if(storage&&reserveStorage(storage,villager.id,"output",villager.cargo)){
+          const storage=candidates.find(store=>{if(!reserveStorage(store,villager.id,"output",villager.cargo!))return false;if(routeVillagerTo(grid,villager,store))return true;releaseStorageReservation(store,villager.id);return false;});
+          if(storage){
             villager.targetStorageId=storage.id;villager.status="hauling-output";
           }else{
             villager.targetStorageId=undefined;villager.status="waiting-for-route";defer(villager);
@@ -254,13 +267,13 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
         destination=undefined;
       }else if(villager.logisticsTask==="fetch-input"&&!returning){
         const previous=getStorage(villager.targetStorageId),input=worksiteInput(getWorksite(villager));
-        if(previous&&routeVillagerTo(grid,villager,previous)){
+        if(previous?.reservations?.[villager.id]&&routeVillagerTo(grid,villager,previous)){
           villager.status="fetching-input";
         }else{
           if(previous)releaseStorageReservation(previous,villager.id);
           const storage=input&&storagesWithResource(simulation.logistics,input.resource,input.amount,villager)
-            .find(store=>store!==previous&&routeVillagerTo(grid,villager,store));
-          if(storage&&input&&reserveStorage(storage,villager.id,"input",[input])){
+            .find(store=>{if(!reserveStorage(store,villager.id,"input",[input]))return false;if(routeVillagerTo(grid,villager,store))return true;releaseStorageReservation(store,villager.id);return false;});
+          if(storage&&input){
             villager.targetStorageId=storage.id;villager.status="fetching-input";
           }else{
             sendWorkerBack(villager);
@@ -278,7 +291,8 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
       }
     }
     if (villager.status === "waiting-at-storage") {
-      if (villager.logisticsTask === "fetch-input" && !villager.cargo) pickupProductionInput(simulation, villager.id);
+      if(getStorage(villager.targetStorageId)?.layoutVersion===2){villager.status=villager.logisticsTask==="fetch-input"?"fetching-input":"hauling-output";villager.moveTarget=undefined;villager.movementQueue=[];}
+      else if (villager.logisticsTask === "fetch-input" && !villager.cargo) pickupProductionInput(simulation, villager.id);
       else deliverCargo(villager);
     }
     if (villager.status === "returning-to-work" && !villager.moveTarget && villager.movementQueue.length === 0) {
@@ -337,7 +351,8 @@ export function advanceCivilianWorld(simulation:SimulationState,grid:WorldGrid,g
         villager.status = "working";
       } else if (arrived && villager.status === "fetching-input") {
         const store=getStorage(villager.targetStorageId);
-        if(store?.layoutVersion!==2||storageAccessPoints(grid,store,villager.id,villager).some(p=>Math.hypot(p.x-villager.x,p.y-villager.y)<.01))pickupProductionInput(simulation, villager.id);
+        if(store?.layoutVersion!==2)pickupProductionInput(simulation,villager.id);
+        else if(storageAccessPoints(grid,store,villager.id,villager).some(p=>Math.hypot(p.x-villager.x,p.y-villager.y)<.01)){const leg=storageTransferLeg(store,villager.id);if(leg)pickupProductionInput(simulation,villager.id,leg.amount);else sendWorkerBack(villager);}
       } else if (arrived && villager.status === "hauling-output") {
         const store=getStorage(villager.targetStorageId);
         if(store?.layoutVersion!==2||storageAccessPoints(grid,store,villager.id,villager).some(p=>Math.hypot(p.x-villager.x,p.y-villager.y)<.01))deliverCargo(villager);

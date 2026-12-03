@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {storageStacks,reconcileStorageSlots,depositResource,withdrawResource,reserveStorage,storageCommittedSlots,consumeFood,getFoodTypes,storageUsedSlots} from "../src/engine/logistics.ts";
+import {storageStacks,reconcileStorageSlots,depositResource,withdrawResource,reserveStorage,storageCommittedSlots,consumeFood,getFoodTypes,storageUsedSlots,storageTransferLeg} from "../src/engine/logistics.ts";
 import {storageVisual} from "../src/engine/storage-visuals.ts";
 import {cameraBuildingSurfaces} from "../src/engine/building-geometry.ts";
 import {createGameSession,restoreGameSession} from "../src/engine/game-session.mjs";
@@ -33,4 +33,17 @@ test("food protection is authoritative, validates ownership and survives checkpo
  s.command(0,{type:"set-food-enabled",building:g.id,resource:"apples",enabled:false});assert.deepEqual(s.snapshot(0).players[0].economy.foodDisabled,["apples"]);
  const r=restoreGameSession(s.checkpoint(),0);assert.deepEqual(r.snapshot(0),s.snapshot(0));
  r.command(0,{type:"set-food-enabled",building:g.id,resource:"apples",enabled:true});assert.deepEqual(r.snapshot(0).players[0].economy.foodDisabled,[]);
+});
+
+test("a delivery spanning two bays is split at the exact remaining capacity",()=>{
+ const s=store("stockpile",4,{wood:46});reconcileStorageSlots(s);
+ assert.ok(reserveStorage(s,"a","output",[{resource:"wood",amount:8}]));
+ const first=storageTransferLeg(s,"a");assert.equal(first.stack.slot,0);assert.equal(first.amount,2);
+ delete s.reservations.a;assert.equal(depositResource(s,"wood",2),2);reconcileStorageSlots(s);
+ assert.ok(reserveStorage(s,"a","output",[{resource:"wood",amount:6}]));
+ const second=storageTransferLeg(s,"a");assert.equal(second.stack.slot,1);assert.equal(second.amount,6);
+ delete s.reservations.a;depositResource(s,"wood",6);reconcileStorageSlots(s);
+ assert.deepEqual(storageStacks(s).map(x=>x.amount),[48,6]);
+ assert.ok(reserveStorage(s,"b","input",[{resource:"wood",amount:8}]));
+ assert.equal(storageTransferLeg(s,"b").stack.slot,1);assert.equal(storageTransferLeg(s,"b").amount,6);
 });

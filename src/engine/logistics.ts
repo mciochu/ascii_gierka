@@ -430,3 +430,26 @@ export function reconcileStorageSlots(storage:StorageBuilding):void{
  if(storage.layoutVersion!==2||storage.type!=="stockpile")return;
  storage.slotOrder=Object.fromEntries(storageStacks(storage).map(s=>[s.moduleId+":"+s.slot,s.resource]));
 }
+
+/** A single physical transfer leg. The same packing order is used when the
+ * inventory changes; subsequent legs are recalculated after every delivery.
+ */
+export function storageTransferLeg(storage:StorageBuilding,workerId:string):{stack:StorageStack;amount:number}|undefined{
+ const reservation=storage.reservations?.[workerId];if(!reservation||storage.layoutVersion!==2)return;
+ const actual=storageStacks(storage);
+ const index=new Map((storage.modules??[]).map((m,i)=>[m.id,i]));
+ const order=(a:StorageStack,b:StorageStack)=>(index.get(a.moduleId)??0)-(index.get(b.moduleId)??0)||a.slot-b.slot;
+ const resource=reservation.items[0]?.resource;if(!resource)return;
+ const wanted=reservation.items.filter(i=>i.resource===resource).reduce((n,i)=>n+i.amount,0);
+ if(reservation.direction==="input"){
+  const stack=actual.filter(s=>s.resource===resource).sort(order).at(-1);
+  if(stack)return {stack,amount:Math.min(stack.amount,wanted)};
+ }else{
+  const planned=storageStacks({...storage,reservations:{[workerId]:{direction:"output",items:[{resource,amount:wanted}]}}},true).filter(s=>s.resource===resource).sort(order);
+  for(const stack of planned){
+   const previous=actual.find(s=>s.resource===resource&&s.moduleId===stack.moduleId&&s.slot===stack.slot)?.amount??0;
+   const amount=Math.min(wanted,stack.amount-previous);
+   if(amount>1e-8)return {stack,amount};
+  }
+ }
+}

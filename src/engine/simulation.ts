@@ -417,10 +417,11 @@ export function releaseInvalidStorageReservations(state: SimulationState): void 
 /** Called when a worker physically reaches the storage selected for an input delivery. */
 export function worksiteInput(site:Worksite|undefined):{resource:ResourceId;amount:number}|undefined {
   if(site?.kind==="inn")return {resource:"beer",amount:1};
-  return site?.productionType ? PRODUCTION_RECIPES[site.productionType].input : undefined;
+  const input=site?.productionType?PRODUCTION_RECIPES[site.productionType].input:undefined;
+  return input?{...input,amount:Math.max(0,input.amount-(site?.inputBuffer?.[input.resource]??0))}:undefined;
 }
 
-export function pickupProductionInput(state: SimulationState, villagerId: string): boolean {
+export function pickupProductionInput(state: SimulationState, villagerId: string, physicalLimit?:number): boolean {
   const villager = state.villagers.find((candidate) => candidate.id === villagerId);
   if (!villager || villager.status !== "fetching-input" || villager.logisticsTask !== "fetch-input" || villager.cargo?.length) return false;
   const site = state.worksites.find((candidate) => candidate.id === villager.returnWorksiteId);
@@ -429,10 +430,11 @@ export function pickupProductionInput(state: SimulationState, villagerId: string
   if (!site || !input || !source || source.type !== RESOURCE_DEFINITIONS[input.resource].storage) return false;
   const reservation = source.reservations?.[villager.id];
   if (reservation?.direction === "input") releaseStorageReservation(source, villager.id);
-  const taken = availableResource(source, input.resource) >= input.amount
-    ? withdrawResource(source, input.resource, input.amount)
+  const needed=physicalLimit===undefined?input.amount:Math.min(input.amount,physicalLimit);
+  const taken = availableResource(source, input.resource) >= needed
+    ? withdrawResource(source, input.resource, needed)
     : 0;
-  if (taken < input.amount) {
+  if (taken < needed) {
     site.waitingReason = "Brak surowca wejściowego: " + RESOURCE_DEFINITIONS[input.resource].name;
     villager.status = "returning-to-work";
     villager.logisticsTask = undefined;
@@ -534,8 +536,9 @@ export function advanceProduction(state: SimulationState, deltaSeconds: number, 
   if(recipe.input){
    const buffered=site.inputBuffer?.[recipe.input.resource]??0,progress=site.productionProgress??0;
    if(progress<=0&&buffered<recipe.input.amount){
-    const source=findStorageWithResource(state.logistics,recipe.input.resource,recipe.input.amount,site);
-    if(!source||!reserveStorage(source,carrier.id,"input",[recipe.input])){site.waitingReason="Brak surowca wejściowego: "+RESOURCE_DEFINITIONS[recipe.input.resource].name;continue;}
+    const request={...recipe.input,amount:recipe.input.amount-buffered};
+    const source=findStorageWithResource(state.logistics,request.resource,request.amount,site);
+    if(!source||!reserveStorage(source,carrier.id,"input",[request])){site.waitingReason="Brak surowca wejściowego: "+RESOURCE_DEFINITIONS[recipe.input.resource].name;continue;}
     carrier.cargo=undefined;carrier.returnWorksiteId=site.id;carrier.logisticsTask="fetch-input";carrier.targetStorageId=source.id;carrier.status="fetching-input";carrier.moveTarget=undefined;carrier.movementQueue=[];site.waitingReason="Pobieranie surowca";continue;
    }
    if(progress<=0){site.inputBuffer??={};const remaining=buffered-recipe.input.amount;if(remaining<=1e-6)delete site.inputBuffer[recipe.input.resource];else site.inputBuffer[recipe.input.resource]=remaining;}

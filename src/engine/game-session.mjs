@@ -6,7 +6,7 @@ import {applyFortificationToTile,canPlaceFortification,completeMoatState,removeF
 import {activateSpecial} from "./special-actions.ts";
 import {garrisonCapacity} from "./battle.ts";
 import {isDiggableTerrain} from "./grid.ts";
-import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,validateStorageExpansion,footprintsTouch,findProductionSource,wallLine} from "./construction.ts";
+import {attachConstruction,detachConstruction,spendConstruction,unitInsideFootprint,validateBuild,validateStorageExpansion,storageExpansionPoints,footprintsTouch,findProductionSource,wallLine} from "./construction.ts";
 import {createScenarioGrid,DEFAULT_SCENARIO,scenarioStarts,scenarioHunting,validateScenario} from "../maps/session-scenarios.ts";
 import {SIEGE_MACHINES,isSiegeMachine} from "./siege.ts";
 import {advanceSessionAI} from "./session-ai.mjs";
@@ -17,8 +17,8 @@ import {getFearDamageMultiplier,getPopularityModifiers,TAX_RULES,setWorksiteEnab
 import {specialSpec} from "./special-buildings.ts";
 import {createFactionSimulation,advanceSimulation,spendStoredResource,recruitFromCampfire,syncPopulationCounters,syncResourceCounters,loseVillager,releaseInvalidStorageReservations} from "./simulation.ts";
 import {advanceCivilianWorld,arrangeCampfireResidents} from "./civilian-world.ts";
-import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,expandStorage,storageUsedSlots,storageCommittedSlots,depositResource,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
-import {buildingCost,recruitCost,repairCost,siegeCost,storageExpansionCost,shortageMessage} from "./action-costs.ts";
+import {DEFAULT_STORAGE_CAPACITY,STORAGE_MODULE_CAPACITY,storageModuleCapacity,storageBuildCost,storageStacks,expandStorage,storageUsedSlots,storageCommittedSlots,depositResource,tradeAtMarket,normalizeMarketThresholds,runMarketOrders,MARKET_TARGET_MAX} from "./logistics.ts";
+import {buildingCost,recruitCost,repairCost,siegeCost,shortageMessage} from "./action-costs.ts";
 import {formationDestinations} from "./movement.ts";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,productionCycle,productionBatch,marketQuote} from "./economy-rules.ts";
 import {createWorldGrid,findGridPath,tileAt,worldToCell,worldPositionForCell} from "./grid.ts";
@@ -158,8 +158,39 @@ export function createGameSession(players,now=0,options={}){
   for(let i=0;i<4;i++)spawn("archers",side,barracks);
  }
  // The original economy is the only inventory/population authority for each faction.
+ function storageDescriptor(e,capacity){return {id:e.id,x:e.x,y:e.y,width:e.footprintWidth??e.width,height:e.footprintHeight??e.height,capacity};}
+ function syncStorageModules(s){
+  for(const storage of s.economy.logistics.storages){
+   if(storage.layoutVersion!==2)continue;
+   const root=find(storage.id);if(!root)continue;
+   const modules=owned(s.side,"building").filter(e=>e.storageParentId===root.id);
+   storage.modules=[storageDescriptor(root,storage.capacitySlots-modules.reduce((n,e)=>n+(e.storageModuleSlots??STORAGE_MODULE_CAPACITY),0)),...modules.map(e=>storageDescriptor(e,e.storageModuleSlots??STORAGE_MODULE_CAPACITY))];
+  }
+ }
  function storageRecord(e,inventory={}){
-  return {id:e.id,type:MATCH_BUILDINGS[e.type].storage,x:e.x,y:e.y,capacitySlots:DEFAULT_STORAGE_CAPACITY,moduleCount:0,inventory};
+  const type=MATCH_BUILDINGS[e.type].storage,capacity=storageModuleCapacity(type);
+  const storage={id:e.id,type,x:e.x,y:e.y,capacitySlots:capacity,layoutVersion:2,moduleCount:0,inventory};
+  const modules=[e];
+  // Retain scenario starting resources. Pre-existing starter stockpiles grow
+  // physically before the first tick; human expansion is always manual.
+  while(storageUsedSlots(storage)>storage.capacitySlots){
+   let extension;
+   for(const p of storageExpansionPoints(e,modules)){
+    const t=worldToCell(grid,p);if(!t)continue;
+    const footprint=resolveFootprintPlacement(grid,t.col,t.row,{width:e.footprintWidth,height:e.footprintHeight});
+    if(!footprint||unitInsideFootprint(grid,[...entities.values()],footprint))continue;
+    const type=e.type+"-module",r=MATCH_BUILDINGS[type];
+    const m=coreEntity({id:"e"+(++serial),side:e.side,kind:"building",type,...footprint.center,hp:r.hp,maxHp:r.hp,size:Math.max(footprint.width,footprint.height),width:footprint.width,height:footprint.height,storageParentId:e.id,storageModuleSlots:capacity});
+    if(!reserveBuildingFootprint(grid,m,footprint))continue;entities.set(m.id,m);extension=m;break;
+   }
+   if(!extension){
+    // Imported cramped maps retain starting goods without inventing placement.
+    for(const m of modules.slice(1)){releaseBuildingFootprint(grid,m);entities.delete(m.id);}
+    return {id:e.id,type,x:e.x,y:e.y,capacitySlots:DEFAULT_STORAGE_CAPACITY,moduleCount:0,inventory};
+   }
+   modules.push(extension);expandStorage(storage,capacity);
+  }
+  storage.modules=modules.map(m=>storageDescriptor(m,capacity));return storage;
  }
  function attachWorksite(s,e,source,initial=false){
   if(initial&&e.type==="hovel"){e.construction={housing:8};return;} // housing already provided at game start
@@ -167,6 +198,7 @@ export function createGameSession(players,now=0,options={}){
  }
  function refreshEconomy(s){
   const state=s.economy;
+  syncStorageModules(s);
   s.stock.gold=state.gold;
   const buildings=owned(s.side,"building");
   s.stock.horse=buildings.reduce((n,b)=>n+(b.type==="stables"?b.specialStock??0:0),0);
@@ -233,7 +265,7 @@ export function createGameSession(players,now=0,options={}){
     const disconnected=disconnectedModules(find(e.storageParentId),e.id);
     for(const module of disconnected){releaseBuildingFootprint(grid,module);entities.delete(module.id);}
     const count=1+disconnected.length,slots=[e,...disconnected].reduce((n,m)=>n+(m.storageModuleSlots??STORAGE_MODULE_CAPACITY),0);
-    storage.capacitySlots=Math.max(DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-slots);storage.moduleCount=Math.max(0,storage.moduleCount-count);
+    storage.capacitySlots=Math.max(storage.layoutVersion===2?storageModuleCapacity(storage.type):DEFAULT_STORAGE_CAPACITY,storage.capacitySlots-slots);storage.moduleCount=Math.max(0,storage.moduleCount-count);
     // A destroyed extension loses only goods exceeding the remaining capacity.
     // Shipments remain on their carriers and will reserve space again.
     if(storageCommittedSlots(storage)>storage.capacitySlots)delete storage.reservations;
@@ -281,9 +313,9 @@ export function createGameSession(players,now=0,options={}){
   const v=validateStorageExpansion(grid,[...entities.values()],{team:teamOf(s.side),stock:availableStock(s),worksites:s.economy.worksites,paused,maxBuildings:rules.maxBuildings,territory:rules.territory,civilians},parent.id,x,y);
   if(!v.ok)fail(v.reason);
   const placement=v.footprint,type=storage.type+"-module",rule=MATCH_BUILDINGS[type];
-  const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:Math.max(placement.width,placement.height),width:placement.width,height:placement.height,storageParentId:parent.id,storageModuleSlots:DEFAULT_STORAGE_CAPACITY});
+  const e=coreEntity({id:"e"+(++serial),side:s.side,kind:"building",type,...placement.center,hp:rule.hp,maxHp:rule.hp,size:Math.max(placement.width,placement.height),width:placement.width,height:placement.height,storageParentId:parent.id,storageModuleSlots:storage.layoutVersion===2?storageModuleCapacity(storage.type):DEFAULT_STORAGE_CAPACITY});
   if(!reserveBuildingFootprint(grid,e,placement))fail("Pole zajęte.");
-  if(!spendConstruction(s.economy,{...storageExpansionCost,gold:0})){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
+  if(!spendConstruction(s.economy,storageBuildCost(storage.type))){releaseBuildingFootprint(grid,e);fail("Brak surowców.");}
   expandStorage(s.economy.logistics.storages.find(o=>o.id===parent.id),e.storageModuleSlots);entities.set(e.id,e);s.buildHistory.push(e.id);refreshEconomy(s);
  }
  function demolish(s,b,ratio){
@@ -570,7 +602,7 @@ export function createGameSession(players,now=0,options={}){
   const team=teamOf(side),teamSide=side;
   const visible=[...entities.values()].filter(e=>e.hp>0&&index.visibleTo(grid,e,team));
   const visibleIds=new Set(visible.map(e=>e.id));
-  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),inventory:{...w.inventory}}))}}:{})})),
+  return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),committedSlots:storageCommittedSlots(w),layoutVersion:w.layoutVersion,modules:w.modules?.map(m=>({...m})),stacks:storageStacks(w),inventory:{...w.inventory}}))}}:{})})),
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
@@ -643,6 +675,7 @@ export function createGameSession(players,now=0,options={}){
    const col=b.footprintCol??b.gridCol,row=b.footprintRow??b.gridRow;
    for(let dy=0;dy<(b.footprintHeight??1);dy++)for(let dx=0;dx<(b.footprintWidth??1);dx++){const t=tileAt(grid,col+dx,row+dy);if(t&&(t.structureId===b.id||t.fortificationId===b.id))t.structureHeight=spec.height;}
   }
+  for(const s of sides)syncStorageModules(s);
   migrateLegacyKeepTravel(grid,[...entities.values()]);
   projectiles.splice(0,projectiles.length,...cp.projectiles);fireSystem.cells.clear();for(const cell of cp.fire.cells)fireSystem.cells.set(cell.col+","+cell.row,cell);fireSystem.spreadTick=cp.fire.spreadTick;
   tick=cp.tick;elapsed=cp.elapsed;carry=cp.carry;winner=cp.winner;reason=cp.reason;phase=cp.phase;routeCursor=cp.routeCursor;serial=cp.serial;projectileSerial=cp.projectileSerial??0;paused=false;
@@ -675,7 +708,7 @@ function validateCheckpoint(raw,scenario){
  for(const e of cp.entities){
   if(!e||typeof e.id!=="string"||!/^e[1-9][0-9]*$/.test(e.id)||ids.has(e.id)||Number(e.id.slice(1))>cp.serial||!integer(e.side)||e.side>=cp.sides.length||!["unit","building"].includes(e.kind)||!validPoint(e)||!nonnegative(e.health)||!nonnegative(e.maxHealth)||e.health>e.maxHealth||e.team!==teamOf(e.side))invalid();
   if(e.kind==="building"&&!has(MATCH_BUILDINGS,e.type))invalid();
-  if(e.storageModuleSlots!==undefined&&(!e.storageParentId||e.storageModuleSlots!==DEFAULT_STORAGE_CAPACITY))invalid();ids.add(e.id);entityById.set(e.id,e);
+  if(e.storageModuleSlots!==undefined&&(!e.storageParentId||![4,50,100,250].includes(e.storageModuleSlots)))invalid();ids.add(e.id);entityById.set(e.id,e);
  }
  for(const e of cp.entities){
   if(e.patrol!==undefined&&(e.patrol!==true||e.kind!=="unit"||!Array.isArray(e.movementOrders)||e.movementOrders.length!==2||!e.movementOrders.every(validPoint)))invalid();

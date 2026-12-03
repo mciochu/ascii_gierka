@@ -157,7 +157,7 @@ export function advanceSessionAI(view,submit){
   else if(stock.stone<25&&stock.gold>=100)trade("stone","buy");
   else if(stock.wood>250&&stock.gold<200)trade("wood","sell");
  }
- if(!built)for(const storage of own.economy?.storages??[])if(storage.usedSlots>=storage.capacitySlots-5&&stock.wood>=100&&stock.stone>=40){const parent=buildings.find(b=>b.id===storage.id);if(parent)for(const p of storageExpansionPoints(parent,buildings.filter(b=>b.id===parent.id||b.storageParentId===parent.id)))if(submit({type:"expand-storage",building:storage.id,...p}))break;break;}
+ if(!built)for(const storage of own.economy?.storages??[])if(storage.usedSlots>=storage.capacitySlots-Math.max(1,Math.floor(storage.capacitySlots*.05))&&stock.wood>=5){const parent=buildings.find(b=>b.id===storage.id);if(parent)for(const p of storageExpansionPoints(parent,buildings.filter(b=>b.id===parent.id||b.storageParentId===parent.id)))if(submit({type:"expand-storage",building:storage.id,...p}))break;break;}
  if(own.popularity>=67&&stock.gold<250&&own.economy?.tax==="none"&&foodTotal(stock)>own.population*3)submit({type:"set-tax",tax:"low"});
  if(own.popularity<70&&food>=Math.max(1,own.population*.8)&&own.economy?.ration!==1.5)submit({type:"set-ration",ration:1.5});
  const barracks=buildings.find(b=>b.type==="barracks");

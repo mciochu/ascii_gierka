@@ -476,7 +476,7 @@ export function drawFootprintOutline(
 export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number,variant=0):void{
   const type=target.structureType??target.fortificationKind;
   if(!type||type==="keep")return;
-  let model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated),variant);
+  let model=architecturalGeometry(type.replace(/^(stockpile|granary|armory)-module$/,"$1"),columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated),variant);
   const ref=target.footprintLayout&&referenceLayout(target.footprintLayout);
   if(model&&ref&&ref.cells.length>columns*rows){
     const extras=referenceLocalCells(target.footprintLayout!).filter(c=>c.x<0||c.y<0||c.x>=columns||c.y>=rows);

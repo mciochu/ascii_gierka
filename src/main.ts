@@ -1,7 +1,8 @@
 import {referenceLocalCells} from "./engine/building-reference.ts";
 import {DEFAULT_INPUT_SETTINGS,INPUT_SETTINGS_KEY,INPUT_THRESHOLDS,TouchGesture,isDoubleTap,keyboardActions,normalizeInputSettings,pointDistance,remapKey,type InputPoint,type InputSettings} from "./ui/game-input";
 import {buildingNotices,type BuildingNotice} from "./ui/building-status";
-import {storageExpansionCost,buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
+import {storageBuildCost,type StorageType} from "./engine/logistics.ts";
+import {buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
 import {renderCost} from "./ui/cost-display";
 import {validateBuild,validateStorageExpansion,wallLine} from "./engine/construction";
 import {canWorkMoat} from "./engine/warfare";
@@ -272,7 +273,7 @@ function selectedUnits(): GameEntity[] {
   return allSelected().filter((entity) => entity.kind === "unit" && entity.team === "player" && entity.unitClass!=="dogs");
 }
 let selectedStorageParentId:string|null=null;
-function placementPrice(id:string){return selectedStorageParentId?storageExpansionCost:buildingCost(id)??{};}
+function placementPrice(id:string){return selectedStorageParentId?storageBuildCost(sessionBuildingId(id) as StorageType):buildingCost(id)??{};}
 function placementSize(id:string):{width:number;height:number;referenceId?:string}{const root=selectedStorageParentId&&replicatedWorld.find(selectedStorageParentId),rule=MATCH_BUILDINGS[sessionBuildingId(id)];return root?{width:root.footprintWidth??rule.width,height:root.footprintHeight??rule.height}:rule??buildingFootprintForId(id);}
 function placementCommand(point:{x:number;y:number}):MatchCommand{return selectedStorageParentId?{type:"expand-storage",building:selectedStorageParentId,...point}:{type:"build",building:sessionBuildingId(selectedBuildItemId!),...point};}
 function previewValidation(itemId:string,point:{x:number;y:number}){

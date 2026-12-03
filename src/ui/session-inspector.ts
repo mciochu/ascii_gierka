@@ -1,11 +1,11 @@
-import {recruitCost,repairCost,siegeCost,storageExpansionCost,shortageMessage,costText,multiplyCost,affordableCount,type ActionCost} from "../engine/action-costs";
+import {recruitCost,repairCost,siegeCost,shortageMessage,costText,multiplyCost,affordableCount,type ActionCost} from "../engine/action-costs";
 import {renderCost} from "./cost-display";
 import {createActionIcon} from "./action-icons";
 import type {GameEntity} from "../engine/world";
 import {canonicalBuildingId,MATCH_BUILDINGS,MATCH_UNITS,UNIT_LIMIT,OUTPUT_VARIANTS,STOCK_LABELS,type MatchCommand,type MatchSnapshot,type Resource} from "../engine/game-definitions";
 import {RESOURCE_DEFINITIONS,PRODUCTION_RECIPES,marketQuote,type ResourceId} from "../engine/economy-rules";
 import {SIEGE_MACHINES,type SiegeMachine} from "../engine/siege";
-import {MARKET_TARGET_MAX,STORAGE_MODULE_COST,STORAGE_MODULE_CAPACITY} from "../engine/logistics";
+import {MARKET_TARGET_MAX,storageBuildCost,STORAGE_MODULE_CAPACITY} from "../engine/logistics";
 import {specialSpec} from "../engine/special-buildings";
 import {garrisonCapacity} from "../engine/battle";
 const pages=new WeakMap<HTMLElement,{selection:string,page:number,resource:string,tab:"actions"|"details",detailPage:number,quantity:1|5}>();
@@ -88,10 +88,10 @@ export function renderSessionInspector(panel:HTMLElement,selection:GameEntity[],
  if(record.type.startsWith("gate-")||record.type==="drawbridge")button(record.gateOpen?"ui:gate-close":"ui:gate-open",record.gateOpen?"Zamknij":"Otwórz",()=>send({type:"gate",building:e.id}));
  if(e.health<e.maxHealth){const cost=repairCost(record.type,e.health,e.maxHealth)??{},lack=shortageMessage(cost,own.stock);button("ui:repair","Napraw",()=>send({type:"repair",building:e.id}),!!lack,undefined,lack,cost);}
  if(rule.storage||record.storageParentId){
-  const root=record.storageParentId??e.id;
-  const storage=own.economy?.storages.find(s=>s.id===root);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" pól","cmd:storage");for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
+  const root=record.storageParentId??e.id,rootType=record.type.replace(/-module$/,"") as import("../engine/logistics").StorageType,price=storageBuildCost(rootType);
+  const storage=own.economy?.storages.find(s=>s.id===root);detail("Pojemność",(storage?.usedSlots??0)+"/"+(storage?.capacitySlots??0)+" "+(storage?.layoutVersion===2&&rootType!=="stockpile"?"szt.":"stosów"),"cmd:storage");if(storage?.committedSlots!==undefined)detail("Z dostawami",storage.committedSlots+"/"+storage.capacitySlots);for(const [id,n] of Object.entries(storage?.inventory??{}))detail(STOCK_LABELS[id as Resource],qty(n));
 
-  button("ui:expand","Dostaw magazyn",()=>send({type:"expand-storage",building:root}),own.stock.wood<STORAGE_MODULE_COST.wood||own.stock.stone<STORAGE_MODULE_COST.stone,undefined,shortageMessage(storageExpansionCost,own.stock),storageExpansionCost);
+  button("ui:expand","Dostaw magazyn",()=>send({type:"expand-storage",building:root}),!!shortageMessage(price,own.stock),undefined,shortageMessage(price,own.stock),price);
  }
  if(record.type==="market"){
   const control=document.createElement("select");control.setAttribute("aria-label","Towar");for(const [id,r] of Object.entries(RESOURCE_DEFINITIONS)){if(!r.buyPrice)continue;const option=document.createElement("option");option.value=id;option.textContent=r.name+" · "+r.buyPrice+"/"+r.sellPrice;control.append(option);}control.value=ui.resource;if(!control.value)control.selectedIndex=0;control.className="session-market-resource";const marketControls=document.createElement("div");marketControls.className="session-market-controls";marketControls.append(control);panel.prepend(marketControls);controls.push(marketControls);

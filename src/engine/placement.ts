@@ -1,3 +1,4 @@
+import {activeBuildingLayout,referenceLocalCells} from "./building-reference.ts";
 import { KEEP_FOOTPRINT, spatialBuildingGeometry } from "./building-geometry.ts";
 import { specialSpec } from "./special-buildings.ts";
 import { tileAt, worldPositionForCell, worldToCell, type TerrainKind, type WorldGrid, type WorldPoint } from "./grid.ts";
@@ -5,6 +6,7 @@ import { tileAt, worldPositionForCell, worldToCell, type TerrainKind, type World
 export interface BuildingFootprint {
   width: number;
   height: number;
+  referenceId?: string;
 }
 
 export interface FootprintCell {
@@ -33,6 +35,7 @@ export interface FootprintEntity {
   footprintHeight?: number;
   passable?: boolean;
   campfire?: WorldPoint;
+  footprintLayout?: string;
 }
 
 const SMALL: BuildingFootprint = { width: 2, height: 2 };
@@ -46,6 +49,7 @@ function buildingStem(id: string): string {
 
 /** Central Stronghold-style footprints, measured in 25-unit map cells. */
 export function buildingFootprintForId(id: string): BuildingFootprint {
+  const reference=activeBuildingLayout(id);if(reference)return reference;
   const spec = specialSpec(id);
   if (spec) return {width:spec.width,height:spec.height};
   const stem = buildingStem(id);
@@ -90,9 +94,10 @@ function makePlacement(
   const cells: FootprintCell[] = [];
   let centerX = 0;
   let centerY = 0;
-  for (let dy = 0; dy < height; dy += 1) {
-    for (let dx = 0; dx < width; dx += 1) {
-      const tile = tileAt(grid, col + dx, row + dy);
+  const mask=size.referenceId?referenceLocalCells(size.referenceId):Array.from({length:width*height},(_,i)=>({x:i%width,y:Math.floor(i/width)}));
+  if(!mask.length)return null;
+  for(const local of mask){
+      const tile = tileAt(grid, col + local.x, row + local.y);
       if (!tile || !tile.walkable || tile.structureId || tile.fortificationId || tile.campfireOwner || tile.keepEntranceId) return null;
       if (requireBuildable && !tile.buildable && (!allowedTerrain || tile.terrain !== allowedTerrain)) return null;
       const position = worldPositionForCell(grid, tile.col, tile.row);
@@ -100,12 +105,11 @@ function makePlacement(
       cells.push({ col: tile.col, row: tile.row });
       centerX += position.x;
       centerY += position.y;
-    }
   }
 
   return {
-    col, row, width, height, cells,
-    center: { x: centerX / cells.length, y: centerY / cells.length }
+    col, row, width, height, cells,referenceId:size.referenceId,
+    center: size.referenceId?{x:(col+width/2)*grid.tileWidth,y:(row+height/2)*grid.tileHeight}:{ x: centerX / cells.length, y: centerY / cells.length }
   };
 }
 
@@ -121,7 +125,7 @@ export function resolveFootprintPlacement(
   const height = Math.max(1, Math.trunc(size.height));
   const col = centerCol - Math.floor((width - 1) / 2);
   const row = centerRow - Math.floor((height - 1) / 2);
-  return makePlacement(grid, col, row, { width, height }, allowedTerrain, true);
+  return makePlacement(grid, col, row, { width, height, referenceId:size.referenceId }, allowedTerrain, true);
 }
 
 export function restorePlacement(
@@ -144,15 +148,17 @@ export function reserveBuildingFootprint(
     if (!tile || !tile.walkable || tile.structureId || tile.fortificationId || tile.campfireOwner || tile.keepEntranceId) return false;
   }
   const model=spatialBuildingGeometry(entity.structureType??entity.type,placement.width,placement.height);
+  const mask=placement.referenceId?new Map(referenceLocalCells(placement.referenceId).map(c=>[`${c.x},${c.y}`,c.blocked])):undefined;
   for (const cell of placement.cells) {
     const tile = tileAt(grid, cell.col, cell.row)!;
     tile.naturalWalkable ??= tile.walkable;
     tile.naturalBuildable ??= tile.buildable;
     tile.structureId = entity.id;
     if(model)tile.structureHeight=model.height;
-    tile.walkable = entity.passable === true;
+    tile.walkable = entity.passable === true || (mask!==undefined&&mask.get(`${cell.col-placement.col},${cell.row-placement.row}`)===false);
     tile.buildable = false;
   }
+  entity.footprintLayout=placement.referenceId;
   entity.footprintCol = placement.col;
   entity.footprintRow = placement.row;
   entity.footprintWidth = placement.width;
@@ -165,16 +171,15 @@ export function releaseBuildingFootprint(grid: WorldGrid, entity: FootprintEntit
   if (entity.footprintCol === undefined || entity.footprintRow === undefined ||
       entity.footprintWidth === undefined || entity.footprintHeight === undefined) return false;
   let released = releaseKeepCampfire(grid,entity);
-  for (let row = entity.footprintRow; row < entity.footprintRow + entity.footprintHeight; row += 1) {
-    for (let col = entity.footprintCol; col < entity.footprintCol + entity.footprintWidth; col += 1) {
-      const tile = tileAt(grid, col, row);
+  const mask=entity.footprintLayout?referenceLocalCells(entity.footprintLayout):Array.from({length:entity.footprintWidth*entity.footprintHeight},(_,i)=>({x:i%entity.footprintWidth!,y:Math.floor(i/entity.footprintWidth!)}));
+  for(const c of mask){
+      const tile = tileAt(grid, entity.footprintCol+c.x, entity.footprintRow+c.y);
       if (!tile || tile.structureId !== entity.id) continue;
       tile.structureId = null;
     delete tile.structureHeight;
       tile.walkable = tile.naturalWalkable ?? true;
       tile.buildable = tile.naturalBuildable ?? true;
       released = true;
-    }
   }
   return released;
 }
@@ -197,7 +202,7 @@ export function rebuildBuildingFootprints(grid: WorldGrid, entities: FootprintEn
   for (const entity of entities) {
     if (entity.kind !== "building" || entity.fortificationKind) continue;
     const size = entity.footprintWidth && entity.footprintHeight
-      ? { width: entity.footprintWidth, height: entity.footprintHeight }
+      ? { width: entity.footprintWidth, height: entity.footprintHeight,referenceId:entity.footprintLayout }
       : buildingFootprintForId(entity.id);
     let placement: FootprintPlacement | null = null;
     if (entity.footprintCol !== undefined && entity.footprintRow !== undefined) {

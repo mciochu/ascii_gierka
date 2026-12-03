@@ -1,3 +1,4 @@
+import {referenceLocalCells} from "../engine/building-reference";
 import {createKeepEntity,createCombatUnit,createFortification,createSpecialBuilding,createStorageBuilding,createProductionBuilding,createTownBuilding,createWatchtower,addBuildingFootprintOutline,applyArchitecturalVisual,type GameEntity,type WorldState,type TownBuildingType,type LogisticsBuildingType} from "../engine/world";
 import {specialBuildingType} from "../engine/special-buildings";
 import {releaseBuildingFootprint,reserveBuildingFootprint,reserveKeepCampfire} from "../engine/placement";
@@ -38,8 +39,8 @@ export class SessionWorld {
   if(e.kind==="building"&&!e.fortificationKind){
    const width=record.width??record.size,height=record.height??record.size,g=this.world.grid;
    const col=Math.round(x/g.tileWidth-width/2),row=Math.round(y/g.tileHeight-height/2);
-   const cells=Array.from({length:width*height},(_,i)=>({col:col+i%width,row:row+Math.floor(i/width)}));
-   const placement={width,height,col,row,cells,center:{x,y}};
+   const cells=record.footprintLayout?referenceLocalCells(record.footprintLayout).map(c=>({col:col+c.x,row:row+c.y})):Array.from({length:width*height},(_,i)=>({col:col+i%width,row:row+Math.floor(i/width)}));
+   const placement={width,height,col,row,cells,center:{x,y},referenceId:record.footprintLayout};
    e.passable=rule?.passable;
    if(!reserveBuildingFootprint(g,e,placement)){e.group.destroy({children:true});return;}
    if(type==="keep"&&record.campfire)reserveKeepCampfire(g,e,Math.round(record.campfire.y/g.tileHeight)-1-row-height);

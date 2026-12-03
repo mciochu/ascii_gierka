@@ -1,3 +1,4 @@
+import {referenceLocalCells} from "./building-reference.ts";
 import {spawnOnPlatform,platformSpec,cancelPlatformOrder,issuePlatformOrder,migrateLegacyKeepTravel} from "./building-platforms.ts";
 import {advanceWorldFrame} from "./game-core.ts";
 import {assignMoatWorkCore,issueGarrisonCore,releaseGarrisonCore,requestGarrisonExit,finishMoatWorkCore,assignMiningCore,isMiningTarget,cancelCrownTravel} from "./fortress-work.ts";
@@ -126,6 +127,12 @@ export function createGameSession(players,now=0,options={}){
  function spawn(type,side,origin,maxDistance=Infinity){
   const center=worldToCell(grid,origin);if(!center)return null;
   const occupied=new Set([...entities.values()].filter(e=>e.kind==="unit"&&e.hp>0).map(e=>Math.floor(e.x/25)+":"+Math.floor(e.y/25)));
+  const preferred=origin.footprintLayout&&["barracks","mercenary-camp","engineer-guild","diggers-guild"].includes(origin.type)?referenceLocalCells(origin.footprintLayout).filter(c=>!c.blocked).map(c=>({col:origin.footprintCol+c.x,row:origin.footprintRow+c.y})):null;
+  if(preferred){
+   for(const {col,row} of preferred){const t=tileAt(grid,col,row),p=worldPositionForCell(grid,col,row);if(!t?.walkable||!p||occupied.has(col+":"+row)||distance(p,origin)>maxDistance)continue;
+    const r=unitCombatStats(type),e={id:"e"+(++serial),side,kind:"unit",type,...p,hp:r.health,maxHp:r.health,size:1,cooldown:0,path:[],goal:null,target:null,repath:0};coreEntity(e);entities.set(e.id,e);return e;}
+   return null;
+  }
   for(let radius=1;radius<=12;radius++)for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
    if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
    const col=center.col+dx,row=center.row+dy,t=tileAt(grid,col,row);
@@ -583,7 +590,7 @@ export function createGameSession(players,now=0,options={}){
    projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length}))),
-   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
+   entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
  }
  function checkpoint(){
   const base=baseGridForMatch(scenario),tileKeys=["terrain","elevation","walkable","buildable","naturalWalkable","naturalBuildable","structureId","fortificationId","structureHeight","campfireOwner","keepEntranceId"];

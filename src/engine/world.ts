@@ -1,3 +1,4 @@
+import {referenceLayout,referenceLocalCells} from "./building-reference.ts";
 import {setDepthDescriptor} from "./depth-order.ts";
 import {WATCHTOWER_HEALTH} from "./town-rules.ts";
 import { TerrainSurface } from "./terrain-surface";
@@ -70,6 +71,7 @@ export interface GameEntity {
   footprintCol?: number;
   footprintRow?: number;
   footprintWidth?: number;
+  footprintLayout?:string;
   footprintHeight?: number;
   gateOpen?: boolean;
   gateAutoClose?: boolean;
@@ -460,7 +462,14 @@ export function drawFootprintOutline(
 export function applyArchitecturalVisual(target:GameEntity,columns:number,rows:number,variant=0):void{
   const type=target.structureType??target.fortificationKind;
   if(!type||type==="keep")return;
-  const model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated),variant);
+  let model=architecturalGeometry(type,columns,rows,Boolean(target.gateOpen),Boolean(target.crenellated),variant);
+  const ref=target.footprintLayout&&referenceLayout(target.footprintLayout);
+  if(model&&ref&&ref.cells.length>columns*rows){
+    const extras=referenceLocalCells(target.footprintLayout!).filter(c=>c.x<0||c.y<0||c.x>=columns||c.y>=rows);
+    const surfaces:import('./building-geometry.ts').BuildingSurface[]=extras.map(c=>{const x=(c.x-columns/2)*TILE_WIDTH,y=(c.y-rows/2)*TILE_HEIGHT;return {kind:'foundation',vertices:[{x,y,z:0},{x:x+TILE_WIDTH,y,z:0},{x:x+TILE_WIDTH,y:y+TILE_HEIGHT,z:0},{x,y:y+TILE_HEIGHT,z:0}],fill:c.blocked?0x9b886a:0x877b5c,stroke:0x6d614b,width:.35,topDown:true};});
+    if(type==='quarry'){const pile=architecturalGeometry('stockpile',2,2);if(pile)for(const s of pile.surfaces)surfaces.push({...s,vertices:s.vertices.map(v=>({...v,x:v.x+(8-columns/2)*TILE_WIDTH,y:v.y+(3-rows/2)*TILE_HEIGHT}))});}
+    model={...model,surfaces:[...surfaces,...model.surfaces]};
+  }
   if(!model)return;
   if(hasVectorGeometry(target.group)){replaceVectorGeometry(target.group,model);return;}
   for(const child of [...target.group.children])if(!child.label?.startsWith("footprint-outline:"))child.destroy({children:true});

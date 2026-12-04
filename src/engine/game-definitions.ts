@@ -63,7 +63,7 @@ export interface MatchEconomyView {foodDisabled?:ResourceId[];tax:import("./simu
 /** Opponent views carry zero placeholders for private economy totals and omit economy details. */
 export interface MatchPlayer {economy?:MatchEconomyView;side:Side;nick:string;eliminated?:boolean;controller?:"human"|"ai";stock:Stock;population:number;housing:number;connected:boolean;employed:number;popularity:number;month:number}
 export interface MatchCivilian {id:string;side:Side;x:number;y:number;status:string;role:string;cargo:boolean;cargoResource?:ResourceId;ox?:boolean}
-export interface ProjectileView {id:string;x:number;y:number;heightZ?:number;worldZ?:number;vx?:number;vy?:number;vz?:number;kind?:import("./projectiles.ts").ProjectileKind;angle:number;incendiary:boolean}
+export interface ProjectileView {id:string;x:number;y:number;heightZ?:number;worldZ?:number;progress?:number;vx?:number;vy?:number;vz?:number;kind?:import("./projectiles.ts").ProjectileKind;angle:number;incendiary:boolean}
 export interface MatchSnapshot {scenario?:import("../maps/session-scenarios.ts").ScenarioConfig;tick:number;elapsed:number;phase:"playing"|"finished";winner:Side|"draw"|null;reason:string;paused:boolean;self:Side;players:MatchPlayer[];entities:MatchEntity[];civilians:MatchCivilian[];projectiles?:ProjectileView[];fires?:import("./fire-system.ts").FireCellSave[]}
 export type MatchCommand =
  | {type:"move";ids:string[];x:number;y:number;queued?:boolean;formation?:import("./movement.ts").Formation}

@@ -1,4 +1,4 @@
-import {projectileKind,projectileLaunchPoint,projectileImpactPoint,projectileArc} from "./projectiles.ts";
+import {projectileKind,projectileLaunchPoint,projectileImpactPoint,projectileArc,ballisticPointAt} from "./projectiles.ts";
 import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 import {isSiegeMachine} from "./siege.ts";
@@ -55,11 +55,11 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
     const arc=projectileArc(kind,start,end);
     const count=Math.ceil(d/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
     for(let i=1;i<count;i++){
-      const t=i/count,tile=worldToCell(grid,{x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t});
+      const t=i/count,sample=ballisticPointAt(start,end,arc,t),tile=worldToCell(grid,sample);
       if(!tile)return false;
       const id=tile.structureId??tile.fortificationId;
-      const ownSupport=!!id&&(id===target.id||id===unit.garrisonId||id===target.garrisonId);
-      if(Math.max(0,tile.elevation)*grid.heightStep+(ownSupport?0:tile.structureHeight??0)>start.z+(end.z-start.z)*t+4*arc*t*(1-t))return false;
+      const targetVolume=target.kind==="building"&&id===target.id;
+      if(Math.max(0,tile.elevation)*grid.heightStep+(targetVolume?0:tile.structureHeight??0)>sample.z+1e-6)return false;
     }
     return true;
   }

@@ -38,8 +38,8 @@ export interface ProjectileActor extends ProjectilePoint {
  footprintCol?:number;footprintRow?:number;footprintWidth?:number;footprintHeight?:number;
 }
 const PROFILES={
- arrow:{speed:680,arc:.16,min:8,max:100,release:16},
- bolt:{speed:520,arc:.065,min:4,max:45,release:14},
+ arrow:{speed:680,arc:.22,min:12,max:125,release:16},
+ bolt:{speed:520,arc:.075,min:5,max:48,release:14},
  "sling-stone":{speed:460,arc:.19,min:8,max:70,release:16},
  "fire-pot":{speed:350,arc:.25,min:9,max:55,release:15},
  "catapult-stone":{speed:250,arc:.26,min:18,max:180,release:24},
@@ -77,7 +77,7 @@ export function projectileImpactPoint(grid:WorldGrid,source:ProjectilePoint,targ
  * the same world units as roofs, walls and terrain, not screen pixels. */
 export function projectileArc(kind:ProjectileKind,start:SpatialProjectilePoint,end:SpatialProjectilePoint):number{
  const p=PROFILES[kind],distance=Math.hypot(end.x-start.x,end.y-start.y);
- return Math.max(p.min,Math.min(p.max,distance*p.arc),Math.abs(end.z-start.z)*.26);
+ return Math.max(p.min,Math.min(p.max,distance*p.arc),Math.abs(end.z-start.z)*.32);
 }
 export function ballisticPointAt(start:SpatialProjectilePoint,end:SpatialProjectilePoint,arc:number,progress:number):ProjectileSample{
  const t=Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0)),vx=end.x-start.x,vy=end.y-start.y,dz=end.z-start.z;
@@ -102,4 +102,24 @@ export function projectileVisualBasis(p:ProjectileSample,flat:boolean,quarter:nu
  const a=viewportToWorld({x:ux,y:uy},camera),b=viewportToWorld({x:-uy,y:ux},camera);
  const lift=flat?{x:0,y:0}:rotateMapVector(p.z/(2*ISO_PROJECTION.yAxis),p.z/(2*ISO_PROJECTION.yAxis),-quarter);
  return {x:p.x-lift.x,y:p.y-lift.y,a:a.x,b:a.y,c:b.x,d:b.y};
+}
+
+/** Interpolate two authoritative ballistic samples in normalized flight time.
+ * For a fixed target this Hermite segment reproduces the exact parabola,
+ * including its derivative, even at low network snapshot frequencies.
+ * For moving targets, the rendered arrow follows the tangent of the actual
+ * visual segment rather than a separately smoothed bearing. */
+export function interpolateProjectileSamples(a:ProjectileSample,b:ProjectileSample,span:number,amount:number):ProjectileSample{
+ const t=Math.max(0,Math.min(1,amount));
+ if(!(span>1e-8)||t===1)return {...b};
+ if(t===0)return {...a};
+ const t2=t*t,t3=t2*t;
+ const h00=2*t3-3*t2+1,h10=t3-2*t2+t,h01=-2*t3+3*t2,h11=t3-t2;
+ const dh00=6*t2-6*t,dh10=3*t2-4*t+1,dh01=-dh00,dh11=3*t2-2*t;
+ const axis=(x:number,y:number,u:number,v:number)=>{
+  const m=u*span,n=v*span;
+  return {p:h00*x+h10*m+h01*y+h11*n,v:(dh00*x+dh10*m+dh01*y+dh11*n)/span};
+ };
+ const x=axis(a.x,b.x,a.vx,b.vx),y=axis(a.y,b.y,a.vy,b.vy),z=axis(a.z,b.z,a.vz,b.vz);
+ return {x:x.p,y:y.p,z:z.p,vx:x.v,vy:y.v,vz:z.v};
 }

@@ -86,3 +86,34 @@ test("flying arrows over a roof are visible but a low arrow behind the wall is o
   assert.ok(depthSortKey({...a,z:80},[b],false,q)>k);
  }
 });
+
+import {interpolateProjectileSamples} from "../src/engine/projectiles.ts";
+test("render interpolation reconstructs the exact parabola and tangent between sparse snapshots",()=>{
+ const start={x:100,y:200,z:116},end={x:450,y:375,z:12},arc=projectileArc("arrow",start,end);
+ for(const [a,b] of [[0,.1],[.2,.7],[.75,1]]){
+  const first=ballisticPointAt(start,end,arc,a),last=ballisticPointAt(start,end,arc,b);
+  for(const t of [0,.15,.5,.75,1]){
+   const actual=interpolateProjectileSamples(first,last,b-a,t),expected=ballisticPointAt(start,end,arc,a+(b-a)*t);
+   for(const k of ["x","y","z","vx","vy","vz"])assert.ok(Math.abs(actual[k]-expected[k])<1e-8,k);
+  }
+ }
+});
+test("high and low shots launch above the shooter and descend onto the target",()=>{
+ const g=createWorldGrid(32);for(const t of g.tiles)t.elevation=0;
+ for(const type of RANGED_CLASSES)for(const [a,b] of [[0,0],[0,108],[108,0],[75,108]]){
+  const unit={kind:"unit",unitClass:type,x:125,y:125,heightZ:a},target={kind:"unit",x:375,y:225,heightZ:b};
+  const start=projectileLaunchPoint(g,unit),end=projectileImpactPoint(g,start,target),arc=projectileArc(projectileKind(type),start,end);
+  assert.ok(start.z>a);assert.ok(end.z>b);
+  assert.ok(ballisticPointAt(start,end,arc,0).vz>0);
+  assert.ok(ballisticPointAt(start,end,arc,1).vz<0);
+  const apex=.5+(end.z-start.z)/(8*arc);
+  assert.ok(ballisticPointAt(start,end,arc,apex).z>Math.max(start.z,end.z));
+ }
+});
+test("a projectile cannot enter a high platform through its supporting wall",()=>{
+ const g=createWorldGrid(32);for(const t of g.tiles)t.elevation=0;
+ const u={id:"u",kind:"unit",team:"player",unitClass:"crossbowmen",x:112.5,y:112.5,health:100,attackRange:500},target={id:"t",kind:"unit",team:"enemy",x:412.5,y:112.5,health:100,heightZ:100,garrisonId:"tower"};
+ const wall=worldToCell(g,{x:262.5,y:112.5});wall.structureId="tower";wall.structureHeight=100;
+ assert.equal(canStrike(g,u,target),false);
+ u.heightZ=125;assert.equal(canStrike(g,u,target),true);
+});

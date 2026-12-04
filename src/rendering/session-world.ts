@@ -10,14 +10,15 @@ import {worldToCell,type WorldGrid} from "../engine/grid";
 import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "../engine/game-definitions";
 import {setDepthDescriptor} from "../engine/depth-order";
 import {Graphics,Matrix} from "pixi.js";
-import {projectileVisualBasis,projectileGround,type ProjectileSample,type ProjectileKind} from "../engine/projectiles";
+import {projectileVisualBasis,projectileGround,interpolateProjectileSamples,type ProjectileSample,type ProjectileKind} from "../engine/projectiles";
 import {crenellationVisualVariant} from "../engine/building-models";
 
 export class SessionWorld {
  readonly records=new Map<string,MatchEntity>();
  private views=new Map<string,GameEntity>();
  private goals=new Map<string,{x:number;y:number}>();
- private shots=new Map<string,{art:Graphics;current:ProjectileSample;goal:ProjectileSample}>();
+ private shots=new Map<string,{art:Graphics;current:ProjectileSample;goal:ProjectileSample;from:ProjectileSample;progress:number;fromProgress:number;goalProgress:number;time:number;interval:number}>();
+ private lastShotSnapshotTime:number|undefined;
  private shotMatrix=new Matrix();
  private crenellationVariants=new Map<string,number>();
  private storageKeys=new Map<string,string>();
@@ -75,18 +76,25 @@ export class SessionWorld {
  }
  reset(grid?:WorldGrid):void{
   for(const e of this.views.values())e.group.destroy({children:true});
-  for(const shot of this.shots.values())shot.art.destroy({children:true});this.shots.clear();
+  for(const shot of this.shots.values())shot.art.destroy({children:true});this.shots.clear();this.lastShotSnapshotTime=undefined;
   this.storageKeys.clear();this.storageGoods.clear();this.inspectedStorageIds.clear();this.views.clear();this.records.clear();this.goals.clear();this.crenellationVariants.clear();this.world.entities.splice(0);
   if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
+  const now=performance.now()/1000,interval=Math.max(.045,Math.min(.3,this.lastShotSnapshotTime===undefined?.1:now-this.lastShotSnapshotTime));
+  this.lastShotSnapshotTime=now;
   const incoming=new Set((snapshot.projectiles??[]).map(p=>p.id));
   for(const [id,p] of this.shots)if(!incoming.has(id)){p.art.destroy({children:true});this.shots.delete(id);}
   for(const p of snapshot.projectiles??[]){
    const goal={x:p.x,y:p.y,z:p.worldZ??projectileGround(this.world.grid,p)+(p.heightZ??0),vx:p.vx??Math.cos(p.angle),vy:p.vy??Math.sin(p.angle),vz:p.vz??0};
    let shot=this.shots.get(p.id);
-   if(!shot){const art=drawProjectile(p.kind??"arrow",p.incendiary);this.world.layers.structures.addChild(art);shot={art,current:{...goal},goal};this.shots.set(p.id,shot);}
-   shot.goal=goal;
+   const progress=p.progress??0;
+   if(!shot){const art=drawProjectile(p.kind??"arrow",p.incendiary);this.world.layers.structures.addChild(art);shot={art,current:{...goal},goal,from:{...goal},progress,fromProgress:progress,goalProgress:progress,time:0,interval};this.shots.set(p.id,shot);}
+   else if(snapshot.paused||progress<shot.progress){
+    shot.current={...goal};shot.from={...goal};shot.goal=goal;shot.progress=shot.fromProgress=shot.goalProgress=progress;shot.time=interval;shot.interval=interval;
+   }else if(p.progress===undefined||progress!==shot.goalProgress||Object.keys(goal).some(k=>goal[k as keyof ProjectileSample]!==shot!.goal[k as keyof ProjectileSample])){
+    shot.from={...shot.current};shot.fromProgress=shot.progress;shot.goal=goal;shot.goalProgress=progress;shot.time=0;shot.interval=interval;
+   }
   }
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
   const occupiedCells=new Set<string>();
@@ -128,8 +136,12 @@ export class SessionWorld {
  interpolate(dt:number,flat=false,quarter=0):void{
   const alpha=Math.min(1,dt*12);
   for(const shot of this.shots.values()){
-   const p=shot.current,g=shot.goal;
-   for(const k of ["x","y","z","vx","vy","vz"] as const)p[k]+=(g[k]-p[k])*alpha;
+   shot.time=Math.min(shot.interval,shot.time+dt);
+   const t=shot.time/shot.interval,span=shot.goalProgress-shot.fromProgress;
+   if(span>1e-8)shot.current=interpolateProjectileSamples(shot.from,shot.goal,span,t);
+   else for(const k of ["x","y","z","vx","vy","vz"] as const)shot.current[k]=shot.from[k]+(shot.goal[k]-shot.from[k])*t;
+   shot.progress=shot.fromProgress+span*t;
+   const p=shot.current;
    const basis=projectileVisualBasis(p,flat,quarter);
    shot.art.setFromMatrix(this.shotMatrix.set(basis.a,basis.b,basis.c,basis.d,basis.x,basis.y));
    setDepthDescriptor(shot.art,{x:p.x,y:p.y,z:p.z,airborne:true});shot.art.zIndex=p.x+p.y;

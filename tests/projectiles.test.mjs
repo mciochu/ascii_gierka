@@ -74,3 +74,15 @@ test("crossbow bolts have flatter arcs than arrows; trebuchets loft highest",()=
  assert.ok(projectileArc("trebuchet-stone",start,end)>projectileArc("catapult-stone",start,end));
  assert.deepEqual(ballisticPointAt(start,end,40,1),{...end,vx:300,vy:0,vz:-166});
 });
+
+import {depthSortKey,barrierKey} from "../src/engine/depth-order.ts";
+import {rotateMapVector} from "../src/engine/grid.ts";
+test("flying arrows over a roof are visible but a low arrow behind the wall is obscured",()=>{
+ const b={id:"tower",x:400,y:400,z:0,height:75,width:100,depth:100,barrier:"body"};
+ for(let q=0;q<4;q++){
+  const far=rotateMapVector(-60,-60,-q),k=barrierKey(b,q);
+  const a={x:b.x+far.x,y:b.y+far.y,airborne:true};
+  assert.ok(depthSortKey({...a,z:10},[b],false,q)<k);
+  assert.ok(depthSortKey({...a,z:80},[b],false,q)>k);
+ }
+});

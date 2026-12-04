@@ -45,6 +45,6 @@ test("browser frame renders snapshots without ticking a second simulation", asyn
  const main=readFileSync(new URL("../src/main.ts",import.meta.url),"utf8");
  const frame=main.match(/app\.ticker\.add\(\(ticker\) => \{([\s\S]*?)\n\}\);/)?.[1];
  assert.ok(frame, "browser frame callback");
- assert.match(frame,/replicatedWorld\?\.interpolate\(deltaSeconds\)/);
+ assert.match(frame,/replicatedWorld\?\.interpolate\(deltaSeconds,flatProjection,cameraQuarter\)/);
  assert.doesNotMatch(frame,/\b(?:advanceSimulation|advanceWorldFrame|advanceBotLord|updateCombat)\s*\(/);
 });

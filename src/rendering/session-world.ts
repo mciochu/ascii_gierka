@@ -132,7 +132,7 @@ export class SessionWorld {
    for(const k of ["x","y","z","vx","vy","vz"] as const)p[k]+=(g[k]-p[k])*alpha;
    const basis=projectileVisualBasis(p,flat,quarter);
    shot.art.setFromMatrix(this.shotMatrix.set(basis.a,basis.b,basis.c,basis.d,basis.x,basis.y));
-   setDepthDescriptor(shot.art,{x:p.x,y:p.y,z:p.z});shot.art.zIndex=p.x+p.y;
+   setDepthDescriptor(shot.art,{x:p.x,y:p.y,z:p.z,airborne:true});shot.art.zIndex=p.x+p.y;
   }
   for(const [id,e] of this.views){const goal=this.goals.get(id);if(!goal||e.kind!=="unit")continue;
    e.x+=(goal.x-e.x)*alpha;e.y+=(goal.y-e.y)*alpha;e.group.zIndex=e.x+e.y;

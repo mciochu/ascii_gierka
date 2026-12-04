@@ -8,6 +8,7 @@ export interface DepthDescriptor {
   width?:number;depth?:number;height?:number;
   base?:number;
   walkableFloor?:boolean;
+  airborne?:boolean;
 }
 const descriptors=new WeakMap<Container,DepthDescriptor>();
 export function setDepthDescriptor(node:Container,descriptor:DepthDescriptor):void{descriptors.set(node,descriptor);}
@@ -37,6 +38,15 @@ export function depthSortKey(d:DepthDescriptor,barriers:readonly DepthDescriptor
     // The camera looks towards the positive map axes. A ray parallel to its
     // horizontal view direction determines if the anchor lies behind the keep.
     const enter=Math.max(-w-dx,-l-dy),exit=Math.min(w-dx,l-dy);
+    if(d.airborne&&!flat){
+      // A camera ray rises as it approaches the viewer. Only an actual
+      // intersection with the building volume can hide a flying projectile.
+      const z=d.z??0,base=b.z??0,top=base+h;
+      const slope=2*ISO_PROJECTION.yAxis;
+      const obstructed=enter<=exit&&exit>0&&z+Math.max(0,enter)*slope<top&&z+exit*slope>=base;
+      result=obstructed?Math.min(result,k-.125):Math.max(result,k+.375);
+      continue;
+    }
     const behind=enter<=exit?exit>0:dx+dy<0;
     if((d.z??0)>(b.z??0)+h+12)continue;
     result=behind?Math.min(result,k-.125):Math.max(result,k+.375);

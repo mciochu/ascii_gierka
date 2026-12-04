@@ -58,7 +58,9 @@ export function projectileKind(unitClass?:string):ProjectileKind{
 export function projectileSpeed(kind:ProjectileKind,incendiary=false):number{return incendiary?350:PROFILES[kind].speed;}
 export function projectileGround(grid:WorldGrid,p:ProjectilePoint):number{return Math.max(0,worldToCell(grid,p)?.elevation??0)*grid.heightStep;}
 function actorHeight(grid:WorldGrid,e:ProjectileActor):number{
- return projectileGround(grid,e)+(e.heightZ??(e.garrisonId?crownProfile(e.garrisonType).height*grid.heightStep:0));
+ const tile=worldToCell(grid,e),id=tile?.structureId??tile?.fortificationId;
+ const deck=e.garrisonId&&id===e.garrisonId&&tile?.structureHeight?tile.structureHeight:undefined;
+ return projectileGround(grid,e)+(e.heightZ??deck??(e.garrisonId?crownProfile(e.garrisonType).height*grid.heightStep:0));
 }
 export function projectileLaunchPoint(grid:WorldGrid,unit:ProjectileActor,kind=projectileKind(unit.unitClass)):SpatialProjectilePoint{
  return {x:unit.x,y:unit.y,z:actorHeight(grid,unit)+PROFILES[kind].release+(unit.unitClass==="horse-archers"?9:0)};
@@ -79,6 +81,22 @@ export function projectileArc(kind:ProjectileKind,start:SpatialProjectilePoint,e
  const p=PROFILES[kind],distance=Math.hypot(end.x-start.x,end.y-start.y);
  return Math.max(p.min,Math.min(p.max,distance*p.arc),Math.abs(end.z-start.z)*.32);
 }
+/** A downward shot must leave the entire supporting deck before falling
+ * below it. Only the launch support is allowed to raise the selected arc;
+ * unrelated walls still block the trajectory. Ground shots avoid this scan. */
+export function projectileFlightArc(grid:WorldGrid,kind:ProjectileKind,start:SpatialProjectilePoint,end:SpatialProjectilePoint):number{
+ let arc=projectileArc(kind,start,end);
+ const origin=worldToCell(grid,start),id=origin?.structureId??origin?.fortificationId;
+ if(!id||!origin?.structureHeight||start.z<projectileGround(grid,start)+origin.structureHeight||end.z>=start.z)return arc;
+ const count=Math.ceil(Math.hypot(end.x-start.x,end.y-start.y)/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
+ for(let i=1;i<count;i++){
+  const t=i/count,p=projectilePointAt(start,end,t),tile=worldToCell(grid,p);
+  if(!tile||(tile.structureId??tile.fortificationId)!==id)break;
+  const roof=projectileGround(grid,p)+(tile.structureHeight??0);
+  arc=Math.max(arc,(roof+1-start.z-(end.z-start.z)*t)/(4*t*(1-t)));
+ }
+ return arc;
+}
 export function ballisticPointAt(start:SpatialProjectilePoint,end:SpatialProjectilePoint,arc:number,progress:number):ProjectileSample{
  const t=Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0)),vx=end.x-start.x,vy=end.y-start.y,dz=end.z-start.z;
  return {x:start.x+vx*t,y:start.y+vy*t,z:start.z+dz*t+4*arc*t*(1-t),vx,vy,vz:dz+4*arc*(1-2*t)};
@@ -88,7 +106,7 @@ export function projectileSample(grid:WorldGrid,flight:ProjectileFlight&{start:P
  // Legacy checkpoints stored platform-relative launch heights.
  const start={...flight.start,z:flight.spatial?(flight.start.z??0):projectileGround(grid,flight.start)+(flight.start.z??0)+PROFILES[kind].release};
  const end=projectileImpactPoint(grid,start,target);
- return ballisticPointAt(start,end,projectileArc(kind,start,end),progress);
+ return ballisticPointAt(start,end,projectileFlightArc(grid,kind,start,end),progress);
 }
 /** Screen-aligned vector art in the inverse camera plane. The direction is
  * the projected tangent, not the horizontal map bearing. */

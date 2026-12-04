@@ -117,3 +117,14 @@ test("a projectile cannot enter a high platform through its supporting wall",()=
  assert.equal(canStrike(g,u,target),false);
  u.heightZ=125;assert.equal(canStrike(g,u,target),true);
 });
+
+test("downward shots clear their own wide deck before descending and legacy garrisons use the actual deck height",async()=>{
+ const {projectileFlightArc}=await import("../src/engine/projectiles.ts");
+ const g=createWorldGrid(32);for(const t of g.tiles)t.elevation=0;
+ for(let y=4;y<12;y++)for(let x=4;x<12;x++){const t=g.tiles[y*g.columns+x];t.structureId="keep";t.structureHeight=75;}
+ const u={id:"u",kind:"unit",team:"player",unitClass:"archers",x:200,y:200,health:100,attackRange:500,garrisonId:"keep"},target={id:"t",kind:"unit",team:"enemy",x:325,y:200,health:100};
+ const start=projectileLaunchPoint(g,u),end=projectileImpactPoint(g,start,target),arc=projectileFlightArc(g,"arrow",start,end);
+ assert.equal(start.z,91);assert.ok(arc>projectileArc("arrow",start,end));assert.equal(canStrike(g,u,target),true);
+ const shot=createBattleProjectile(u,target,10,[u,target],g);
+ for(let i=0;i<100;i++){const p=projectileSample(g,shot,target,i/100);if(worldToCell(g,p).structureId==="keep")assert.ok(p.z>=75-1e-6);}
+});

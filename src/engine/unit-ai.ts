@@ -1,4 +1,4 @@
-import {projectileKind,projectileLaunchPoint,projectileImpactPoint,projectileArc,ballisticPointAt} from "./projectiles.ts";
+import {projectileKind,projectileLaunchPoint,projectileImpactPoint,projectileFlightArc,ballisticPointAt} from "./projectiles.ts";
 import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 import {isSiegeMachine} from "./siege.ts";
@@ -52,8 +52,8 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
     // Test against opaque spatial structures. A shooter standing on the roof
     // can fire outward; the addressed building itself remains a valid target.
     const kind=projectileKind(unit.unitClass),start=projectileLaunchPoint(grid,unit,kind),end=projectileImpactPoint(grid,start,target);
-    const arc=projectileArc(kind,start,end);
-    const count=Math.ceil(d/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
+    const arc=projectileFlightArc(grid,kind,start,end);
+    const count=Math.ceil(distance(start,end)/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
     for(let i=1;i<count;i++){
       const t=i/count,sample=ballisticPointAt(start,end,arc,t),tile=worldToCell(grid,sample);
       if(!tile)return false;

@@ -88,12 +88,21 @@ export function projectileFlightArc(grid:WorldGrid,kind:ProjectileKind,start:Spa
  let arc=projectileArc(kind,start,end);
  const origin=worldToCell(grid,start),id=origin?.structureId??origin?.fortificationId;
  if(!id||!origin?.structureHeight||start.z<projectileGround(grid,start)+origin.structureHeight||end.z>=start.z)return arc;
- const count=Math.ceil(Math.hypot(end.x-start.x,end.y-start.y)/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
- for(let i=1;i<count;i++){
-  const t=i/count,p=projectilePointAt(start,end,t),tile=worldToCell(grid,p);
+ const dx=end.x-start.x,dy=end.y-start.y;
+ if(Math.hypot(dx,dy)<1e-8)return arc;
+ // Traverse cell boundaries exactly; a sample just before the edge must
+ // not miss the last few world units of roof.
+ let t=0;
+ const limit=grid.columns+grid.rows+2;
+ for(let i=0;i<limit&&t<1;i++){
+  const point=projectilePointAt(start,end,Math.min(1,t+1e-9)),tile=worldToCell(grid,point);
   if(!tile||(tile.structureId??tile.fortificationId)!==id)break;
-  const roof=projectileGround(grid,p)+(tile.structureHeight??0);
-  arc=Math.max(arc,(roof+1-start.z-(end.z-start.z)*t)/(4*t*(1-t)));
+  const tx=dx===0?Infinity:((tile.col+(dx>0?1:0))*grid.tileWidth-start.x)/dx;
+  const ty=dy===0?Infinity:((tile.row+(dy>0?1:0))*grid.tileHeight-start.y)/dy;
+  const exit=Math.min(1,tx,ty);
+  const roof=projectileGround(grid,point)+(tile.structureHeight??0);
+  for(const u of [t,exit])if(u>1e-8&&u<1-1e-8)arc=Math.max(arc,(roof+1-start.z-(end.z-start.z)*u)/(4*u*(1-u)));
+  if(exit<=t+1e-10)break;t=exit;
  }
  return arc;
 }

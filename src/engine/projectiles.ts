@@ -1,3 +1,5 @@
+import {worldToCell,rotateMapVector,ISO_PROJECTION,viewportToWorld,type WorldGrid} from "./grid.ts";
+import {crownProfile} from "./special-buildings.ts";
 export interface ProjectilePoint { x: number; y: number; }
 
 export interface ProjectileFlight {
@@ -26,4 +28,78 @@ export function projectileDuration(distance: number, speed: number): number {
   const safeDistance = Number.isFinite(distance) ? Math.max(0, distance) : 0;
   const safeSpeed = Number.isFinite(speed) ? Math.max(1, speed) : 1;
   return Math.max(0.12, Math.min(1.2, safeDistance / safeSpeed));
+}
+
+export type ProjectileKind="arrow"|"bolt"|"sling-stone"|"fire-pot"|"catapult-stone"|"trebuchet-stone";
+export interface SpatialProjectilePoint extends ProjectilePoint {z:number}
+export interface ProjectileSample extends SpatialProjectilePoint {vx:number;vy:number;vz:number}
+export interface ProjectileActor extends ProjectilePoint {
+ kind:string;unitClass?:string;heightZ?:number;garrisonId?:string;garrisonType?:string;
+ footprintCol?:number;footprintRow?:number;footprintWidth?:number;footprintHeight?:number;
+}
+const PROFILES={
+ arrow:{speed:680,arc:.16,min:8,max:100,release:16},
+ bolt:{speed:520,arc:.065,min:4,max:45,release:14},
+ "sling-stone":{speed:460,arc:.19,min:8,max:70,release:16},
+ "fire-pot":{speed:350,arc:.25,min:9,max:55,release:15},
+ "catapult-stone":{speed:250,arc:.26,min:18,max:180,release:24},
+ "trebuchet-stone":{speed:250,arc:.36,min:24,max:270,release:36}
+} as const;
+export function projectileKind(unitClass?:string):ProjectileKind{
+ switch(unitClass){
+  case "crossbowmen":return "bolt";
+  case "slingers":return "sling-stone";
+  case "fire-throwers":return "fire-pot";
+  case "catapult":return "catapult-stone";
+  case "trebuchet":return "trebuchet-stone";
+  default:return "arrow";
+ }
+}
+export function projectileSpeed(kind:ProjectileKind,incendiary=false):number{return incendiary?350:PROFILES[kind].speed;}
+export function projectileGround(grid:WorldGrid,p:ProjectilePoint):number{return Math.max(0,worldToCell(grid,p)?.elevation??0)*grid.heightStep;}
+function actorHeight(grid:WorldGrid,e:ProjectileActor):number{
+ return projectileGround(grid,e)+(e.heightZ??(e.garrisonId?crownProfile(e.garrisonType).height*grid.heightStep:0));
+}
+export function projectileLaunchPoint(grid:WorldGrid,unit:ProjectileActor,kind=projectileKind(unit.unitClass)):SpatialProjectilePoint{
+ return {x:unit.x,y:unit.y,z:actorHeight(grid,unit)+PROFILES[kind].release+(unit.unitClass==="horse-archers"?9:0)};
+}
+export function projectileImpactPoint(grid:WorldGrid,source:ProjectilePoint,target:ProjectileActor):SpatialProjectilePoint{
+ if(target.kind==="building"&&target.footprintCol!==undefined&&target.footprintRow!==undefined){
+  const l=target.footprintCol*grid.tileWidth,r=l+(target.footprintWidth??1)*grid.tileWidth;
+  const t=target.footprintRow*grid.tileHeight,b=t+(target.footprintHeight??1)*grid.tileHeight;
+  const p={x:Math.max(l+.01,Math.min(r-.01,source.x)),y:Math.max(t+.01,Math.min(b-.01,source.y))};
+  const height=worldToCell(grid,p)?.structureHeight??0;
+  return {...p,z:projectileGround(grid,p)+(height>0?height*.65:10)};
+ }
+ return {x:target.x,y:target.y,z:actorHeight(grid,target)+(target.unitClass==="horse-archers"||target.unitClass==="knights"?17:10)};
+}
+/** Arc is the height above the straight line at half flight. All distances use
+ * the same world units as roofs, walls and terrain, not screen pixels. */
+export function projectileArc(kind:ProjectileKind,start:SpatialProjectilePoint,end:SpatialProjectilePoint):number{
+ const p=PROFILES[kind],distance=Math.hypot(end.x-start.x,end.y-start.y);
+ return Math.max(p.min,Math.min(p.max,distance*p.arc),Math.abs(end.z-start.z)*.26);
+}
+export function ballisticPointAt(start:SpatialProjectilePoint,end:SpatialProjectilePoint,arc:number,progress:number):ProjectileSample{
+ const t=Math.max(0,Math.min(1,Number.isFinite(progress)?progress:0)),vx=end.x-start.x,vy=end.y-start.y,dz=end.z-start.z;
+ return {x:start.x+vx*t,y:start.y+vy*t,z:start.z+dz*t+4*arc*t*(1-t),vx,vy,vz:dz+4*arc*(1-2*t)};
+}
+export function projectileSample(grid:WorldGrid,flight:ProjectileFlight&{start:ProjectilePoint&{z?:number};kind?:ProjectileKind;spatial?:true},target:ProjectileActor,progress=flight.elapsed/flight.duration):ProjectileSample{
+ const kind=flight.kind??"arrow";
+ // Legacy checkpoints stored platform-relative launch heights.
+ const start={...flight.start,z:flight.spatial?(flight.start.z??0):projectileGround(grid,flight.start)+(flight.start.z??0)+PROFILES[kind].release};
+ const end=projectileImpactPoint(grid,start,target);
+ return ballisticPointAt(start,end,projectileArc(kind,start,end),progress);
+}
+/** Screen-aligned vector art in the inverse camera plane. The direction is
+ * the projected tangent, not the horizontal map bearing. */
+export function projectileVisualBasis(p:ProjectileSample,flat:boolean,quarter:number){
+ const v=rotateMapVector(p.vx,p.vy,quarter);
+ const sx=flat?v.x:(v.x-v.y)*ISO_PROJECTION.xAxis;
+ const sy=flat?v.y:(v.x+v.y)*ISO_PROJECTION.yAxis-p.vz;
+ const length=Math.hypot(sx,sy);
+ const ux=length>1e-8?sx/length:1,uy=length>1e-8?sy/length:0;
+ const camera={position:{x:0,y:0},pivot:{x:0,y:0},zoom:1,flat,quarter};
+ const a=viewportToWorld({x:ux,y:uy},camera),b=viewportToWorld({x:-uy,y:ux},camera);
+ const lift=flat?{x:0,y:0}:rotateMapVector(p.z/(2*ISO_PROJECTION.yAxis),p.z/(2*ISO_PROJECTION.yAxis),-quarter);
+ return {x:p.x-lift.x,y:p.y-lift.y,a:a.x,b:a.y,c:b.x,d:b.y};
 }

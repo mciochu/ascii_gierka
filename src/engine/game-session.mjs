@@ -1,3 +1,4 @@
+import {projectileSample,projectileGround} from "./projectiles.ts";
 import {stockpileAisle} from "./storage-layout.ts";
 import {referenceLocalCells} from "./building-reference.ts";
 import {spawnOnPlatform,platformSpec,cancelPlatformOrder,issuePlatformOrder,migrateLegacyKeepTravel} from "./building-platforms.ts";
@@ -387,7 +388,7 @@ export function createGameSession(players,now=0,options={}){
   for(const s of sides)s.connected=s.controller==="ai"||ids.includes(s.id);
   paused=phase==="playing"&&sides.some(s=>!s.eliminated&&!s.connected);
  }
- function launch(unit,target,damage,live){const p=createBattleProjectile(unit,target,damage,live);p.id="p"+(++projectileSerial);p.sourceId=unit.id;projectiles.push(p);}
+ function launch(unit,target,damage,live){const p=createBattleProjectile(unit,target,damage,live,grid);p.id="p"+(++projectileSerial);p.sourceId=unit.id;projectiles.push(p);}
  const siegeCrew=machine=>(machine.siegeEngineerIds??[machine.siegeEngineerId]).map(find);
  function abandonSiegeBuild(machine){
   if(!(machine?.siegeBuildRemaining>0))return;
@@ -669,7 +670,7 @@ export function createGameSession(players,now=0,options={}){
   const visible=[...entities.values()].filter(e=>e.hp>0&&(isObserverScenario(scenario.id)||index.visibleTo(grid,e,team)));
   const visibleIds=new Set(visible.map(e=>e.id));
   return {scenario:{...scenario},tick,elapsed,phase,winner,reason,paused,self:side,players:sides.map(s=>({side:s.side,nick:s.nick,eliminated:s.eliminated,controller:s.controller,stock:{...(s.side===side?s.stock:publicStock)},population:s.side===side?s.population:0,housing:s.side===side?s.housing:0,employed:s.side===side?s.employed:0,connected:s.connected,popularity:s.side===side?s.economy.popularity:0,month:s.economy.month,...(s.side===side?{economy:{report:economyReport(s),foodDisabled:s.economy.logistics.foodDisabled??[],tax:s.economy.tax,ration:s.economy.ration,marketOrders:structuredClone(s.marketOrders),worksites:s.economy.worksites.map(w=>({id:w.id,enabled:w.enabled!==false,productionType:w.productionType,x:w.x,y:w.y,workers:w.workerIds.length,requiredWorkers:w.requiredWorkers,progress:w.productionProgress??0,waiting:w.waitingReason??"",inputBuffer:{...w.inputBuffer},pendingOutputs:w.pendingOutputs?.map(o=>({...o})),activeOutputVariant:w.activeOutputVariant,oxTetherFor:w.oxTetherFor})),storages:s.economy.logistics.storages.map(w=>({id:w.id,capacitySlots:w.capacitySlots,usedSlots:storageUsedSlots(w),committedSlots:storageCommittedSlots(w),layoutVersion:w.layoutVersion,modules:w.modules?.map(m=>({...m})),stacks:storageStacks(w),inventory:{...w.inventory}}))}}:{})})),
-   projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),ratio=Math.min(1,p.elapsed/p.duration);return {id:p.id,x:p.start.x+(target.x-p.start.x)*ratio,y:p.start.y+(target.y-p.start.y)*ratio,heightZ:(p.start.z??0)+((target.heightZ??0)-(p.start.z??0))*ratio,angle:Math.atan2(target.y-p.start.y,target.x-p.start.x),incendiary:!!p.incendiary};}),
+   projectiles:projectiles.filter(p=>visibleIds.has(p.sourceId)&&visibleIds.has(p.targetId)).map(p=>{const target=find(p.targetId),v=projectileSample(grid,p,target);return {id:p.id,x:v.x,y:v.y,heightZ:v.z-projectileGround(grid,v),worldZ:v.z,vx:v.vx,vy:v.vy,vz:v.vz,kind:p.kind??"arrow",angle:Math.atan2(v.vy,v.vx),incendiary:!!p.incendiary};}),
    fires:serializeFireSystem(fireSystem),
    civilians:sides.filter(s=>!s.eliminated).flatMap(s=>s.economy.villagers.map(v=>({id:s.side+"-"+v.id,side:s.side,x:v.x,y:v.y,status:v.status,role:v.role,cargo:!!v.cargo?.length,cargoResource:v.cargo?.[0]?.resource,ox:s.economy.worksites.some(w=>w.id===v.worksiteId&&!!w.oxTetherFor)}))),
    entities:visible.map(({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,output,attackTargetId,gateOpen,progress,workers,waiting,garrisonId,platformId,heightZ,crenellated,workProgress,specialStock,storageParentId,storageModuleSlots,siegeBuildRemaining,siegeJobId,miningTargetId,miningProgress,crownRoute,movementOrders})=>({id,side,kind,type,x,y,hp,maxHp,size,width,height,footprintLayout,campfire,target:visibleIds.has(attackTargetId)?attackTargetId:undefined,gateOpen,garrisonId,platformId,heightZ,crenellated,workProgress,storageParentId,storageModuleSlots,siegeBuildRemaining,...(side===teamSide?{output,progress,workers,waiting,specialStock,siegeJobId}:{}),miningTargetId:side===teamSide?miningTargetId:undefined,miningProgress:side===teamSide?miningProgress:undefined,crownRemaining:side===teamSide?crownRoute?.length:undefined,...(side===teamSide&&movementOrders?.length?{waypoints:movementOrders.map(p=>({x:p.x,y:p.y}))}:{})}))};
@@ -837,7 +838,7 @@ function validateCheckpoint(raw,scenario){
  if(new Set(cp.sides.map(s=>s.id)).size!==cp.sides.length)invalid();
  const seen=new Set();
  for(const item of cp.changes){if(!Array.isArray(item)||item.length!==2)invalid();const [i,t]=item;if(!integer(i)||i>=scenario.size**2||seen.has(i)||!t||t.row!==Math.floor(i/scenario.size)||t.col!==i%scenario.size||typeof t.walkable!=="boolean"||typeof t.buildable!=="boolean"||typeof t.terrain!=="string"||!finite(t.elevation)||t.structureId&&!ids.has(t.structureId)||t.fortificationId&&!ids.has(t.fortificationId)||t.campfireOwner&&entityById.get(t.campfireOwner)?.type!=="keep"||t.keepEntranceId&&entityById.get(t.keepEntranceId)?.type!=="keep")invalid();seen.add(i);}
- for(const p of cp.projectiles)if(!p||!validPoint(p.start)||!nonnegative(p.elapsed)||!nonnegative(p.duration)||!nonnegative(p.damage))invalid();
+ for(const p of cp.projectiles)if(!p||!validPoint(p.start)||!nonnegative(p.elapsed)||!nonnegative(p.duration)||!nonnegative(p.damage)||p.start.z!==undefined&&!nonnegative(p.start.z)||p.spatial!==undefined&&p.spatial!==true||p.kind!==undefined&&!["arrow","bolt","sling-stone","fire-pot","catapult-stone","trebuchet-stone"].includes(p.kind))invalid();
  for(const f of cp.fire.cells)if(!f||!integer(f.col)||!integer(f.row)||f.col>=scenario.size||f.row>=scenario.size||![f.intensity,f.damageTimer,f.spreadTimer].every(nonnegative))invalid();
  return cp;
 }

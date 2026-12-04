@@ -1,3 +1,4 @@
+import {projectileKind,projectileLaunchPoint,projectileImpactPoint,projectileArc} from "./projectiles.ts";
 import { tileAt, worldPositionForCell, worldToCell, type WorldGrid, type WorldPoint } from "./grid.ts";
 import type { GameEntity } from "./world.ts";
 import {isSiegeMachine} from "./siege.ts";
@@ -50,13 +51,15 @@ export function canStrike(grid:WorldGrid,unit:CombatUnit,target:CombatUnit):bool
   if(isRangedUnit(unit)){
     // Test against opaque spatial structures. A shooter standing on the roof
     // can fire outward; the addressed building itself remains a valid target.
-    const z0=combatElevation(grid,unit)*grid.heightStep+10;
-    const z1=combatElevation(grid,target)*grid.heightStep+10;
+    const kind=projectileKind(unit.unitClass),start=projectileLaunchPoint(grid,unit,kind),end=projectileImpactPoint(grid,start,target);
+    const arc=projectileArc(kind,start,end);
     const count=Math.ceil(d/(Math.min(grid.tileWidth,grid.tileHeight)*.3));
     for(let i=1;i<count;i++){
-      const t=i/count,tile=worldToCell(grid,{x:unit.x+(edge.x-unit.x)*t,y:unit.y+(edge.y-unit.y)*t});
-      if(!tile?.structureHeight||tile.structureId===target.id||tile.structureId===unit.garrisonId||tile.structureId===target.garrisonId)continue;
-      if(Math.max(0,tile.elevation)*grid.heightStep+tile.structureHeight>z0+(z1-z0)*t)return false;
+      const t=i/count,tile=worldToCell(grid,{x:start.x+(end.x-start.x)*t,y:start.y+(end.y-start.y)*t});
+      if(!tile)return false;
+      const id=tile.structureId??tile.fortificationId;
+      const ownSupport=!!id&&(id===target.id||id===unit.garrisonId||id===target.garrisonId);
+      if(Math.max(0,tile.elevation)*grid.heightStep+(ownSupport?0:tile.structureHeight??0)>start.z+(end.z-start.z)*t+4*arc*t*(1-t))return false;
     }
     return true;
   }

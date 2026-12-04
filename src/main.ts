@@ -2043,7 +2043,7 @@ app.ticker.add((ticker) => {
     minimapRefresh = 0;
     renderMinimap();
   }
-  replicatedWorld?.interpolate(deltaSeconds);
+  replicatedWorld?.interpolate(deltaSeconds,flatProjection,cameraQuarter);
   effulgence.update(performance.now() / 1000);
   effulgence.render();
   renderSelectionOverlay();

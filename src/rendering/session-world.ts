@@ -9,14 +9,16 @@ import {removeFortificationFromTile,setFortificationGate,type FortificationKind}
 import {worldToCell,type WorldGrid} from "../engine/grid";
 import {MATCH_BUILDINGS,type MatchSnapshot,type MatchEntity} from "../engine/game-definitions";
 import {setDepthDescriptor} from "../engine/depth-order";
-import {addGlyph,setGlyphTreeTerrainLift,type GlyphDisplay} from "../engine/glyph";
+import {Graphics,Matrix} from "pixi.js";
+import {projectileVisualBasis,projectileGround,type ProjectileSample,type ProjectileKind} from "../engine/projectiles";
 import {crenellationVisualVariant} from "../engine/building-models";
 
 export class SessionWorld {
  readonly records=new Map<string,MatchEntity>();
  private views=new Map<string,GameEntity>();
  private goals=new Map<string,{x:number;y:number}>();
- private shots=new Map<string,{glyph:GlyphDisplay;x:number;y:number;z:number}>();
+ private shots=new Map<string,{art:Graphics;current:ProjectileSample;goal:ProjectileSample}>();
+ private shotMatrix=new Matrix();
  private crenellationVariants=new Map<string,number>();
  private storageKeys=new Map<string,string>();
  private storageGoods=new Map<string,StorageStack[]>();
@@ -73,14 +75,19 @@ export class SessionWorld {
  }
  reset(grid?:WorldGrid):void{
   for(const e of this.views.values())e.group.destroy({children:true});
-  for(const shot of this.shots.values())shot.glyph.destroy({children:true});this.shots.clear();
+  for(const shot of this.shots.values())shot.art.destroy({children:true});this.shots.clear();
   this.storageKeys.clear();this.storageGoods.clear();this.inspectedStorageIds.clear();this.views.clear();this.records.clear();this.goals.clear();this.crenellationVariants.clear();this.world.entities.splice(0);
   if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
   const incoming=new Set((snapshot.projectiles??[]).map(p=>p.id));
-  for(const [id,p] of this.shots)if(!incoming.has(id)){p.glyph.destroy({children:true});this.shots.delete(id);}
-  for(const p of snapshot.projectiles??[]){let shot=this.shots.get(p.id);if(!shot){const glyph=addGlyph(this.world.layers.structures,{char:p.incendiary?"✶":"➶",x:p.x,y:p.y,size:14,color:p.incendiary?"#ff9454":"#e8dcc0",material:"vfx"});shot={glyph,x:p.x,y:p.y,z:p.heightZ??0};this.shots.set(p.id,shot);}shot.x=p.x;shot.y=p.y;shot.z=p.heightZ??0;shot.glyph.rotation=p.angle;}
+  for(const [id,p] of this.shots)if(!incoming.has(id)){p.art.destroy({children:true});this.shots.delete(id);}
+  for(const p of snapshot.projectiles??[]){
+   const goal={x:p.x,y:p.y,z:p.worldZ??projectileGround(this.world.grid,p)+(p.heightZ??0),vx:p.vx??Math.cos(p.angle),vy:p.vy??Math.sin(p.angle),vz:p.vz??0};
+   let shot=this.shots.get(p.id);
+   if(!shot){const art=drawProjectile(p.kind??"arrow",p.incendiary);this.world.layers.structures.addChild(art);shot={art,current:{...goal},goal};this.shots.set(p.id,shot);}
+   shot.goal=goal;
+  }
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
   const occupiedCells=new Set<string>();
   for(const record of snapshot.entities)if(["wall-high","wall-low","crenellations","gate-small","gate-large"].includes(record.type)){const cell=worldToCell(this.world.grid,record);if(cell)occupiedCells.add(`${cell.col},${cell.row}`);}
@@ -118,16 +125,40 @@ export class SessionWorld {
   if(changed)this.world.entities.splice(0,this.world.entities.length,...this.views.values());
   return changed;
  }
- interpolate(dt:number):void{
+ interpolate(dt:number,flat=false,quarter=0):void{
   const alpha=Math.min(1,dt*12);
   for(const shot of this.shots.values()){
-   shot.glyph.position.set(shot.glyph.x+(shot.x-shot.glyph.x)*alpha,shot.glyph.y+(shot.y-shot.glyph.y)*alpha);
-   const rise=Math.max(0,worldToCell(this.world.grid,shot.glyph)?.elevation??0)*this.world.grid.heightStep+shot.z;
-   setGlyphTreeTerrainLift(shot.glyph,rise);setDepthDescriptor(shot.glyph,{x:shot.glyph.x,y:shot.glyph.y,z:rise});
+   const p=shot.current,g=shot.goal;
+   for(const k of ["x","y","z","vx","vy","vz"] as const)p[k]+=(g[k]-p[k])*alpha;
+   const basis=projectileVisualBasis(p,flat,quarter);
+   shot.art.setFromMatrix(this.shotMatrix.set(basis.a,basis.b,basis.c,basis.d,basis.x,basis.y));
+   setDepthDescriptor(shot.art,{x:p.x,y:p.y,z:p.z});shot.art.zIndex=p.x+p.y;
   }
   for(const [id,e] of this.views){const goal=this.goals.get(id);if(!goal||e.kind!=="unit")continue;
    e.x+=(goal.x-e.x)*alpha;e.y+=(goal.y-e.y)*alpha;e.group.zIndex=e.x+e.y;
    this.world.updateEntityVisualElevation(e);
   }
  }
+}
+
+/** Small original vector silhouettes, pointing along +X in screen space. */
+function drawProjectile(kind:ProjectileKind,incendiary:boolean):Graphics{
+ const a=new Graphics();a.label="projectile:"+kind;a.eventMode="none";
+ if(kind==="arrow"||kind==="bolt"){
+  const l=kind==="bolt"?6:10;
+  a.moveTo(-l,0).lineTo(l,0).stroke({color:0x362b20,width:2});
+  a.moveTo(-l,0).lineTo(l-2,0).stroke({color:0xc9ae7b,width:.85});
+  a.poly([l+1,0,l-3,-1.7,l-3,1.7]).fill(0xe5dfcf);
+  a.poly([-l,0,-l-2,-2.3,-l+3,-1,-l+3,1,-l-2,2.3]).fill(0xd0c3a9);
+  if(incendiary)a.poly([l+3,0,l-1,-3,l-6,-1,l-3,0,l-6,2,l-1,3]).fill(0xff9647).poly([l+2,0,l-1,-1.3,l-3,0,l-1,1.3]).fill(0xffe6a1);
+ }else if(kind==="fire-pot"){
+  a.circle(0,0,3.8).fill(0x9b5734).stroke({color:0x3e2e22,width:.8});
+  a.poly([-2,-2,-5,-5,-4,0,-7,3,-1,3,2,0]).fill(0xf49b45);
+  a.circle(-1,0,1.5).fill(0xffe6a1);
+ }else{
+  const r=kind==="sling-stone"?2.1:kind==="catapult-stone"?5:7;
+  a.poly([-r,-r*.2,-r*.4,-r,r*.55,-r*.8,r,r*.15,r*.2,r,-r*.7,r*.65]).fill(0x9c9788).stroke({color:0x4c4940,width:.75});
+  a.poly([-r*.4,-r,r*.55,-r*.8,r*.1,0,-r*.65,r*.2]).fill(0xc5c0b0);
+ }
+ return a;
 }

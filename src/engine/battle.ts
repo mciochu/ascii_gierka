@@ -5,14 +5,14 @@ import {worldToCell,type WorldGrid} from "./grid.ts";
 import {advanceUnitRoute,unitMovementBudget,tickMovementOrder,installRoute,enqueueMovementOrder,planMovementRoute,walkableSegment,MovementCrowd} from "./movement.ts";
 import {CombatSpatialIndex,canFight,isHostile,isRangedUnit,canStrike,automaticTargetValid,approachRoute,distance,combatElevation,compareCombatOrder} from "./unit-ai.ts";
 import {advanceFireSystem,canCatchFire,igniteFire,type FireSystemState} from "./fire-system.ts";
-import {advanceProjectile,projectileDuration,projectilePointAt} from "./projectiles.ts";
+import {advanceProjectile,projectileDuration,projectileKind,projectileSpeed,projectileLaunchPoint,projectileImpactPoint,projectileSample,type ProjectileKind} from "./projectiles.ts";
 import {specialBuildingType,specialSpec,crownProfile,horseStockAfter,withinRadius} from "./special-buildings.ts";
 import {canShootWhileMoving,unitAttackInterval,armorDamageMultiplier} from "./warfare.ts";
 import {setFortificationGate} from "./fortifications.ts";
 
 export function structureType(e:GameEntity):string{return e.structureType??e.id;}
 export interface BattleProjectile {
- id?:string;sourceId?:string;targetId:string;incendiary?:boolean;start:{x:number;y:number;z?:number};elapsed:number;duration:number;damage:number;
+ id?:string;sourceId?:string;targetId:string;incendiary?:boolean;kind?:ProjectileKind;spatial?:true;start:{x:number;y:number;z?:number};elapsed:number;duration:number;damage:number;
 }
 export interface BattleHooks {
  launch(unit:GameEntity,target:GameEntity,damage:number):void;
@@ -25,11 +25,12 @@ export interface BattleHooks {
  fearMultiplier(unit:GameEntity):number;
 }
 export interface BattleContext {grid:WorldGrid;entities:GameEntity[];fireSystem:FireSystemState;projectiles:BattleProjectile[];hooks:BattleHooks;tick?:number}
-export function createBattleProjectile(unit:GameEntity,target:GameEntity,damage:number,entities:readonly GameEntity[]):BattleProjectile{
- const crossbow=unit.unitClass==="crossbowmen",sling=unit.unitClass==="slingers";
- const heavy=unit.unitClass==="catapult"||unit.unitClass==="trebuchet";
+export function createBattleProjectile(unit:GameEntity,target:GameEntity,damage:number,entities:readonly GameEntity[],grid?:WorldGrid):BattleProjectile{
+ const kind=projectileKind(unit.unitClass);
  const incendiary=unit.unitClass==="fire-throwers"||(["archers","arab-archers","horse-archers"].includes(unit.unitClass??"")&&entities.some(e=>e.team===unit.team&&e.health>0&&specialBuildingType(structureType(e))==="braizer"&&withinRadius(e,unit,75)));
- return {targetId:target.id,incendiary,start:{x:unit.x,y:unit.y,z:unit.heightZ??0},elapsed:0,duration:projectileDuration(distance(unit,target),incendiary?350:heavy?250:sling?460:crossbow?520:680),damage};
+ const start=grid?projectileLaunchPoint(grid,unit,kind):{x:unit.x,y:unit.y,z:unit.heightZ??0};
+ const end=grid?projectileImpactPoint(grid,start,target):target;
+ return {targetId:target.id,incendiary,kind,...(grid?{spatial:true as const}:{}),start,elapsed:0,duration:projectileDuration(distance(start,end),projectileSpeed(kind,incendiary)),damage};
 }
 export function advanceBattleProjectiles(projectiles:BattleProjectile[],delta:number,defeated:GameEntity[],entityById:ReadonlyMap<string,GameEntity>,fireSystem:FireSystemState,grid:WorldGrid,hooks:BattleHooks):void{
  const impacts=new Map<GameEntity,number>();
@@ -37,7 +38,7 @@ export function advanceBattleProjectiles(projectiles:BattleProjectile[],delta:nu
  for(let index=projectiles.length-1;index>=0;index--){
   const p=projectiles[index]!,target=entityById.get(p.targetId);
   if(!target||target.health<=0){hooks.projectileRemoved?.(p);projectiles.splice(index,1);continue;}
-  const progress=advanceProjectile(p,delta),point=projectilePointAt(p.start,target,progress);
+  const progress=advanceProjectile(p,delta),point=projectileSample(grid,p,target,progress);
   hooks.projectileMoved?.(p,point,target);
   if(progress<1)continue;
   const shelter=target.garrisonId?entityById.get(target.garrisonId):undefined;

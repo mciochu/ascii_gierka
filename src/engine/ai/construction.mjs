@@ -1,3 +1,4 @@
+import {constructionAllowed} from "../construction-rules.ts";
 import {BUILD_TERRITORY,MATCH_BUILDINGS} from "../game-definitions.ts";
 import {PRODUCTION_RECIPES,RESOURCE_DEFINITIONS} from "../economy-rules.ts";
 import {storageExpansionPoints} from "../construction.ts";
@@ -13,17 +14,17 @@ export const walls=["wall-low","wall-high"];
 export const gates=["gate-small","gate-large","drawbridge"];
 const towers=["watchtower","tower-defense","tower-square","tower-round","towers"];
 
-function terrainAround(grid,keep){
+function terrainAround(grid,keep,territory,side){
  let cache=terrainCache.get(grid);
  if(!cache){cache=new Map();terrainCache.set(grid,cache);}
- const anchor=worldToCell(grid,keep),key=anchor.col+":"+anchor.row;
+ const anchor=worldToCell(grid,keep),key=side+":"+anchor.col+":"+anchor.row;
  if(cache.has(key))return cache.get(key);
- const points=[],radius=Math.ceil(BUILD_TERRITORY/grid.tileWidth);
+ const points=[],radius=Math.min(60,territory?.radius??(territory?.mode==="classic"||!territory?BUILD_TERRITORY/grid.tileWidth:52));
  for(let y=-radius;y<=radius;y++)for(let x=-radius;x<=radius;x++){
   const t=tileAt(grid,anchor.col+x,anchor.row+y);
   if(!t)continue;
   const p=worldPositionForCell(grid,t.col,t.row);
-  if(distance(p,keep)<=BUILD_TERRITORY)points.push({...p,col:t.col,row:t.row});
+  if(constructionAllowed(grid,territory,side,keep,p))points.push({...p,col:t.col,row:t.row});
  }
  cache.set(key,points);
  return points;
@@ -129,7 +130,7 @@ export function placementCandidates(world,type,limit){
  const storage=recipe&&side.economy.logistics.storages.filter(s=>s.type===RESOURCE_DEFINITIONS[recipe.output.resource]?.storage);
  const forest=recipe?.source==="forest",deer=recipe?.source==="deer";
  const nearest=(p,choices)=>choices.length?Math.min(...choices.map(o=>distance(p,o))):0;
- const points=terrainAround(grid,keep);
+ const points=terrainAround(grid,keep,world.territory,side.side);
  const frontAxis=castleAxis(world),protectedCastle=new Set();
  if(compactCastle(world))for(let d=-11;d<=0;d++)for(let s=-5;s<=12;s++){
   if(d===-11||d===0||s===-5||s===12)protectedCastle.add(worldToCell(grid,frontAxis.at(frontAxis.frontDepth+d,s)));

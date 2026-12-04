@@ -41,8 +41,12 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
  };
  const coping=(x:number,y:number,X:number,Y:number,z:number,Z:number,c:number)=>{parapetAnchor=p((x+X)/2,(y+Y)/2,z);box(x,y,X,Y,z,Z,c);parapetAnchor=undefined;};
  const door=(x:number,X:number,y:number,h:number,z=0)=>poly("door",[[x,y,z],[X,y,z],[X,y,z+h*.75],[(x+X)/2,y,z+h],[x,y,z+h*.75]],D,false,E,.55,{x:0,y:1});
- const stone=(x:number,y:number,X:number,Y:number,h:number,z=0)=>{
-   box(x,y,X,Y,z,z+h,S);
+ const stone=(x:number,y:number,X:number,Y:number,h:number,z=0,joined=0)=>{
+   if(!(joined&1))fx(y,Y,x,z,z+h,shade(S,-24),"wall",-1);
+   if(!(joined&2))fx(y,Y,X,z,z+h,shade(S,-24),"wall",1);
+   if(!(joined&4))fy(x,X,y,z,z+h,S,"wall",-1);
+   if(!(joined&8))fy(x,X,Y,z,z+h,S,"wall",1);
+   top(x,y,X,Y,z+h,shade(S,22),"roof");
    const courses=Math.max(2,Math.min(10,Math.round(h/9)));
    const masonry=(lo:number,hi:number,axis:boolean)=>{
      const n=Math.max(2,Math.min(9,Math.ceil((hi-lo)*(axis?depth:width)/15))),step=(hi-lo)/n;
@@ -52,7 +56,13 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
          const a=Math.max(lo,lo+(j-(i%2)*.5)*step),b=Math.min(hi,lo+(j+1-(i%2)*.5)*step);
          if(b-a<.00001)continue;
          const color=shade(S,(axis?-24:0)+((i*73+j*31)%17)-8);
-         if(axis){fx(a,b,X,low,high,color,"detail",1);fx(a,b,x,low,high,color,"detail",-1);}else{fy(a,b,Y,low,high,color,"detail",1);fy(a,b,y,low,high,color,"detail",-1);}
+         if(axis){
+           if(!(joined&2))fx(a,b,X,low,high,color,"detail",1);
+           if(!(joined&1))fx(a,b,x,low,high,color,"detail",-1);
+         }else{
+           if(!(joined&8))fy(a,b,Y,low,high,color,"detail",1);
+           if(!(joined&4))fy(a,b,y,low,high,color,"detail",-1);
+         }
        }
      }
    };
@@ -385,10 +395,22 @@ export function architecturalGeometry(raw:string,cols:number,rows:number,open=fa
    const high=type==="wall-high",h=u*(high?1.0:.52);
    // The standard wall is a clean, continuous stone run. Blank crenellations
    // are a separate paid wall upgrade and appear only when that upgrade exists.
-   stone(0,0,1,1,h);deck=h;floor=rectangle(0,0,1,1);
+   const joined=variant&15,damage=variant>>4;
+   stone(0,0,1,1,h,0,joined);deck=h;floor=rectangle(0,0,1,1);
+   if(damage){
+     const crack=[[.18,.18,h+.1],[.5,.42,h+.1],[.43,.67,h+.1],[.77,.84,h+.1],[.39,.69,h+.1],[.47,.44,h+.1]] as const;
+     poly("detail",crack,damage===1?0x9b8464:0x594a38,true,damage===1?0x9b8464:0x594a38,.6);
+   }
    if(crenellated){
      const step=high?.25:.34,merlon=high?.12:.16;
-     for(let x=0;x<1-1e-6;x+=step)coping(x,.76,Math.min(1,x+merlon),1,h,h+u*(high?.13:.06),S);
+     const topZ=h+u*(high?.13:.06);
+     for(let t=0;t<1-1e-6;t+=step){
+       const end=Math.min(1,t+merlon);
+       if(!(joined&1))coping(0,t,.15,end,h,topZ,S);
+       if(!(joined&2))coping(.85,t,1,end,h,topZ,S);
+       if(!(joined&4))coping(t,0,end,.15,h,topZ,S);
+       if(!(joined&8))coping(t,.85,end,1,h,topZ,S);
+     }
    }
    break;
  }

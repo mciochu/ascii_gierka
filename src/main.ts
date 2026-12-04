@@ -1,10 +1,11 @@
+import {constructionRules} from "./engine/construction-rules";
 import {referenceLocalCells} from "./engine/building-reference.ts";
 import {DEFAULT_INPUT_SETTINGS,INPUT_SETTINGS_KEY,INPUT_THRESHOLDS,TouchGesture,isDoubleTap,keyboardActions,normalizeInputSettings,pointDistance,remapKey,type InputPoint,type InputSettings} from "./ui/game-input";
 import {buildingNotices,type BuildingNotice} from "./ui/building-status";
 import {storageBuildCost,type StorageType} from "./engine/logistics.ts";
 import {buildingCost,shortageMessage,costText,affordableCount} from "./engine/action-costs";
 import {renderCost} from "./ui/cost-display";
-import {validateBuild,validateStorageExpansion,wallLine} from "./engine/construction";
+import {validateBuild,validateStorageExpansion,constructionPattern,BUILD_BATCH_LIMIT,type BuildPattern} from "./engine/construction";
 import {canWorkMoat} from "./engine/warfare";
 import {CombatSpatialIndex} from "./engine/unit-ai";
 import {takeGameRuntime,type ChatMessage} from "./runtime/game-runtime";
@@ -278,7 +279,9 @@ function placementSize(id:string):{width:number;height:number;referenceId?:strin
 function placementCommand(point:{x:number;y:number}):MatchCommand{return selectedStorageParentId?{type:"expand-storage",building:selectedStorageParentId,...point}:{type:"build",building:sessionBuildingId(selectedBuildItemId!),...point};}
 function previewValidation(itemId:string,point:{x:number;y:number}){
  const p=sessionState.players[sessionState.self]!;
- const own={team:"player" as const,stock:p.stock,worksites:p.economy?.worksites??[],paused:sessionState.paused};
+ const rules=constructionRules(scenario);
+ const own={team:"player" as const,side:sessionState.self,stock:p.stock,worksites:p.economy?.worksites??[],paused:sessionState.paused,
+  limits:rules.limits,territory:rules.territory,maxBuildings:rules.compactLimit,objectCount:sessionState.objectCount};
  return selectedStorageParentId?validateStorageExpansion(world.grid,entities,own,selectedStorageParentId,point.x,point.y):validateBuild(world.grid,entities,own,scenarioHunting(scenario),sessionBuildingId(itemId),point.x,point.y);
 }
 
@@ -342,8 +345,8 @@ function updateBuildPreview(clientX: number, clientY: number): void {
   const lineStart=touchBuild?.line?touchBuild.worldStart:
     pointerSession?.kind==="select"&&pointerSession.moved?screenToWorld(pointerSession.startX,pointerSession.startY):null;
   if(lineStart&&lineType(selectedBuildItemId)){
-   const points=wallLine(world.grid,lineStart,point);placementCount=Math.max(1,points.length);refreshBuildCosts();
-   const key=selectedBuildItemId+":"+points.map(p=>p.x+","+p.y).join(";")+":"+JSON.stringify(sessionState.players[sessionState.self]!.stock);
+   const points=constructionPattern(world.grid,lineStart,point,buildPattern);placementCount=Math.max(1,points.length);refreshBuildCosts();
+   const key=selectedBuildItemId+":"+buildPattern+":"+points.map(p=>p.x+","+p.y).join(";")+":"+JSON.stringify(sessionState.players[sessionState.self]!.stock);
    if(key!==buildPreviewFootprintKey){for(const marker of buildPreviewFootprintMarks)marker.destroy();buildPreviewFootprintMarks=[];buildPreviewFootprintKey=key;
    let blocked=false;const max=affordableCount(buildingCost(selectedBuildItemId)??{},sessionState.players[sessionState.self]!.stock);
    for(const [i,p] of points.entries()){const v=previewValidation(selectedBuildItemId,p);blocked ||= !v.ok||i>=max;const fp=buildPreviewFootprint(selectedBuildItemId,p);if(fp)buildPreviewFootprintMarks.push(...drawFootprintOutline(buildPreviewLayer,world.grid,fp,{color:blocked?"#96372f":"#9aa36d",alpha:.5}));}}
@@ -463,6 +466,7 @@ function renderBuildCategory(): void {
 }
 
 let placementReason="",placementCount=1;
+let buildPattern:BuildPattern="line";
 function renderPlacementPanel():void{
  const id=selectedBuildItemId;if(!id)return;const item=findBuildItem(id),rule=placementSize(id),price=placementPrice(id);
  contextContent.classList.remove("build-catalog","orders-inspector","building-inspector");contextContent.classList.add("build-placement");buildPager.hidden=true;
@@ -472,7 +476,21 @@ function renderPlacementPanel():void{
  lastCostKey="";const costs=document.createElement("div");costs.id="placement-cost";renderCost(costs,price,sessionState.players[sessionState.self]!.stock,true);
  const confirm=document.createElement("button");confirm.id="confirm-touch-build";confirm.type="button";confirm.hidden=!touchBuild;
  confirm.textContent="Buduj";confirm.onclick=commitTouchBuild;header.append(confirm);
- const status=document.createElement("div");status.id="placement-reason";status.setAttribute("role","status");contextContent.replaceChildren(header,costs,status);refreshBuildCosts();
+ const status=document.createElement("div");status.id="placement-reason";status.setAttribute("role","status");contextContent.replaceChildren(header,costs,status);
+ if(lineType(id)){
+  const shape=document.createElement("select");shape.setAttribute("aria-label","Kształt budowy");
+  const entries:[BuildPattern,string][]=[["line","Linia"],["perimeter","Obwód"],["double-perimeter","Podwójny obwód"]];
+  if(id==="moat-plan")entries.push(["area","Cały obszar"]);
+  for(const [value,name] of entries)shape.add(new Option(name,value));
+  shape.value=buildPattern;
+  shape.onchange=()=>{
+   buildPattern=shape.value as BuildPattern;
+   buildPreviewFootprintKey="";
+   if(lastBuildPreviewClient)queueBuildPreview(lastBuildPreviewClient);
+  };
+  contextContent.insertBefore(shape,costs);
+ }
+ refreshBuildCosts();
 }
 let lastCostKey="";
 function refreshBuildCosts(){
@@ -495,7 +513,7 @@ function selectBuildItem(itemId: string,storageParentId:string|null=null): void 
     return;
   }
   selectedIds.clear();selectionOverlay.setSelection([]);
-  clearTouchBuild();placementReason="";placementCount=1;selectedStorageParentId=storageParentId;selectedBuildItemId = itemId;
+  clearTouchBuild();placementReason="";placementCount=1;buildPattern="line";selectedStorageParentId=storageParentId;selectedBuildItemId = itemId;
   if (!item.implemented) {
     setMode("select");
     setStatus(item.name + ": " + (item.note ?? "Mechanika nie jest jeszcze dostępna."));
@@ -964,15 +982,15 @@ function lineType(id: string | null): "wall-high" | "wall-low" | "crenellations"
 
 function confirmBuildLine(building: NonNullable<ReturnType<typeof lineType>>, start: InputPoint, end: InputPoint, repeat = false): void {
   const a = start,b = end;
-  const points = wallLine(world.grid,a,b);
+  const points = constructionPattern(world.grid,a,b,buildPattern);
   const invalid = points.map(p=>previewValidation(building,p)).find(v=>!v.ok);
-  const tooLong=points.length>0&&worldToCell(world.grid,points.at(-1)!)!==worldToCell(world.grid,b);
+  const tooLong=points.length>BUILD_BATCH_LIMIT;
   const lack = shortageMessage(buildingCost(building)??{},sessionState.players[sessionState.self]!.stock,points.length);
   if (!points.length || invalid || lack || tooLong) {
-    setStatus(invalid?.reason || lack || (tooLong?"Linia może mieć maksymalnie 64 pola.":"Nieprawidłowy przebieg konstrukcji."));
+    setStatus(invalid?.reason || lack || (tooLong?"Plan może mieć maksymalnie "+BUILD_BATCH_LIMIT+" pól.":"Nieprawidłowy przebieg konstrukcji."));
     return;
   }
-  void sendCommand({type:"build-line",building,start:a,end:b,atomic:true},repeat);
+  void sendCommand({type:"build-line",building,start:a,end:b,atomic:true,pattern:buildPattern},repeat);
 }
 
 function setTouchBuild(start: InputPoint, point: InputPoint, line: boolean): void {

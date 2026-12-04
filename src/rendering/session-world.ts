@@ -20,7 +20,8 @@ export class SessionWorld {
  private shots=new Map<string,{art:Graphics;current:ProjectileSample;goal:ProjectileSample;from:ProjectileSample;progress:number;fromProgress:number;goalProgress:number;time:number;interval:number}>();
  private lastShotSnapshotTime:number|undefined;
  private shotMatrix=new Matrix();
- private crenellationVariants=new Map<string,number>();
+ private fortificationVariants=new Map<string,number>();
+ private fortificationHasCrenels=new Map<string,boolean|undefined>();
  private storageKeys=new Map<string,string>();
  private storageGoods=new Map<string,StorageStack[]>();
  private inspectedStorageIds=new Set<string>();
@@ -77,7 +78,7 @@ export class SessionWorld {
  reset(grid?:WorldGrid):void{
   for(const e of this.views.values())e.group.destroy({children:true});
   for(const shot of this.shots.values())shot.art.destroy({children:true});this.shots.clear();this.lastShotSnapshotTime=undefined;
-  this.storageKeys.clear();this.storageGoods.clear();this.inspectedStorageIds.clear();this.views.clear();this.records.clear();this.goals.clear();this.crenellationVariants.clear();this.world.entities.splice(0);
+  this.storageKeys.clear();this.storageGoods.clear();this.inspectedStorageIds.clear();this.views.clear();this.records.clear();this.goals.clear();this.fortificationVariants.clear();this.fortificationHasCrenels.clear();this.world.entities.splice(0);
   if(grid)this.world.grid.tiles=grid.tiles;
  }
  apply(snapshot:MatchSnapshot):boolean{
@@ -97,17 +98,35 @@ export class SessionWorld {
    }
   }
   const next=new Set(snapshot.entities.map(e=>e.id));let changed=false;
-  const occupiedCells=new Set<string>();
-  for(const record of snapshot.entities)if(["wall-high","wall-low","crenellations","gate-small","gate-large"].includes(record.type)){const cell=worldToCell(this.world.grid,record);if(cell)occupiedCells.add(`${cell.col},${cell.row}`);}
-  const visualVariant=(record:MatchEntity)=>{const cell=worldToCell(this.world.grid,record);return record.type==="crenellations"&&cell?crenellationVisualVariant(cell.col,cell.row,occupiedCells):0;} ;
+  const fortifications=new Map<string,MatchEntity>();
+  for (const record of snapshot.entities) {
+   if (!/^(wall-|gate-)|^crenellations$/.test(record.type)) continue;
+   const cell=worldToCell(this.world.grid,record);
+   if(cell)fortifications.set(cell.col+","+cell.row,record);
+  }
+  const walls=new Set(fortifications.keys());
+  const visualVariant=(record:MatchEntity)=>{
+   const cell=worldToCell(this.world.grid,record);
+   if(!cell)return 0;
+   if(record.type==="crenellations")return crenellationVisualVariant(cell.col,cell.row,walls);
+   if(record.type!=="wall-high"&&record.type!=="wall-low")return 0;
+   const directions=[[-1,0],[1,0],[0,-1],[0,1]] as const;
+   let joined=0;
+   directions.forEach(([dx,dy],i)=>{
+    const other=fortifications.get((cell.col+dx)+","+(cell.row+dy));
+    if(other?.type===record.type&&other.side===record.side&&worldToCell(this.world.grid,other)?.elevation===cell.elevation)joined|=1<<i;
+   });
+   const ratio=record.hp/record.maxHp;
+   return joined|((ratio<=.3?2:ratio<=.65?1:0)<<4);
+  };
   for(const [id,e] of this.views)if(!next.has(id)){
    if(e.fortificationKind)removeFortificationFromTile(this.world.grid,e);else if(e.kind==="building")releaseBuildingFootprint(this.world.grid,e);
-   e.group.destroy({children:true});this.views.delete(id);this.storageKeys.delete(id);this.records.delete(id);this.goals.delete(id);this.crenellationVariants.delete(id);changed=true;
+   e.group.destroy({children:true});this.views.delete(id);this.storageKeys.delete(id);this.records.delete(id);this.goals.delete(id);this.fortificationVariants.delete(id);this.fortificationHasCrenels.delete(id);changed=true;
   }
   for(const record of [...snapshot.entities].sort((a,b)=>Number(["bridge","drawbridge"].includes(a.type))-Number(["bridge","drawbridge"].includes(b.type)))){
    let view=this.views.get(record.id);
    if(view&&this.records.get(record.id)?.type!==record.type){if(view.fortificationKind)removeFortificationFromTile(this.world.grid,view);else releaseBuildingFootprint(this.world.grid,view);view.group.destroy({children:true});this.views.delete(record.id);this.storageKeys.delete(record.id);view=undefined;changed=true;}
-   if(!view){const variant=visualVariant(record);view=this.create(record,snapshot.self,variant);if(!view)continue;this.views.set(record.id,view);if(record.type==="crenellations")this.crenellationVariants.set(record.id,variant);changed=true;}
+   if(!view){const variant=visualVariant(record);view=this.create(record,snapshot.self,variant);if(!view)continue;this.views.set(record.id,view);changed=true;}
    // Door transfers change platform in a single authoritative tick. Never
    // interpolate XY across a wall while already showing the new height.
    if(view.kind==="unit"&&view.platformId!==record.platformId&&(view.platformId||record.platformId)){view.x=record.x;view.y=record.y;}
@@ -115,9 +134,9 @@ export class SessionWorld {
    if(view.fortificationKind&&record.gateOpen!==undefined&&view.gateOpen!==record.gateOpen){setFortificationGate(this.world.grid,view,record.gateOpen);applyArchitecturalVisual(view,1,1);this.world.updateEntityVisualElevation(view);changed=true;}
    this.records.set(record.id,record);this.goals.set(record.id,{x:record.x,y:record.y});
   }
-  for(const record of snapshot.entities)if(record.type==="crenellations"){
+  for(const record of fortifications.values()){
    const variant=visualVariant(record),view=this.views.get(record.id);
-   if(view&&this.crenellationVariants.get(record.id)!==variant){applyArchitecturalVisual(view,1,1,variant);this.crenellationVariants.set(record.id,variant);this.world.updateEntityVisualElevation(view);changed=true;}
+   if(view&&(this.fortificationVariants.get(record.id)!==variant||view.visualGeometry&&record.crenellated!==this.fortificationHasCrenels.get(record.id))){applyArchitecturalVisual(view,1,1,variant);this.fortificationVariants.set(record.id,variant);this.world.updateEntityVisualElevation(view);changed=true;}
   }
   this.storageGoods.clear();
   for(const s of snapshot.players[snapshot.self]?.economy?.storages??[])for(const stack of s.stacks??[]){const goods=this.storageGoods.get(stack.moduleId)??[];goods.push(stack);this.storageGoods.set(stack.moduleId,goods);}

@@ -1,8 +1,9 @@
 import {createWorldGrid,MAP_SIDE_OPTIONS,type WorldGrid,type TerrainKind} from "../engine/grid.ts";
+import {validateConstructionRules,type BuildTerritory,type ScenarioLimits} from "../engine/construction-rules.ts";
 import {LEGACY_MAP} from "./active-map.ts";
 import {MAP_ONE,createMapOneGrid} from "./map-01.ts";
 export type ScenarioId="frontier-balanced"|"frontier-legacy"|"imported-map-one"|"battle-ai"|"ai-economy"|"ai-castle"|"ai-campaign"|"ai-stress";
-export interface ScenarioConfig {id:ScenarioId;size:number;participants?:number;terrainVersion?:1|2}
+export interface ScenarioConfig {id:ScenarioId;size:number;participants?:number;terrainVersion?:1|2;limits?:Partial<ScenarioLimits>;territory?:BuildTerritory}
 export const BATTLE_ARMY=[["spearmen",80],["pikemen",60],["swordsmen",50],["macemen",30],["archers",70],["crossbowmen",50],["knights",30],["horse-archers",20],["slingers",10]] as const;
 export const BATTLE_CENTER={x:10000,y:10000};
 export const DEFAULT_SCENARIO:ScenarioConfig={id:"frontier-balanced",size:200};
@@ -23,6 +24,7 @@ export function scenarioStarts(config:ScenarioConfig){
 }
 export function validateScenario(config:ScenarioConfig):void{
  const count=config.participants??2;
+ validateConstructionRules(config);
  if(config.id==="battle-ai"&&(count!==2||config.size!==800))throw new RangeError("Symulacja wymaga mapy 800×800 i dwóch stron.");
  if((config.id==="ai-economy"||config.id==="ai-castle")&&count!==1)throw new RangeError("Scenariusz wymaga jednego lorda AI.");
  if((config.id==="ai-campaign"||config.id==="ai-stress")&&(config.size!==800||count<2))throw new RangeError("Scenariusz wymaga co najmniej dwóch lordów AI i mapy 800×800.");

@@ -6,8 +6,9 @@ import {isDiggableTerrain,tileAt,worldToCell,worldPositionForCell,type WorldGrid
 import {buildingAllowedTerrainForId,buildingPlacementSpec,resolveFootprintPlacement,type FootprintPlacement} from "./placement.ts";
 import {PRODUCTION_RECIPES,storageModuleCapacity,storageBuildCost,removeStorage,withdrawResource,getAvailableResourceTotal,type ResourceId,type StorageType,type ProductionType} from "./logistics.ts";
 import {addStorageBuilding,addWorksite,removeWorksite,setHovelCapacity,calculateFearFactor,syncPopulationCounters,syncResourceCounters,type SimulationState} from "./simulation.ts";
-import {MATCH_BUILDINGS,BUILD_LIMIT,BUILD_TERRITORY,canonicalBuildingId,type Stock} from "./game-definitions.ts";
+import {MATCH_BUILDINGS,canonicalBuildingId,type Stock} from "./game-definitions.ts";
 import {buildingCost,costRows,shortageMessage} from "./action-costs.ts";
+import {constructionShortage,constructionAllowed,type BuildAllowance} from "./construction-rules.ts";
 import {canPlaceFortification,type FortificationKind} from "./fortifications.ts";
 export const FORTIFICATION_BUILDING_IDS=["wall-high","wall-low","crenellations","gate-small","gate-large","moat-plan","bridge","drawbridge"] as const;
 const STORAGE_TYPES:Record<string,StorageType>={stockpile:"stockpile",granary:"granary",armory:"armory"};
@@ -127,7 +128,7 @@ export function resolveProductionPlacement(grid:WorldGrid,entities:readonly Enti
 
 type PlacementResult={ok:false;reason:string}|{ok:true;point:WorldPoint;footprint?:FootprintPlacement;source?:WorldPoint;upgradeId?:string};
 export type BuildValidation=PlacementResult&{cost:ReturnType<typeof costRows>;reasons:string[]};
-function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;maxBuildings?:number;territory?:number;civilians?:readonly WorldPoint[]},hunting:readonly WorldPoint[],type:string,x:number,y:number):PlacementResult{
+function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{team:EntityState["team"];stock:Stock;worksites:readonly {productionType?:ProductionType;x:number;y:number}[];paused?:boolean;civilians?:readonly WorldPoint[]}&BuildAllowance,hunting:readonly WorldPoint[],type:string,x:number,y:number):PlacementResult{
  const no=(reason:string):PlacementResult=>({ok:false,reason});
  if(own.paused)return no("Gra jest wstrzymana.");
  if(!Number.isFinite(x)||!Number.isFinite(y))return no("Nieprawidłowe współrzędne.");
@@ -135,23 +136,27 @@ function validatePlacement(grid:WorldGrid,entities:readonly EntityState[],own:{t
  if(!tile||!point)return no("Cel poza mapą.");
  const live=entities.filter(e=>e.health>0),buildings=live.filter(e=>e.kind==="building"&&e.team===own.team);
  const keep=buildings.find(e=>e.structureType==="keep");
- if(!keep||Math.hypot(keep.x-point.x,keep.y-point.y)>(own.territory??BUILD_TERRITORY))return no("Buduj w obrębie 26 pól od własnego donżonu.");
+ if(!keep||!constructionAllowed(grid,own.territory,own.side??0,keep,point))return no("Teren poza obszarem budowy lorda.");
  const onTile=(e:EntityState)=>e.gridCol===tile.col&&e.gridRow===tile.row;
  if(!Object.hasOwn(MATCH_BUILDINGS,type)||type==="keep"||type==="moat"||type.endsWith("-module"))return no("Nieprawidłowa budowla.");
  const rule=MATCH_BUILDINGS[type]!;
- if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");
+
 
  if((FORTIFICATION_BUILDING_IDS as readonly string[]).includes(type)){
   if(type==="crenellations"){
    const wall=buildings.find(e=>e.fortificationKind==="wall-high"&&onTile(e));
    if(wall)return wall.crenellated?no("Mur ma już blanki."):{ok:true,point,upgradeId:wall.id};
   }
+  const limit=constructionShortage(own,buildings.map(b=>b.structureType??""),type);
+  if(limit)return no(limit);
   const bridge=type==="bridge"||type==="drawbridge";
   if(bridge&&!live.some(e=>onTile(e)&&e.fortificationKind==="moat"))return no("Most wymaga wykopanej fosy.");
   if(!canPlaceFortification(grid,tile.col,tile.row,type as FortificationKind)||type==="moat-plan"&&!isDiggableTerrain(tile.terrain))return no("Niedostępny teren.");
   if(live.some(e=>e.kind==="unit"&&Math.hypot(e.x-point.x,e.y-point.y)<38||e.fortificationKind&&onTile(e)&&!(bridge&&e.fortificationKind==="moat")))return no("Pole zajęte.");
   return {ok:true,point};
  }
+ const limit=constructionShortage(own,buildings.map(b=>b.structureType??""),type);
+ if(limit)return no(limit);
  if(type==="stairs"&&!buildings.some(e=>["wall-high","wall-low"].includes(e.fortificationKind??"")&&Math.hypot(e.x-point.x,e.y-point.y)<=grid.tileWidth*1.1))return no("Schody wymagają sąsiadującego własnego muru.");
  if(type==="ox-tether"&&!own.worksites.some(w=>w.productionType==="quarry"&&Math.hypot(w.x-point.x,w.y-point.y)<=150))return no("Wymagany kamieniołom w pobliżu.");
  if(rule.production||rule.storage||type==="market"||type==="ox-tether"){
@@ -173,6 +178,10 @@ export function validateBuild(grid:WorldGrid,entities:readonly EntityState[],own
  type=canonicalBuildingId(type);
  const price=buildingCost(type),cost=costRows(price??{},own.stock),shortage=price?shortageMessage(price,own.stock):"";
  const placement=validatePlacement(grid,entities,own,hunting,type,x,y),reasons=[...(shortage?[shortage]:[]),...(!placement.ok?[placement.reason]:[])];
+ if(placement.ok&&placement.footprint&&own.territory?.mode==="scenario"&&placement.footprint.cells.some(cell=>
+  !constructionAllowed(grid,own.territory,own.side??0,placement.point,worldPositionForCell(grid,cell.col,cell.row)!))){
+  reasons.push("Obrys wychodzi poza obszar budowy lorda.");
+ }
  if(placement.ok&&!placement.upgradeId&&type!=="moat-plan"&&!MATCH_BUILDINGS[type]?.passable&&own.civilians?.length){
   const cells=new Set(placement.footprint?.cells.map(cell=>cell.row*grid.columns+cell.col)??[]);
   const center=worldToCell(grid,placement.point);
@@ -220,12 +229,17 @@ export function validateStorageExpansion(grid:WorldGrid,entities:readonly Entity
  if(!Number.isFinite(x)||!Number.isFinite(y))return no("Wskaż miejsce rozbudowy na mapie.");
  const tile=worldToCell(grid,{x,y});if(!tile)return no("Cel poza mapą.");
  const live=entities.filter(e=>e.health>0),buildings=live.filter(e=>e.kind==="building"&&e.team===own.team);
- if(buildings.length>=(own.maxBuildings??BUILD_LIMIT))return no("Limit budynków.");
+
  const keep=buildings.find(e=>e.structureType==="keep");
- if(!keep||Math.hypot(keep.x-x,keep.y-y)>(own.territory??BUILD_TERRITORY))return no("Buduj w obrębie 26 pól od własnego donżonu.");
+ if(!keep||!constructionAllowed(grid,own.territory,own.side??0,keep,{x,y}))return no("Teren poza obszarem budowy lorda.");
+ const limit=constructionShortage(own,buildings.map(b=>b.structureType??""),parent.structureType!+"-module");
+ if(limit)return no(limit);
  const rule=MATCH_BUILDINGS[parent.structureType!]!,width=parent.footprintWidth??rule.width,height=parent.footprintHeight??rule.height;
  const footprint=resolveFootprintPlacement(grid,tile.col,tile.row,{width,height});
  if(!footprint)return no("Pole zajęte lub niedostępne.");
+ if(own.territory?.mode==="scenario"&&footprint.cells.some(cell=>!constructionAllowed(grid,own.territory,own.side??0,keep,worldPositionForCell(grid,cell.col,cell.row)!))){
+  return no("Obrys wychodzi poza obszar budowy lorda.");
+ }
  const bounds={footprintCol:footprint.col,footprintRow:footprint.row,footprintWidth:width,footprintHeight:height};
  if(!buildings.some(e=>(e.id===parentId||e.storageParentId===parentId)&&(rule.storage==="stockpile"?stockpilePassagesTouch(e,bounds):footprintsTouch(e,bounds))))return no("Dostaw magazyn do wspólnej krawędzi istniejącego modułu.");
  if(unitInsideFootprint(grid,live,footprint))return no("Jednostka zajmuje teren budowy.");
@@ -245,6 +259,37 @@ export function storageExpansionPoints(parent:{x:number;y:number;width?:number;h
   add(col-width,row);add(col+w,row);add(col,row-height);add(col,row+h);
   for(let dy=1-height;dy<h;dy++){add(col-width,row+dy);add(col+w,row+dy);}
   for(let dx=1-width;dx<w;dx++){add(col+dx,row-height);add(col+dx,row+h);}
+ }
+ return points;
+}
+
+export const BUILD_BATCH_LIMIT=256;
+export type BuildPattern="line"|"perimeter"|"double-perimeter"|"area";
+
+export function constructionPattern(grid:WorldGrid,start:WorldPoint,end:WorldPoint,pattern:BuildPattern="line"):WorldPoint[]{
+ if(pattern==="line")return wallLine(grid,start,end,BUILD_BATCH_LIMIT+1);
+ if(![start?.x,start?.y,end?.x,end?.y].every(Number.isFinite))return [];
+ const a=worldToCell(grid,start),b=worldToCell(grid,end);
+ if(!a||!b)return [];
+ const left=Math.min(a.col,b.col),right=Math.max(a.col,b.col),top=Math.min(a.row,b.row),bottom=Math.max(a.row,b.row);
+ const depth=pattern==="double-perimeter"?2:1,points:WorldPoint[]=[];
+ // Emit whole edges before the interior of a second layer.
+ const add=(col:number,row:number)=>{
+  if(points.length<=BUILD_BATCH_LIMIT)points.push(worldPositionForCell(grid,col,row)!);
+ };
+ if(pattern==="area"){
+  for(let row=top;row<=bottom&&points.length<=BUILD_BATCH_LIMIT;row++){
+   for(let col=left;col<=right&&points.length<=BUILD_BATCH_LIMIT;col++)add(col,row);
+  }
+  return points;
+ }
+ for(let layer=0;layer<depth;layer++){
+  const x=left+layer,y=top+layer,X=right-layer,Y=bottom-layer;
+  if(x>X||y>Y)break;
+  for(let col=x;col<=X;col++)add(col,y);
+  for(let row=y+1;row<=Y;row++)add(X,row);
+  if(Y>y)for(let col=X-1;col>=x;col--)add(col,Y);
+  if(X>x)for(let row=Y-1;row>y;row--)add(x,row);
  }
  return points;
 }

@@ -276,3 +276,38 @@ test("new tall watchtower uses real platform height, exact movement and checkpoi
  for(let i=21;i<=30;i++)restored.advance(i*100,["a","b"]);
  const final=restored.checkpoint().entities.find(e=>e.id===u.id);assert.equal(final.x,next.x);assert.equal(final.y,next.y);
 });
+
+test("an atomic double perimeter can exceed the old seventy-object cap and reserves distinct wall budget",()=>{
+ const cp=structuredClone(base);
+ cp.scenario={...cp.scenario,limits:{walls:100},territory:{mode:"free"}};
+ const grid=createScenarioGrid(cp.scenario);
+ const first=worldPositionForCell(grid,120,95),last=worldPositionForCell(grid,133,107);
+ for(let row=95;row<=107;row++)for(let col=120;col<=150;col++){
+  const index=row*grid.columns+col;
+  cp.changes.push([index,{...grid.tiles[index],terrain:"sand",elevation:0,walkable:true,buildable:true,naturalWalkable:true,naturalBuildable:true}]);
+ }
+ const s=restoreGameSession(cp);
+ s.command(0,{type:"build-line",building:"wall-low",start:first,end:last,atomic:true,pattern:"double-perimeter"});
+ assert.equal(own(s,"wall-low").length,92);
+ build(s,"hovel");
+ const prior=JSON.parse(JSON.stringify(s.checkpoint()));
+ const start=worldPositionForCell(grid,140,95),end=worldPositionForCell(grid,149,95);
+ assert.throws(()=>s.command(0,{type:"build-line",building:"wall-low",start,end,atomic:true}),/Limit kategorii/);
+ assert.deepEqual(JSON.parse(JSON.stringify(s.checkpoint())),prior);
+ const restored=restoreGameSession(prior);
+ assert.equal(own(restored,"wall-low").length,92);
+ restored.command(0,{type:"undo-build"});
+ restored.command(0,{type:"undo-build"});
+ assert.equal(own(restored,"wall-low").length,0);
+ assert.equal(restored.snapshot(0).players[0].stock.stone,cp.sides[0].stock.stone);
+});
+
+test("l-shaped scenario territory rejects construction in its cutout",()=>{
+ const cp=structuredClone(base);
+ cp.scenario={...cp.scenario,territory:{mode:"scenario",regions:[{side:0,polygon:[
+  {col:12,row:10},{col:38,row:10},{col:38,row:16},{col:20,row:16},{col:20,row:28},{col:12,row:28}
+ ]}]}};
+ const grid=createScenarioGrid(cp.scenario),s=restoreGameSession(cp);
+ s.command(0,{type:"build",building:"wall-low",...worldPositionForCell(grid,14,19)});
+ assert.throws(()=>s.command(0,{type:"build",building:"wall-low",...worldPositionForCell(grid,30,19)}),/poza obszarem/);
+});
